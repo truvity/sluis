@@ -104,7 +104,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0027](0027-the-console.md) | The console checks delegation and routes writes, and its pages follow the storage class and profile of what they show | core | Accepted |
 | [0054](0054-mimic-is-a-test-identity-provider-of-fixed-identities-on-development-only.md) | mimic is a test identity provider of fixed identities, on development only, that people and CI jobs reach through the stable sluis | core | Accepted; partly superseded by 0056 |
 | [0056](0056-mimic-shows-a-chooser-of-fixed-identities-when-none-is-named.md) | mimic shows a chooser of the tenant's fixed identities when a person names none | core | Accepted |
-| [0057](0057-mimic-holds-virtual-passkeys-and-mailboxes-for-test-identities.md) | mimic holds virtual passkey keychains and mailboxes for its test identities, and serves only the test installations | core | Proposed |
+| [0057](0057-mimic-holds-virtual-passkeys-and-mailboxes-for-test-identities.md) | mimic holds virtual passkey keychains and mailboxes for its test identities, and serves only the test installations | core | Accepted |
 
 ### Export, backup, KV and limits
 
