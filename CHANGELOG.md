@@ -1,3 +1,11 @@
+## v1.88.3
+
+A patch release: `config.FromAccess` with `GenerateSecrets` no longer gives a `private_key_jwt` client a secret, so an installation that declares one loads (#1986), and the non-major dependency updates. v1.88.2 was tagged before its release commit and never released; use v1.88.3.
+
+### Fixed
+
+- **`Bootstrap.GenerateSecrets` leaves a `private_key_jwt` client without a secret.** It wrote `secret: {generate: true}` on every confidential client, including one with `token_endpoint_auth_method: private_key_jwt`, and the policy refuses a client that names both a key and a secret, so an installation rendered with such a client did not load. Such a client is now skipped. Upgrade notes: none.
+
 ## v1.88.1
 
 A patch release: a person a directory group lists by an alias is in that group under their primary address (#1983, fixes #1980), and the go.mod files tidied after the non-major dependency updates (#1982).
