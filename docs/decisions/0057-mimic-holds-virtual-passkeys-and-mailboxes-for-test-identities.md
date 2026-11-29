@@ -27,7 +27,7 @@ The maintainer decided the parts below, and accepted this record, on 2026-11-29.
 
 - **mimic holds keychains.** There is one keychain per tenant and per fixed identity of 0054. A keychain holds WebAuthn credentials (passkeys): a credential id, an rpId, a user handle, a signature counter and the flags it was made with.
 - **Keys are generated in mimic and never leave it.** mimic makes each credential's key pair (ES256) at registration and signs each attestation and assertion itself. The private key is kept only sealed, under a key that mimic derives from its own secret (HKDF, as for its other derived keys); the secret comes from the installation's secret store, as 0054's keys do. No API, page or export returns a private key. mimic answers registration with attestation format `none`.
-- **Each credential carries mimic's own AAGUID.** It is a marker for audit and for display, not a control ([Guards](#guards)).
+- **Each credential carries mimic's own AAGUID.** It is a marker for audit and for display, not a control (see Guards below).
 - **mimic signs only for an rpId on its allow-list.** The allow-list holds exact hosts, never a wildcard: the derived hosts of the `-test` installations, read from the deployment's naming data that mimic receives as config, and `localhost`. A request for any other rpId is refused and audited.
 - **Every signature is audited** as a mimic signature: the tenant, the identity, the credential, the rpId, the flags, the counter, and `act` naming the real person or job of the session, as in 0054.
 
@@ -57,7 +57,7 @@ A connector carries a WebAuthn request from a browser to mimic and the answer ba
 ### Guards
 
 - **The rpId binds a credential to the `-test` host.** A WebAuthn credential signs only for the rpId it was made for, and a browser lets a page use only an rpId that is its own host or a parent of it. So a mimic credential made for a `-test` host cannot sign for a primary host (READ 2026-11-29, the identity provider owners' statement). The rule holds on both sides: every realm, primary and `-test` alike, uses its own installation's host as rpId, never a parent domain, and the identity provider's configuration generator checks it (READ 2026-11-29, the identity provider owners' statement). A `-test` host is a sibling of the primary host, never its parent, so no rpId of one can cover the other; mimic's exact-host list refuses a parent domain as well.
-- **Three refusals stand in a row.** The browser's rpId check, the extension's origin allow-list and mimic's own rpId allow-list each refuse a primary host, so a primary-lane request is refused three times before a key is used.
+- **Three refusals stand in a row.** The browser's rpId check, the extension's host allow-list and mimic's own rpId allow-list each refuse a primary host, so a primary-lane request is refused three times before a key is used.
 - **Staging and production staff realms allow only real hardware authenticators,** by an allow-list of authenticator models (READ 2026-11-29, the identity provider owners' statement).
 - **The AAGUID is not a control.** With attestation `none` an AAGUID is self-asserted, so mimic's AAGUID marks a credential in audit and on pages and refuses nothing. sluis reads it the same way: its AAGUID allow-list counts only behind a verified attestation, and a passkey with format `none` is never `hardware-attested` ([0017](/decisions/0017-identity-and-sign-in/), READ 2026-11-29).
 
