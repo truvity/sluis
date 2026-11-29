@@ -1,6 +1,6 @@
 # 0057 — mimic holds virtual passkey keychains and mailboxes for its test identities, and serves only the test installations
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-11-29
 
 Proposal: [issue #1991](https://github.com/truvity/sluis/issues/1991).
@@ -15,7 +15,7 @@ A test that can mint passkeys or read mail for anyone is a forgery tool. So the 
 
 The group's rule for development sign-in bounds the scope. On development, the primary installation of the group's identity provider is the only sign-in for employees. Test identities live in the `-test` installations, the test lanes of the development installations. A `-test` realm keeps its primary's rules and differs only in its mail sink, its acceptance of passkeys and its test database. mimic serves those only, so it never stands in for an employee's own sign-in.
 
-The maintainer decided the parts below on 2026-11-29.
+The maintainer decided the parts below, and accepted this record, on 2026-11-29.
 
 ## Decision
 
