@@ -21,7 +21,7 @@ The maintainer decided the parts below on 2026-11-29.
 
 ### One mimic on development
 
-- **Development runs one mimic installation, with one tenant per party,** as in 0054. Every `-test` realm uses its own tenant's identities, keychains and mailboxes, and points its SMTP at that one installation's Mailpit.
+- **Development runs one mimic installation, with one tenant per party,** as in 0054. Every `-test` realm uses its own tenant's identities, keychains and mailboxes, and, like every installation on development, points its SMTP at that one installation's Mailpit.
 
 ### Virtual passkey keychains
 
@@ -66,7 +66,7 @@ A connector carries a WebAuthn request from a browser to mimic and the answer ba
 - **mimic receives mail for its tenants' test domains,** the reserved `.test` and `.example` domains of 0054, and shows one mailbox per fixed identity, `<local part>@<tenant's domain>`, on its page, behind the same act-as group. Tests read mail through mimic's API.
 - **It is built on Mailpit,** run inside the mimic installation as the SMTP sink (MIT licence and latest release v1.34.0 of 2026-11-17, MEASURED 2026-11-29 from the project's repository). mimic's page and API read Mailpit; nobody reaches Mailpit's own page or API directly.
 - **Relaying out is off.** Mail to a recipient that is not at a tenant's test domain is refused at `RCPT TO` with a permanent error, not dropped. A refusal shows in the sending installation's log at once, so a primary installation pointed at mimic by mistake, or a real address in a test, fails loudly. A silent drop would hide both and lose a real person's mail. Whether Mailpit's own recipient filter does this, or mimic fronts it, is the component's build (UNVERIFIED 2026-11-29 that Mailpit has such a filter).
-- **Only the `-test` installations send their mail to mimic.** The primary installations on development keep a real mail provider, because employees receive their mail there.
+- **All of development sends its mail to mimic,** primary installations included. Development has no real mail provider. Employees sign in to the primary installations through their upstream, whose e-mail the realms trust, so no development flow mails an employee. A mail to a real address is refused at `RCPT TO` as above, so it fails loudly and is never delivered. Staging and production keep a real mail provider. The maintainer decided this on 2026-11-29.
 
 ### Proof of done
 
@@ -77,7 +77,7 @@ A test identity in a `-test` installation of the group's identity provider regis
 - Development can test passkey registration, passkey sign-in and e-mail verification end to end, in CI and by hand, with no person's device and no real mailbox, and every signature and mail names the real person or job in `act`.
 - Failure paths a real authenticator rarely shows (a cancel, a timeout, a counter that goes backwards, a wrong rpId, BE and BS combinations) become testable on purpose.
 - The proof of done waits for the `-test` installations of the group's identity provider, which come in a step after the primary one. Their realm files point SMTP at mimic and accept mimic passkeys, with the rpId only on `-test` hosts.
-- A brokered auto-link (account linking) needs a verified e-mail, or "trust e-mail" on the upstream. mimic's verify-email mail covers registration in the `-test` installations; the primary staff realms trust e-mail on their upstream, and their mail goes to a real provider: the cloud mail service of the vendor's own account, over SMTP with STARTTLS required (READ 2026-11-29, the identity provider owners' statement).
+- A brokered auto-link (account linking) needs a verified e-mail, or "trust e-mail" on the upstream. mimic's verify-email mail covers registration in the `-test` installations; the primary staff realms trust e-mail on their upstream, so they send no mail to their people. A flow that one day must mail an employee on development fails loudly at mimic and needs a decision of its own. On staging and production, mail goes to a real provider: the cloud mail service of the vendor's own account, over SMTP with STARTTLS required (READ 2026-11-29, the identity provider owners' statement).
 - mimic gets durable state for the first time. Today it holds codes in memory and sessions in sealed cookies; keychains, counters and the audit must survive a restart, and its one replica stays one.
 - mimic gets bigger: a WebAuthn authenticator, a page with more actions, a connector or two to keep working across browser releases, and a Mailpit to run and upgrade.
 - A test tool now holds software passkey keys. They exist only for fixed test identities, on development, for `-test` hosts and `localhost`. Each is born in mimic and never leaves it, which is what [principle 1](/principles/#1-a-key-is-born-in-its-store-and-never-leaves-it) asks of a key; [0024](/decisions/0024-root-custody-and-the-signing-api/) speaks of the product's authority and wrapping keys and does not reach a test tool's keys, as it did not reach 0054's signing key.
@@ -95,7 +95,7 @@ A test identity in a `-test` installation of the group's identity provider regis
 - **A virtual USB (uhid) FIDO2 device now.** A root daemon on each machine, needed only for the operating system's own passkey dialogs; parked until a test needs those dialogs.
 - **A wildcard allow-list.** A wildcard over an installation's hosts would also match its primary hosts, so the extension and mimic would let a primary-lane request through.
 - **A deny-list of mimic's AAGUID.** The identity provider's WebAuthn policy has an allow-list of acceptable AAGUIDs and no deny-list, and with attestation `none` the AAGUID is self-asserted, so any software authenticator could send another (READ 2026-11-29, the identity provider owners' statement).
-- **The primary development installation's mail to mimic.** It would swallow employees' mail, and it breaks the group's rule for development sign-in.
+- **A real mail provider for development's primary installations.** No development flow mails an employee: they sign in through their upstream, whose e-mail the realms trust. A second mail path on development would be one more sender to keep, and one more place where a test mail could reach a real address.
 - **A product's own Postmark or SendGrid sender.** It proves one product's mail only, and those are HTTP APIs, not the SMTP the identity provider sends with.
 - **Our own SMTP server instead of Mailpit.** More code to write and keep, for a sink that exists.
 - **MailHog.** Unmaintained: its latest release, v1.0.1, is of 2020-08-11, and its last push of 2024-02-13 (MEASURED 2026-11-29).
