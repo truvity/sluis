@@ -15,6 +15,7 @@ The sign-in actor is `signin`. Its executable is still called `session`: the pro
 - a work actor holds a credential, a holder is not store, exporter, key or one of audit's four pieces, a work actor lacks its data, keys or audit-emit port, a port is shared between two families, store lacks one of its four ports, or an actor calls store or key (the ports reach them);
 - an actor has a family other than work, data or keys, no layer, or no built mark, or an audit piece is listed as an actor;
 - an egress class or a port is not declared, or a class is declared and unused;
+- a core actor calls an add-on actor and the edge is not marked as the add-on's: no core actor calls an add-on ([record 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-layers)), so such an edge, `exchange` to `ca` or `entry` to `ssh-ca`, names its add-on in the actor's `call_owners` as `addon:<name>`, of the registry's `addons`; a mark on an edge to a core actor, on an add-on actor, or naming an undeclared add-on is an error too;
 - a record an actor lists is not in `docs/decisions/`, or a requirement record's optional `actors:` names something that is not an actor, or an actor whose requirement areas do not include the record's area;
 - the explorer draws a role that is not an actor;
 - the label of an actor is not `actor:<name>`, or the tables below are stale (`just actors-write` rewrites them).
@@ -58,7 +59,7 @@ Parses each request, validates it against closed parameter lists generated from 
 - **Language:** Rust, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says. Gated by the spikes S1, S3, S10. The fallback candidate, if a gate fails, is Go first.
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes. The only actor reachable from outside: a Unix socket on bare-metal and Kubernetes, loopback TCP on serverless.
 - **Ports:** `data`, `keys`, `audit-emit`, `listener`.
-- **Calls:** `signin`, `exchange`, `console`, `ssh-ca`, any adapter.
+- **Calls:** `signin`, `exchange`, `console`, `ssh-ca` (an edge of the pki add-on), any adapter.
 - **Egress:** none.
 - **Key purposes:** `mac` (mac), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0003](/decisions/0003-units-transports-and-fusion/), [ADR 0008](/decisions/0008-boundaries-and-tenants/), [ADR 0011](/decisions/0011-runtimes-and-installations/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0017](/decisions/0017-identity-and-sign-in/).
@@ -110,7 +111,7 @@ Token exchange (RFC 8693), enrolment of hosts and workloads, the front of the si
 - **Language:** Go, as the [language record](/decisions/0012-the-language-follows-the-executable/#per-actor-table) says.
 - **Placement:** one per boundary; any number of instances; on bare-metal, serverless, kubernetes.
 - **Ports:** `data`, `keys`, `audit-emit`, `fetch`.
-- **Calls:** `policy`, `signer`, `ca`, any adapter.
+- **Calls:** `policy`, `signer`, `ca` (an edge of the pki add-on), any adapter.
 - **Egress:** `proof-issuer-keys`.
 - **Key purposes:** `chain` (open), `enrolment` (open, public-key), `data` (seal, open), `pseudonym` (mac).
 - **Decisions:** [ADR 0002](/decisions/0002-families-of-actors/), [ADR 0006](/decisions/0006-keys-and-sealing/), [ADR 0012](/decisions/0012-the-language-follows-the-executable/), [ADR 0021](/decisions/0021-clients/), [ADR 0022](/decisions/0022-workload-identity-and-host-enrolment/), [ADR 0024](/decisions/0024-root-custody-and-the-signing-api/).

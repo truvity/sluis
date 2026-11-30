@@ -60,6 +60,12 @@
 #   ports              the ports it has, of `ports` below
 #   calls              the actors it calls over its transport, besides the data, keys and audit-emit ports
 #                      (those reach store, key and the audit transport). `adapter-<vendor>` means any adapter
+#   call_owners        core actors only: the edges of `calls` that belong to an add-on, as a map from the
+#                      called actor to `addon:<name>` of `addons` below. No core actor calls an add-on to do its
+#                      own job (record 0044, "The layers"): an edge from a core actor to an add-on actor exists
+#                      only in an installation that runs the add-on, and check-actors refuses such an edge that
+#                      is not marked here. `adapter-<vendor>` is not marked: it reaches the adapters an
+#                      installation runs
 #   egress             the outside host classes its unit may reach, of `egress_classes` below; [] is none.
 #                      Local sockets are not egress
 #   key_purposes       the key purposes it uses, of docs/architecture/keys.yaml: purpose and ops
@@ -95,6 +101,13 @@ ports:
   transport: { family: audit, description: "The audit transport, from the emitters to the writer." }
   index: { family: audit, description: "The audit search index." }
 
+# The add-ons of record 0044 ("The add-ons"). An edge of a core actor that belongs to one names it in
+# `call_owners` as `addon:<name>`.
+addons:
+  pki: "PKI, with SSH and database access: ca, ssh-ca and the token certificate."
+  cloudflare: "Cloudflare: the exporter's bucket driver, the edge purge and the R2 credentials."
+  github: "GitHub: GitHub Actions OpenID Connect as a workload proof, and adapter-github."
+
 # The outside host classes a unit may reach. The per-uid nftables rules and the pod network policies
 # are generated from each actor's list.
 egress_classes:
@@ -127,6 +140,7 @@ actors:
     placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes], note: "The only actor reachable from outside: a Unix socket on bare-metal and Kubernetes, loopback TCP on serverless." }
     ports: [data, keys, audit-emit, listener]
     calls: [signin, exchange, console, ssh-ca, adapter-<vendor>]
+    call_owners: { ssh-ca: 'addon:pki' }
     egress: []
     key_purposes:
       - { purpose: mac, ops: [mac] }
@@ -196,6 +210,7 @@ actors:
     placement: { scope: per-boundary, instances: any, runtimes: [bare-metal, serverless, kubernetes] }
     ports: [data, keys, audit-emit, fetch]
     calls: [policy, signer, ca, adapter-<vendor>]
+    call_owners: { ca: 'addon:pki' }
     egress: [proof-issuer-keys]
     key_purposes:
       - { purpose: chain, ops: [open] }
