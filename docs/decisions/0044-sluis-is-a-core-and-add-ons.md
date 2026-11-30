@@ -18,7 +18,7 @@ This record says what the core is, what each add-on is, and where sluis meets it
 ### The layers
 
 - **sluis has a core and add-ons.** Each decision record says in its `Layer` line which one it describes: `core` (no line means core), `add-on`, or `customer identity`.
-- **No core actor calls an add-on.** The core installs, runs and passes its tests without any add-on. An add-on brings its own actors, kinds, key purposes, routes and call-graph edges into the registries ([0002](/decisions/0002-families-of-actors/)), and only an installation that runs the add-on has them. A core actor never calls an add-on to do its own job.
+- **No core actor calls an add-on.** The core installs, runs and passes its tests without any add-on. An add-on brings its own actors, kinds, key purposes, routes and call-graph edges into the registries ([0002](/decisions/0002-families-of-actors/); [how such an edge is marked](/reference/actors/)), and only an installation that runs the add-on has them. A core actor never calls an add-on to do its own job.
 - **An add-on may use the core, and the core never needs it.** An add-on reaches `store@`, `key@` and `policy` through the same ports as a work actor of the core.
 
 ### The core
