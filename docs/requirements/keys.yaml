@@ -1474,13 +1474,13 @@ requirements:
     rationale: "Waiting for the lead time would stop every sign-in of a single-key installation, and a verifier that does not fetch the key set again on an unfamiliar kid is broken against the standard (ADR 0041)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     issues: [1361, 1362]
     runtimes: all
+    actors: [signer, entry]
     standards: []
-    features: ["design"]
+    tests: [actors/signer/src/ring.rs, actors/signer/tests/sign.rs, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "revoke the only key: the replacement is active in the ring and signs once entry can list it; a normal rotation still waits. The edge purge is REQ-EXPORT-021"}
   - id: REQ-KEYS-090
@@ -1490,14 +1490,13 @@ requirements:
     level: MUST
     source: design-decision
     # Owner decision 2026-11-07: the relay by the signer of any node left this row for REQ-KEYS-261 (v1 parity).
-    status: partial
-    gap: partly-built
+    status: done
     milestone: core
     issues: [1361]
     runtimes: all
+    actors: [key, entry]
     standards: []
-    features: ["design"]
-    tests: [actors/key/internal/keyd/declaration_test.go]
+    tests: [actors/key/internal/keyd/declaration_test.go, actors/entry/tests/edge.rs]
     verification:
       - {kind: integration-test, ref: "node B relays a declaration for node A's key while A is down; the item exists and the key set lacks the key"}
   - id: REQ-KEYS-261
