@@ -233,7 +233,7 @@ config_source() {
 	t=$(mktemp)
 	AT=$line NEW='    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }' awk '$0 == ENVIRON["AT"] { print ENVIRON["NEW"] } { print }' "$state/config/key-plan.yaml" >"$t"
 	cat "$t" >"$state/config/key-plan.yaml"
-	local tenant='  default_tenant: acme'
+	local tenant='  default_tenant: operator'
 	[ "$(grep -cxF -- "$tenant" "$state/config/boundary.yaml")" = 1 ] || { echo "local: boundary.yaml does not hold the line '$tenant' once; update deploy/local/local.sh" >&2; rm -f "$t"; return 1; }
 	AT=$tenant NEW='  token_certificate: true' awk '{ print } $0 == ENVIRON["AT"] { print ENVIRON["NEW"] }' "$state/config/boundary.yaml" >"$t"
 	cat "$t" >"$state/config/boundary.yaml"
