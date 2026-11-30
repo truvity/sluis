@@ -56,10 +56,44 @@ func TestDoctorSaysWhereKeyHoldsItsKeysAndHoldsTheSoftwareFloor(t *testing.T) {
 	}
 }
 
+// verifies: REQ-OPS-142
+// Where the Boundary leaves the token certificate off, the state of the core, an intermediate with no certificate is expected:
+// `doctor` says so as ok and exits 0, and `key status` prints no warning for it. With the switch on the same key@ warns, exit 10.
+func TestDoctorWarnsOfAnIntermediateWithNoCertificateOnlyWhereTheTokenCertificateIsOn(t *testing.T) {
+	off := keyStatusOf(t, nil, "wrapping", "token-signing", "x509-intermediate")
+	off.resp.TokenCertificate = false
+	_, code, _, by := runDoctorKey(t, off, statusNow)
+	if r := by["certificate x509-intermediate"]; code != 0 || r["result"] != resultOK || !strings.Contains(r["note"].(string), "leaves the token certificate off") {
+		t.Fatalf("off: exit %d, %v", code, r)
+	}
+	ta, code, _ := runKeyStatus(t, off, statusNow)
+	if code != 0 || strings.Contains(ta.err.String(), "no certificate installed") {
+		t.Fatalf("key status, off: exit %d, standard error %q", code, ta.err.String())
+	}
+
+	on := keyStatusOf(t, nil, "wrapping", "token-signing", "x509-intermediate")
+	_, code, _, by = runDoctorKey(t, on, statusNow)
+	if r := by["certificate x509-intermediate"]; code != exitNotice || r["result"] != resultWarn {
+		t.Fatalf("on: exit %d, %v", code, r)
+	}
+	ta, _, _ = runKeyStatus(t, on, statusNow)
+	if !strings.Contains(ta.err.String(), "x509-intermediate has no certificate installed") {
+		t.Fatalf("key status, on: standard error %q", ta.err.String())
+	}
+
+	// The core has no intermediate at all: no certificate line.
+	core := keyStatusOf(t, nil, "wrapping", "token-signing")
+	core.resp.TokenCertificate = false
+	_, code, _, by = runDoctorKey(t, core, statusNow)
+	if _, ok := by["certificate x509-intermediate"]; ok || code != 0 {
+		t.Fatalf("core: exit %d, %v", code, by)
+	}
+}
+
 // verifies: REQ-OPS-141, REQ-OPS-142
 // `doctor` prints the expiry warnings of `key status`: a chain with time left is ok, a chain within a lead time warns with
 // its level and sets the exit code to 10, 11 or 12 (the highest among the keys), and an intermediate without a certificate
-// warns. A failed platform check still wins with exit 3.
+// warns where the token certificate is on. A failed platform check still wins with exit 3.
 func TestDoctorPrintsTheExpiryWarningsOfKeyStatusAndExitsWithTheHighestLevel(t *testing.T) {
 	day := 24 * time.Hour
 	f := keyStatusOf(t, map[string][][]byte{

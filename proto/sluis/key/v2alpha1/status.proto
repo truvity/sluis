@@ -19,6 +19,10 @@ message StatusResponse {
   string store = 1;               // the key store's name as its driver gives it: "software" or "yubikey-piv"
   string environment = 2;         // the boundary's environment: development, staging or production
   repeated KeyStatus keys = 3;    // one per asymmetric purpose of the KeyPlan, in its order
+  // The Boundary's switch of the token certificate as key@ read it at its start (decision X1 A, ADR 0006, "The token
+  // certificate"). Off, which is the state of the core, the intermediate needs no certificate, so a missing one is not a
+  // warning (REQ-OPS-142).
+  bool token_certificate = 4;
 }
 
 // KeyStatus is one key.

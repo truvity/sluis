@@ -62,6 +62,10 @@ const (
 	auditLogID = "main"
 )
 
+// certificateProfile is the Compose profile of the token certificate: the services that only an installation that turns it on
+// runs.
+const certificateProfile = "certificate"
+
 // actorSpec is what an actor's command line and container have beyond `serve --boundary B`.
 type actorSpec struct {
 	Socket bool     // serves /run/sluis/<actor>/<boundary>.sock
@@ -83,6 +87,9 @@ type actorSpec struct {
 	// Destinations mounts the volume that holds the file of ExportDestination items, read-only, at /etc/sluis/exporter:
 	// exporter@ reads its destinations from it until store@ serves the kind (tests/installations/local/exporter).
 	Destinations bool
+	// Profile puts the service in a Compose profile, so that `up` starts it only where the profile is named. An add-on's
+	// actor has one: the core installs and runs without it (ADR 0044).
+	Profile string
 }
 
 // actorSpecs are the actors that are built and run locally. A new actor adds its row when it merges: nothing is guessed
@@ -122,8 +129,10 @@ var actorSpecs = map[string]actorSpec{
 	// it owns and reports to ExportReport. The sockets of store@, the audit transport and the driver have the defaults.
 	"exporter": {Check: true, Destinations: true, Args: []string{"--destinations", exporterDestinations}},
 	// ca serves no socket: it follows the installed intermediate through store@, asks key@ to sign the token certificate and hands
-	// the certificate back. The sockets of store@, key@ and the audit transport have the defaults of the plan.
-	"ca": {Check: true},
+	// the certificate back. The sockets of store@, key@ and the audit transport have the defaults of the plan. It is an add-on
+	// and the core leaves the token certificate off, so it runs only under the profile `certificate`, which local.sh names
+	// where it turns the certificate on (decision X1 A; ADR 0044, ADR 0006 "The token certificate").
+	"ca": {Check: true, Profile: certificateProfile},
 }
 
 // driverSpec is a driver's command line. Every driver runs as its own uid, in the group of its owner's drivers.
@@ -261,6 +270,7 @@ type service struct {
 	NoBuild    bool
 	CapAdd     []string
 	Hosts      []string // extra_hosts
+	Profiles   []string // the Compose profiles; none: the service always runs
 }
 
 type dep struct {
@@ -514,6 +524,9 @@ func (p *plan) build() error {
 		}
 		u := p.uid(a.Name)
 		s := &service{Name: a.Name, Image: "sluis-local/" + a.Name + ":" + imageTag, Binary: bin, User: fmt.Sprintf("%d:%d", u, u), Hardened: true, Restart: "on-failure", Network: "none"}
+		if spec.Profile != "" {
+			s.Profiles = []string{spec.Profile}
+		}
 		groups := map[uint32]bool{}
 		join := func(name string) { groups[p.uid(name)] = true }
 		cmd := []string{"serve", "--boundary", string(b)}
@@ -878,6 +891,9 @@ func (p *plan) initService(b *strings.Builder) {
 func (p *plan) render(b *strings.Builder, s *service) {
 	fmt.Fprintf(b, "  %s:\n", s.Name)
 	fmt.Fprintf(b, "    image: %s\n", s.Image)
+	if len(s.Profiles) > 0 {
+		fmt.Fprintf(b, "    profiles: %s\n", flow(s.Profiles))
+	}
 	if s.Binary != "" && !s.NoBuild {
 		b.WriteString("    build:\n      context: ../../dist/local/bin\n      dockerfile: ../../../deploy/local/Dockerfile\n")
 		fmt.Fprintf(b, "      args:\n        BINARY: %s\n", s.Binary)

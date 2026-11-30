@@ -65,3 +65,22 @@ func TestTurningTheTokenCertificateOffWithdrawsTheStoredChain(t *testing.T) {
 		t.Fatalf("on again: %d certificates, withdrawn %v", len(r.GetX5C()), r.GetX5CWithdrawn())
 	}
 }
+
+// verifies: REQ-OPS-142
+// The status call says whether the token certificate is on, as key@ read the Boundary at its start, so that `sluis doctor`
+// warns about an intermediate with no certificate only where the certificate is on: off is the core's state, and on it is
+// the state of an installation that turns it on.
+func TestStatusSaysWhetherTheTokenCertificateIsOn(t *testing.T) {
+	n := handoffNode(t, nil)
+	r, err := n.status()
+	if err != nil || r.GetTokenCertificate() {
+		t.Fatalf("off: %v, token_certificate %v", err, r.GetTokenCertificate())
+	}
+	on := proto.Clone(n.e.boundary).(*configv2alpha1.Boundary)
+	on.TokenCertificate = true
+	n.e.putBoundary(on)
+	restarted := n.e.startedNode(nodeOpts{name: "node-2", driver: n.driver})
+	if r, err = restarted.status(); err != nil || !r.GetTokenCertificate() {
+		t.Fatalf("on: %v, token_certificate %v", err, r.GetTokenCertificate())
+	}
+}

@@ -105,6 +105,7 @@ services:
 
   ca:
     image: sluis-local/ca:${SLUIS_LOCAL_TAG:-dev}
+    profiles: ["certificate"]
     build:
       context: ../../dist/local/bin
       dockerfile: ../../../deploy/local/Dockerfile

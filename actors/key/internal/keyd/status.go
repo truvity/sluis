@@ -47,7 +47,8 @@ func (s *Server) Status(ctx context.Context, _ *connect.Request[keyv2alpha1.Stat
 		}
 	}
 	s.plan.mu.Unlock()
-	return connect.NewResponse(&keyv2alpha1.StatusResponse{Store: caps.Msg.GetStore(), Environment: s.environment, Keys: purposes}), nil
+	return connect.NewResponse(&keyv2alpha1.StatusResponse{Store: caps.Msg.GetStore(), Environment: s.environment, Keys: purposes,
+		TokenCertificate: s.tokenCertificate}), nil
 }
 
 // certificates lists every KeyCertificate of the boundary.

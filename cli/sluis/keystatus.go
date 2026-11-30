@@ -99,8 +99,12 @@ type keyStatus struct {
 	exit int
 	// invalid lists the purposes with a certificate that cannot be used, with the way it fails.
 	invalid []string
-	// noCert lists the purposes that need a certificate and have none installed.
+	// noCert lists the purposes that need a certificate and have none installed. It stays empty where the token certificate
+	// is off: the intermediate then issues nothing that a person waits for, so a missing certificate is expected (REQ-OPS-142).
 	noCert []string
+	// tokenCertificate is the Boundary's switch of the token certificate as key@ read it (decision X1 A, ADR 0006, "The token
+	// certificate"). Off is the state of the core.
+	tokenCertificate bool
 }
 
 // The values of the `certificate` member.
@@ -113,7 +117,8 @@ const (
 )
 
 // needsCertificate is true for a purpose whose key is certified by root custody: the intermediate (cli.md, "The key
-// commands"; the first version hands off x509-intermediate only).
+// commands"; the first version hands off x509-intermediate only). It is needed only where the token certificate is on
+// (keyStatus.tokenCertificate).
 func needsCertificate(purpose string) bool { return purpose == handoffPurpose }
 
 // keyStatusSocket is key@'s admin socket on this node.
@@ -141,7 +146,7 @@ func (a *app) askKeyStatus(ctx context.Context, socket string) (*keyStatus, erro
 		return nil, errors.New("key@ reported no keys, and it always holds at least its wrapping key")
 	}
 	now := a.now()
-	st := &keyStatus{store: res.Msg.GetStore(), environment: res.Msg.GetEnvironment()}
+	st := &keyStatus{store: res.Msg.GetStore(), environment: res.Msg.GetEnvironment(), tokenCertificate: res.Msg.GetTokenCertificate()}
 	chains := map[string]struct{ after, before time.Time }{}
 	clockSet := true
 	for _, k := range res.Msg.GetKeys() {
@@ -161,7 +166,7 @@ func (a *app) askKeyStatus(ctx context.Context, socket string) (*keyStatus, erro
 		} else if k.GetChainProblem() != "" {
 			out.Certificate = certInvalid
 			st.invalid = append(st.invalid, k.GetPurpose()+" ("+k.GetChainProblem()+")")
-		} else if needsCertificate(k.GetPurpose()) {
+		} else if needsCertificate(k.GetPurpose()) && st.tokenCertificate {
 			st.noCert = append(st.noCert, k.GetPurpose())
 		}
 		st.keys = append(st.keys, out)

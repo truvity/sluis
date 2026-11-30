@@ -222,10 +222,15 @@ seed_has_kind() {
 # are staged, and so only their units; the users and directories come as the files of their packages (<package>.sysusers and
 # <package>.tmpfiles, the same files the packages ship), together with those of the packages whose groups a unit joins.
 stage() { # dir
-	local s=$1 instance template binary package needs stem name n sel=$only
+	local s=$1 instance template binary package needs stem name n sel=$only tokencert=0
 	[ -z "$profile" ] || sel=$(profile_only "$profile")
+	# ca runs only where the Boundary that prepare signed turns the token certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1); the
+	# core leaves it off and runs no ca (decision X1 A; ADR 0044, ADR 0006 "The token certificate"). A board that ran ca from an
+	# earlier deploy has it stopped and disabled by the deploy (drop.tsv, remote.sh).
+	! grep -qxF '  token_certificate: true' "$state/config/boundary.yaml" 2>/dev/null || tokencert=1
 	mkdir -p "$s/files/bin" "$s/files/systemd" "$s/files/sysusers" "$s/files/tmpfiles" "$s/files/uids"
 	: >"$s/plan.tsv"
+	: >"$s/drop.tsv"
 	local -A want=()
 	[ -f "$units/index.tsv" ] || { echo "boards: no $units/index.tsv: run 'just units-gen'" >&2; return 1; }
 	while IFS=$'\t' read -r instance template _kind binary _user _uid package needs; do
@@ -234,6 +239,7 @@ stage() { # dir
 		case "$binary" in
 		drivers/key/software) [ "$keydrv" = software ] || continue ;;
 		drivers/key/yubikey-piv) [ "$keydrv" = yubikey-piv ] || continue ;;
+		actors/ca) [ "$tokencert" = 1 ] || { printf '%s\n' "$instance" >>"$s/drop.tsv"; continue; } ;;
 		esac
 		[ -f "$dist/$binary" ] || continue
 		if [ -n "$sel" ]; then

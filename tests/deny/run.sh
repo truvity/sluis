@@ -37,7 +37,9 @@ secrets=${SLUIS_KEYCLOAK_SECRETS:-${SLUIS_BUILD_DIR:+$SLUIS_BUILD_DIR/keycloak-s
 # cannot retag the images of another project. The paths stay relative to deploy/local.
 mkdir -p "$work"
 sed "s#sluis-local/#$project/#g; s#^name: .*#name: $project#" deploy/local/compose.yaml >"$work/compose.yaml"
-compose=(docker compose --project-directory deploy/local -p "$project" -f "$work/compose.yaml")
+# The profile `certificate` starts ca too, the add-on that the core runs without (tools/gen/compose): the matrix probes every
+# actor that the project file can run, so that the add-on's sockets and its own row are enforced as the core's are.
+compose=(docker compose --project-directory deploy/local -p "$project" -f "$work/compose.yaml" --profile certificate)
 if [ -n "${SLUIS_DENY_SUBNET:-}" ]; then
 	printf 'networks:\n  default:\n    ipam:\n      config:\n        - subnet: %s\n' "$SLUIS_DENY_SUBNET" >"$work/network.yaml"
 	compose+=(-f "$work/network.yaml")
