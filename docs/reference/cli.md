@@ -62,7 +62,7 @@ Every row has a test in CI against the local installation that `just local-up` s
 | `version` | `just local-cli-smoke`: text and JSON, on the host and as root in a container, and the usage errors | |
 | `config check`, `config explain` | `just local-cli-smoke`: the signed set the installation runs, with the store executable of the build; a set with one payload changed is refused with exit 3 and explained as nothing | |
 | `doctor`, `key status` | `just local-cli-smoke`: on the host and as root in a container, and as a user that is not root | |
-| `key request`, `key install` | `just local-up` ends with the hand-off against key@, and `just local-handoff-check` runs it again | [REQ-PKI-028](/requirements/pki/#REQ-PKI-028), [REQ-KEYS-246](/requirements/keys/#REQ-KEYS-246) |
+| `key request`, `key install` | `just local-up` under the preset `certificate` ends with the hand-off against key@, and `just local-handoff-check` runs it again | [REQ-PKI-028](/requirements/pki/#REQ-PKI-028), [REQ-KEYS-246](/requirements/keys/#REQ-KEYS-246) |
 | `login`, `token` | `just local-person-smoke`, against the upstream identity provider's sign-in | |
 | `audit verify` | `just local-smoke` and `just local-person-smoke` verify the log of the run, and the first also refuses a copy with every entry bundle changed | |
 | `node unlock`, `node status` | `just local-cli-smoke`: where no card driver runs, the commands fail and claim no state, and `unlock` sends no PIN it was not given | [REQ-KEYS-086](/requirements/keys/#REQ-KEYS-086), [REQ-DEPLOY-045](/requirements/deploy/#REQ-DEPLOY-045) |

@@ -1156,7 +1156,8 @@ release-rehearsal: rqlite-fetch
     # it. That is the first "done when" line of the first working version, run against the images of this commit. It needs the
     # upstream the smokes need (SLUIS_UPSTREAM_TARGET and SLUIS_KEYCLOAK_SECRETS, as the job smokes of checks.yaml makes them).
     if [ -n "${SLUIS_REHEARSAL_LOCAL:-}" ]; then
-        export SLUIS_LOCAL_IMAGES=release SLUIS_RELEASE_IMAGES="$PWD/dist/handoff/release-images.txt" SLUIS_RELEASE_CATALOGUE="$PWD/dist/handoff/audit-catalogue.yaml"
+        # The preset `certificate`, so that the release's ca image and its command-line tool run the hand-off too.
+        export SLUIS_LOCAL_IMAGES=release SLUIS_RELEASE_IMAGES="$PWD/dist/handoff/release-images.txt" SLUIS_RELEASE_CATALOGUE="$PWD/dist/handoff/audit-catalogue.yaml" SLUIS_LOCAL_PRESET=certificate
         project_up=1
         # The smokes mount their executable into any image of the project: the release's signer image, by digest.
         SLUIS_SMOKE_IMAGE=$(grep -m1 '/actor-signer:' dist/handoff/release-images.txt)
@@ -1291,7 +1292,9 @@ compose-gen:
     go run ./tools/gen/compose
 
 # Build the executables and the images, make the state of the run (harness CA, signed config, credentials) and start the
-# project; it returns when every service that has a health check is healthy.
+# project; it returns when every service that has a health check is healthy. It starts the core: the token certificate off,
+# no intermediate and no ca. `SLUIS_LOCAL_PRESET=certificate just local-up` is the opt-in preset that turns the token
+# certificate on: the intermediate in the KeyPlan, ca, the hand-off and the x5c check of the key set (#1895).
 local-up: rust-toolchain rqlite-fetch
     deploy/local/local.sh up
 
@@ -1319,20 +1322,22 @@ local-idp secrets:
 local-smoke-tamper:
     deploy/local/local.sh tamper
 
-# The hand-off of the boundary's intermediate (docs/runtimes/local.md, "The first start"), which `local-up` ends with: the real
-# `sluis key request` against key@, a throwaway root of the run certifies the request (tools/harness/certifier), the real
-# `sluis key install` installs the answer. Run on its own it changes nothing once the intermediate is installed. Needs `local-up`.
+# The hand-off of the boundary's intermediate (docs/runtimes/local.md, "The first start"), which `local-up` ends with under the
+# preset `certificate`: the real `sluis key request` against key@, a throwaway root of the run certifies the request
+# (tools/harness/certifier), the real `sluis key install` installs the answer. Run on its own it changes nothing once the
+# intermediate is installed. Needs `SLUIS_LOCAL_PRESET=certificate just local-up`, and says so on a run of the core.
 local-handoff:
     deploy/local/local.sh handoff
 
 # The proof that a second hand-off changes nothing: the request and the certificate keep their bytes, and `key install` says
-# already-installed. Exits non-zero on any difference. Needs `local-up`. The job `smokes` of CI runs it.
+# already-installed. Exits non-zero on any difference. Needs the preset `certificate` (above). The job `smokes` of CI runs it in
+# its `certificate` leg.
 local-handoff-check:
     deploy/local/local.sh handoff-check
 
 # The proof that the published key set carries the chain: every key of /jwks has an x5c chain of the token certificate, the
-# intermediate and the root, which verifies to the root of the hand-off (REQ-PKI-034). `local-up` runs it with a wait; this runs it
-# once. Needs `local-up`. The job `smokes` of CI runs it through `local-up`.
+# intermediate and the root, which verifies to the root of the hand-off (REQ-PKI-034). `local-up` under the preset `certificate`
+# runs it with a wait; this runs it once. Needs the preset (above). The job `smokes` of CI runs it in its `certificate` leg.
 local-keyset-check:
     deploy/local/local.sh keyset-check
 
@@ -1451,7 +1456,7 @@ local-audit-search *query:
 # cannot see), and (3) when the run lacks one of the actions named in `expect` (the control: a 0 must not mean that the front
 # saw nothing). It prints what wrote the records. It takes about 5 minutes. The health checks of the project (every 5 s) run
 # all the while, so one that makes a refused call fails it. After the smokes, name what they wrote:
-# `just local-idle-check key.start,signer.sign,key.certificate.install`.
+# `just local-idle-check key.start,signer.sign`, and `key.certificate.install` too under the preset `certificate`.
 local-idle-check expect='key.start,policy.start':
     go run ./tools/harness/audit-search -ca .cache/local/ca/ca.pem -idle -idle-expect {{ expect }}
 

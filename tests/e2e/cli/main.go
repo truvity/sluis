@@ -134,21 +134,24 @@ type object struct {
 		Locked bool   `json:"locked"`
 	} `json:"node"`
 	Revoke *revokeObject `json:"revoke"`
-	Keys   []struct {
-		Purpose     string `json:"purpose"`
-		Boundary    string `json:"boundary"`
-		Store       string `json:"store"`
-		Fingerprint string `json:"fingerprint"`
-		NotAfter    string `json:"not_after"`
-		Certificate string `json:"certificate"`
-		Level       string `json:"level"`
-	} `json:"keys"`
+	Keys   []keyRow      `json:"keys"`
 	Checks []struct {
 		Name   string `json:"name"`
 		Result string `json:"result"`
 		Path   string `json:"path"`
 		Note   string `json:"note"`
 	} `json:"checks"`
+}
+
+// keyRow is a key of `sluis key status`.
+type keyRow struct {
+	Purpose     string `json:"purpose"`
+	Boundary    string `json:"boundary"`
+	Store       string `json:"store"`
+	Fingerprint string `json:"fingerprint"`
+	NotAfter    string `json:"not_after"`
+	Certificate string `json:"certificate"`
+	Level       string `json:"level"`
 }
 
 func decode(r ran, command string) (*object, error) {
@@ -237,7 +240,9 @@ const (
 
 // keyStatusSmoke runs `sluis key status` and `sluis doctor --boundary dev` as root in a container that has key@'s run
 // directory, where key@'s admin socket is, and checks what they print. A peer that is not root must be a failure, not an
-// empty list. The local installation's intermediate and token-signing keys have a certificate chain, which is new, so the exit is 0.
+// empty list. The core leaves the token certificate off, so no key has a certificate. Under the preset `certificate`
+// (SLUIS_LOCAL_PRESET=certificate) the KeyPlan lists the intermediate, and it and the token-signing key have a certificate
+// chain, which is new, so the exit is 0 in both.
 func keyStatusSmoke(cli string) error {
 	fmt.Println("== sluis key status")
 	var first string
@@ -254,21 +259,23 @@ func keyStatusSmoke(cli string) error {
 			return fmt.Errorf("exit %d, outcome %s: %s", r.code, o.Outcome, cut(r.stdout+r.stderr))
 		}
 		var purposes []string
+		// The plan lists the intermediate only under the preset, where the token certificate is on.
+		certificateOn := slices.ContainsFunc(o.Keys, func(k keyRow) bool { return k.Purpose == "x509-intermediate" })
 		for _, k := range o.Keys {
 			purposes = append(purposes, k.Purpose)
 			if k.Boundary != boundary || k.Store != "software" || len(k.Fingerprint) != 64 {
 				return fmt.Errorf("key %s: boundary %q, store %q, fingerprint of %d digits", k.Purpose, k.Boundary, k.Store, len(k.Fingerprint))
 			}
-			// The intermediate has a real certificate once the local installation runs the hand-off (key request and key
-			// install at the end of local-up), and the token-signing key has one once ca has made it from the intermediate's
-			// signature, which local-up waits for (keyset-check). A fresh certificate has time left and no warning. Every other
-			// key has no certificate.
+			// Under the preset, the intermediate has a real certificate once the local installation runs the hand-off (key
+			// request and key install at the end of local-up), and the token-signing key has one once ca has made it from the
+			// intermediate's signature, which local-up waits for (keyset-check). A fresh certificate has time left and no
+			// warning. Every other key, and every key of the core, has no certificate.
 			switch {
-			case (k.Purpose == "x509-intermediate" || k.Purpose == "token-signing") && k.Certificate == "installed":
+			case certificateOn && (k.Purpose == "x509-intermediate" || k.Purpose == "token-signing") && k.Certificate == "installed":
 				if k.NotAfter == "" || k.Level != "none" {
 					return fmt.Errorf("the installed certificate of %s: not_after %q, level %q", k.Purpose, k.NotAfter, k.Level)
 				}
-			case k.Purpose == "token-signing":
+			case certificateOn && k.Purpose == "token-signing":
 				return fmt.Errorf("the token-signing key has certificate %q, want the one ca made (local-up waits for it)", k.Certificate)
 			case k.Level != "none" || k.NotAfter != "" || k.Certificate != "none":
 				return fmt.Errorf("key %s: level %q, not_after %q, certificate %q: want no certificate and no warning", k.Purpose, k.Level, k.NotAfter, k.Certificate)

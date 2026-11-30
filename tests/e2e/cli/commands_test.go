@@ -87,9 +87,15 @@ func recipeBody(justfile, name string) (string, bool) {
 // smokesJob is the text of the job `smokes` of the Checks workflow.
 func smokesJob(t *testing.T, workflow string) string {
 	t.Helper()
-	_, job, ok := strings.Cut(workflow, "\n  smokes:\n")
+	return jobText(t, workflow, "smokes")
+}
+
+// jobText is the text of the job `name` of the Checks workflow.
+func jobText(t *testing.T, workflow, name string) string {
+	t.Helper()
+	_, job, ok := strings.Cut(workflow, "\n  "+name+":\n")
 	if !ok {
-		t.Fatal("checks.yaml has no job `smokes`")
+		t.Fatalf("checks.yaml has no job `%s`", name)
 	}
 	loc := regexp.MustCompile(`\n  [a-z0-9_-]+:\n`).FindStringIndex(job)
 	if loc != nil {
@@ -126,7 +132,8 @@ func TestEveryRowOfTheFirstVersionCommandTableHasATestInCI(t *testing.T) {
 	}
 
 	justfile := readT(t, root, "Justfile")
-	job := smokesJob(t, readT(t, root, ".github/workflows/checks.yaml"))
+	workflow := readT(t, root, ".github/workflows/checks.yaml")
+	job := smokesJob(t, workflow)
 	attestations := readT(t, root, "docs/requirements/attestations.yaml")
 	stepNames := map[string]bool{}
 	for _, s := range steps {
@@ -152,8 +159,12 @@ func TestEveryRowOfTheFirstVersionCommandTableHasATestInCI(t *testing.T) {
 			if !ok || !strings.Contains(body, p.Ref) {
 				t.Errorf("%q: the recipe %s does not run %s", k, p.Recipe, p.Ref)
 			}
-			if !strings.Contains(job, "just "+p.Recipe) && !strings.Contains(job, " "+p.Recipe+"\n") {
-				t.Errorf("%q: the job `smokes` does not run the recipe %s", k, p.Recipe)
+			name, in := "smokes", job
+			if p.Job != "" {
+				name, in = p.Job, jobText(t, workflow, p.Job)
+			}
+			if !strings.Contains(in, "just "+p.Recipe) && !strings.Contains(in, " "+p.Recipe+"\n") {
+				t.Errorf("%q: the job `%s` does not run the recipe %s", k, name, p.Recipe)
 			}
 		}
 		for _, a := range c.Attested {
