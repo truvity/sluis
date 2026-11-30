@@ -7,6 +7,13 @@
 //! - **An entry** is RFC 8785 canonical JSON of one of two kinds: a `record` entry, which is the clear
 //!   envelope of a record and the record sealed under its tenant's evidence key, and a `seal` entry,
 //!   which ends a batch and holds no tenant data (0029, "Sealing").
+//! - **A record that names no tenant** has no `metadata.tenant_uid` in its envelope either, as audit's writer
+//!   writes it: it is sealed under the scope's own evidence key at the address `[scope, "-", kind, id]`, and it
+//!   is filed under the scope's own tenant, the operator's ([audit 0025]). sluis's own writer gave such a record
+//!   the boundary's default tenant instead, so a log may hold both forms. [`RecordEntry::filed_under`] says
+//!   which tenant an entry is filed under.
+//!
+//! [audit 0025]: https://github.com/truvity/audit/blob/master/docs/decisions/0025-a-record-with-no-tenant.md
 //! - **The record** is what key@ opens. The envelope is a projection of it that the writer computed
 //!   before sealing, so a reader that opens the record checks that the two agree and catches a writer
 //!   that lies in the envelope (0029, "Encryption and crypto-shredding"). [`Opened::check`] does.
@@ -76,7 +83,8 @@ pub enum Entry {
 pub struct RecordEntry {
     /// The record id, `metadata.uid`.
     pub uid: String,
-    /// The tenant the record was routed to, `metadata.tenant_uid`.
+    /// The tenant the envelope names, `metadata.tenant_uid`; empty when it names none (audit 0025). It is
+    /// the tenant of the seal address: an empty one is the `-` of the scope's own key.
     pub tenant: String,
     /// `time`, in milliseconds.
     pub time_ms: i64,
@@ -92,6 +100,22 @@ pub struct RecordEntry {
     pub recorded_ms: i64,
     /// The envelope key@ made.
     pub sealed: Vec<u8>,
+}
+
+impl RecordEntry {
+    /// The tenant the entry is filed under in the index: the tenant its envelope names, or, for an entry that
+    /// names none, `operator`, the scope's own tenant (audit 0025; in sluis the boundary's default tenant).
+    /// `None` when the entry names no tenant and the boundary declares no operator's tenant.
+    #[must_use]
+    pub fn filed_under<'a>(&'a self, operator: &'a str) -> Option<&'a str> {
+        if !self.tenant.is_empty() {
+            Some(&self.tenant)
+        } else if !operator.is_empty() {
+            Some(operator)
+        } else {
+            None
+        }
+    }
 }
 
 /// Why an entry or a record is not what the writer makes. A closed word; never a value.
@@ -155,9 +179,14 @@ pub fn parse_entry(bytes: &[u8]) -> Result<Entry, Error> {
                 .map_err(|_| Error::Entry)?;
             let n = |p: &[&str]| int(&v, p).ok_or(Error::Entry);
             let s = |p: &[&str]| text(&v, p).filter(|s| !s.is_empty()).ok_or(Error::Entry);
+            // A record that names no tenant has no member (audit 0025); a member that is there must name one.
+            let tenant = match get(&v, &["metadata", "tenant_uid"]) {
+                None => String::new(),
+                Some(_) => s(&["metadata", "tenant_uid"])?.to_owned(),
+            };
             Ok(Entry::Record(RecordEntry {
                 uid: s(&["metadata", "uid"])?.to_owned(),
-                tenant: s(&["metadata", "tenant_uid"])?.to_owned(),
+                tenant,
                 time_ms: n(&["time"])?,
                 class_uid: n(&["class_uid"])?,
                 activity_id: n(&["activity_id"])?,
@@ -192,8 +221,10 @@ impl Opened {
 
     /// Checks that the record and the clear envelope of its entry agree on every field the envelope
     /// projects, and that the record names this boundary (`metadata.log_name`, which the writer checks
-    /// against the log). A record that names a tenant must name the one it was routed to; a record that
-    /// names none was routed to the operator's own tenant, which the envelope alone states.
+    /// against the log). A record that names a tenant must name the one it was routed to, so an envelope
+    /// that names none may not stand for a record that names one. A record that names none was routed to
+    /// the operator's own tenant: sluis's writer states that tenant in the envelope, and audit's writer
+    /// states none (audit 0025).
     ///
     /// # Errors
     ///
@@ -216,13 +247,20 @@ impl Opened {
         Ok(())
     }
 
-    /// The row of the index for this record: the fixed columns of 0028 and the record once. `plaintext`
-    /// is the bytes key@ opened, which are kept as they are (RFC 8785 bytes; nothing re-encodes a record).
+    /// The row of the index for this record: the fixed columns of 0028 and the record once. `tenant` is the
+    /// tenant the entry is filed under ([`RecordEntry::filed_under`]). `plaintext` is the bytes key@ opened,
+    /// which are kept as they are (RFC 8785 bytes; nothing re-encodes a record).
     ///
     /// # Errors
     ///
     /// [`Error::Record`] when a column the writer requires is missing.
-    pub fn row(&self, e: &RecordEntry, seq: u64, plaintext: Vec<u8>) -> Result<Row, Error> {
+    pub fn row(
+        &self,
+        e: &RecordEntry,
+        tenant: &str,
+        seq: u64,
+        plaintext: Vec<u8>,
+    ) -> Result<Row, Error> {
         let v = &self.value;
         let req = |p: &[&str]| text(v, p).filter(|s| !s.is_empty()).ok_or(Error::Record);
         let opt = |p: &[&str]| text(v, p).unwrap_or_default().to_owned();
@@ -231,7 +269,7 @@ impl Opened {
             .as_ref()
             .to_vec();
         Ok(Row {
-            tenant: e.tenant.clone(),
+            tenant: tenant.to_owned(),
             hash,
             seq: i64::try_from(seq).map_err(|_| Error::Record)?,
             time_ms: e.time_ms,
@@ -342,7 +380,9 @@ mod tests {
                 sealed: Vec::new(),
             };
             let opened = Opened::parse(text.as_bytes()).unwrap();
-            let row = opened.row(&e, 1, text.as_bytes().to_vec()).unwrap();
+            let row = opened
+                .row(&e, "operator", 1, text.as_bytes().to_vec())
+                .unwrap();
             assert_eq!(
                 hex(&row.hash),
                 c["sha384"].as_str().unwrap(),
@@ -350,6 +390,54 @@ mod tests {
                 c["name"]
             );
         }
+    }
+
+    /// An entry of a record that names no tenant has no `metadata.tenant_uid` (audit 0025): it is read, it is
+    /// filed under the operator's tenant, and an entry that names one is filed under its own. A member that
+    /// is there and names nobody is not the writer's form.
+    #[test]
+    fn an_entry_that_names_no_tenant_is_filed_under_the_operators_tenant() {
+        let entry = |md: &str| {
+            format!(
+                r#"{{"activity_id":3,"actor":{{"user":{{"type_id":3,"uid":"key@dev"}}}},"class_uid":6003,"entry":"record","metadata":{{{md}"uid":"u1"}},"sealed":"AAAA","status_id":1,"time":1,"writer":{{"recorded_at":2}}}}"#
+            )
+        };
+        let Ok(Entry::Record(none)) = parse_entry(entry("").as_bytes()) else {
+            panic!("an entry that names no tenant is refused")
+        };
+        assert_eq!(none.tenant, "");
+        assert_eq!(none.filed_under("acme"), Some("acme"));
+        assert_eq!(none.filed_under(""), None);
+        let Ok(Entry::Record(named)) = parse_entry(entry(r#""tenant_uid":"globex","#).as_bytes())
+        else {
+            panic!("an entry that names a tenant is refused")
+        };
+        assert_eq!(named.filed_under("acme"), Some("globex"));
+        for bad in [
+            r#""tenant_uid":"","#,
+            r#""tenant_uid":null,"#,
+            r#""tenant_uid":7,"#,
+        ] {
+            assert_eq!(
+                parse_entry(entry(bad).as_bytes()),
+                Err(Error::Entry),
+                "{bad}"
+            );
+        }
+    }
+
+    /// The record of an envelope that names no tenant must name none either; one that names none matches an
+    /// envelope of either form.
+    #[test]
+    fn an_envelope_that_names_no_tenant_does_not_stand_for_a_record_that_names_one() {
+        let named = Opened::parse(RECORD.as_bytes()).unwrap();
+        let mut e = envelope();
+        e.tenant = String::new();
+        assert_eq!(named.check(&e, "dev"), Err(Error::Envelope));
+        let none = RECORD.replace(r#""tenant_uid":"acme","#, "");
+        let none = Opened::parse(none.as_bytes()).unwrap();
+        assert_eq!(none.check(&e, "dev"), Ok(()));
+        assert_eq!(none.check(&envelope(), "dev"), Ok(()));
     }
 
     #[test]
