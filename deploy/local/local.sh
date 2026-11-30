@@ -27,6 +27,9 @@
 #                            host's firewall lets only some subnets reach the upstream
 #   SLUIS_LOCAL_CLI          the sluis command-line tool the hand-off runs (default dist/local/bin/cli/sluis, which the build
 #                            makes; a run from published images takes it from the release archive)
+#   SLUIS_LOCAL_PRESET       unset or empty (default): the core, with the token certificate off, no intermediate, no hand-off
+#                            and no ca; `certificate`: the opt-in preset that turns the token certificate on (below). `up`
+#                            keeps the preset of the run in $state/preset, and handoff, handoff-check and keyset-check read it
 # The state of a run (the CA, the publisher key, the signed config, the subjects of the test users, the credentials, the
 # throwaway root and the hand-off files) is below .cache/local and is deleted by `down`; the volumes go with it.
 #
@@ -38,8 +41,8 @@
 # Then it starts everything else. A later `up` of the same run signs the list at once and has one phase. The committed
 # source, tests/installations/local/config/key-plan.yaml, never holds a thumbprint.
 #
-# Then `up` hands the boundary's intermediate off (docs/runtimes/local.md, "The hand-off"): the real `sluis key request`
-# against key@, a throwaway root made for the run certifies the request (tools/harness/certifier, which stands in for
+# With the preset `certificate`, `up` then hands the boundary's intermediate off (docs/runtimes/local.md, "The hand-off"): the
+# real `sluis key request` against key@, a throwaway root made for the run certifies the request (tools/harness/certifier, which stands in for
 # ritueel), and the real `sluis key install` checks the answer against the root list and the root's pin and installs it
 # through key@. `handoff` runs the same steps again and changes nothing: the request, the certificate and the install
 # are all kept. `handoff-check` runs them again and fails if anything was made, issued or installed anew.
@@ -51,9 +54,16 @@ state=.cache/local
 seed=$state/seed
 export SLUIS_LOCAL_SEED=$root/$seed
 # ca is an add-on and runs only under the Compose profile `certificate` (tools/gen/compose): the core leaves the token certificate
-# off and runs without it (decision X1 A; ADR 0044). This installation turns the certificate on in the copy of the Boundary it
-# signs (config_source), so it names the profile; until the opt-in preset (#1895) every run does.
-compose=(docker compose -f deploy/local/compose.yaml --profile certificate)
+# off and runs without it (decision X1 A; ADR 0044; decision W2 A and #1895 for this installation). The preset `certificate` turns the
+# certificate on in the copy of the Boundary it signs (config_source), so `up` names the profile only under the preset. down,
+# status and logs always name it, so that they see a ca that a run with the preset started.
+preset=${SLUIS_LOCAL_PRESET:-}
+case "$preset" in
+'' | certificate) ;;
+*) echo "local: SLUIS_LOCAL_PRESET is '$preset', want certificate or nothing (the core)" >&2; exit 2 ;;
+esac
+compose=(docker compose -f deploy/local/compose.yaml)
+if [ "${1:-}" != up ] || [ "$preset" = certificate ]; then compose+=(--profile certificate); fi
 # The images: built from this checkout, or the images of a release (deploy/local/compose.release.yaml replaces them).
 images_mode=${SLUIS_LOCAL_IMAGES:-build}
 exec_key=/sluis
@@ -218,10 +228,10 @@ need_env() {
 	[ -n "${secrets:-}" ] && [ -r "$secrets" ] || { echo "local: SLUIS_KEYCLOAK_SECRETS does not name a readable file" >&2; exit 1; }
 }
 
-# config_source copies the config sources to $state/config and adds what only the local installation has: the key of the
-# boundary's intermediate in the KeyPlan (the hand-off, below), and the Boundary's switch of the token certificate, which the
-# committed source leaves off as the core does (decision X1 A of 2026-11-18) and this installation turns on, because it runs ca
-# and checks the x5c chain (keyset-check). The committed source is shared with the boards' prepare
+# config_source copies the config sources to $state/config. Under the preset `certificate` it adds what only that preset has:
+# the key of the boundary's intermediate in the KeyPlan (the hand-off, below), and the Boundary's switch of the token
+# certificate, which the committed source leaves off as the core does (decision X1 A of 2026-11-18) and the preset turns on,
+# because it runs ca and checks the x5c chain (keyset-check). The committed source is shared with the boards' prepare
 # (deploy/boards/prepare.sh), which signs a plan of its own; a purpose added there would make key@ on a board make a key on
 # its card at the next start, which the board run adds deliberately.
 config_source() {
@@ -232,6 +242,7 @@ config_source() {
 	if [ "$images_mode" = release ]; then
 		release_catalogue "$state/config/audit-catalogue.yaml" || return 1
 	fi
+	[ "$preset" = certificate ] || return 0
 	[ "$(grep -cxF -- "$line" "$state/config/key-plan.yaml")" = 1 ] || { echo "local: key-plan.yaml does not hold the line '$line' once; update deploy/local/local.sh" >&2; return 1; }
 	t=$(mktemp)
 	AT=$line NEW='    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }' awk '$0 == ENVIRON["AT"] { print ENVIRON["NEW"] } { print }' "$state/config/key-plan.yaml" >"$t"
@@ -305,6 +316,13 @@ images() {
 
 # health lists the services of the project that have no health check, which are the two entries and the indexer.
 cmd_up() {
+	# The preset is the run's: a second `up` with another preset would sign another KeyPlan over the same volumes.
+	if [ -s "$state/preset" ] && [ "$(<"$state/preset")" != "${preset:-core}" ]; then
+		echo "local: this run was started as '$(<"$state/preset")' and SLUIS_LOCAL_PRESET says '${preset:-core}'; run 'just local-down' first" >&2
+		exit 1
+	fi
+	mkdir -p "$state"
+	printf '%s\n' "${preset:-core}" >"$state/preset"
 	prepare
 	images
 	if [ ! -s "$state/recipients" ]; then
@@ -313,11 +331,20 @@ cmd_up() {
 	fi
 	"${compose[@]}" up -d --wait --wait-timeout 180 || { echo "local: the project did not become healthy; see 'just local-status' and 'just local-logs'" >&2; cmd_status || true; exit 1; }
 	publish_vkey
-	cmd_handoff
-	# ca makes the token certificate once the intermediate is installed, signer puts its chain in the ring, and exporter@ publishes
-	# the key set: a few passes of three loops, each a few seconds. The key set must show the chain.
-	cmd_keyset_check 180
+	if [ "$preset" = certificate ]; then
+		cmd_handoff
+		# ca makes the token certificate once the intermediate is installed, signer puts its chain in the ring, and exporter@
+		# publishes the key set: a few passes of three loops, each a few seconds. The key set must show the chain.
+		cmd_keyset_check 180
+	fi
 	cmd_status
+}
+
+# need_preset stops a recipe of the token certificate on a run that was not started with the preset `certificate`.
+need_preset() {
+	[ "$(cat "$state/preset" 2>/dev/null || true)" = certificate ] && return 0
+	echo "$1: the token certificate is off in this run (the core); start it with SLUIS_LOCAL_PRESET=certificate just local-up" >&2
+	exit 1
 }
 
 # key_check runs key@'s check command inside its container, with the flags the container serves with, and prints its
@@ -390,6 +417,7 @@ handoff_cli() {
 # the same stem is refused), has the root certify a request that has no answer, and installs the answer. The output of the
 # install says "installed" the first time and "already-installed" after.
 cmd_handoff() {
+	need_preset handoff
 	local pin out
 	need_env_quiet
 	mkdir -p "$handoff_dir/requests" "$handoff_dir/answers"
@@ -422,6 +450,7 @@ cmd_handoff() {
 # "installed"). It does not run key@'s request again, which would be audited.
 cmd_handoff_check() {
 	local cert=$handoff_dir/answers/$handoff_stem.cert.pem csr=$handoff_dir/requests/$handoff_stem.csr.pem before_cert before_csr
+	need_preset handoff-check
 	[ -s "$cert" ] && [ -s "$csr" ] || { echo "handoff-check: no hand-off in this run; run 'just local-up' first" >&2; exit 1; }
 	before_cert=$(sha256sum "$cert") before_csr=$(sha256sum "$csr")
 	cmd_handoff >/dev/null || exit 1
@@ -449,6 +478,7 @@ cmd_handoff_check() {
 # certificate, the intermediate and the root, and it verifies to the root of the hand-off (its pin is in trust/root.pin). The
 # argument is how many seconds to keep trying; ca, signer and exporter@ need a moment after the install.
 cmd_keyset_check() {
+	need_preset keyset-check
 	need_env_quiet
 	[ -s "$root_dir/trust/root.pin" ] || { echo "keyset-check: no hand-off in this run; run 'just local-up' first" >&2; exit 1; }
 	SLUIS_LOCAL_PORT=${SLUIS_LOCAL_PORT:-8443} go run ./tools/harness/keyset-check -ca "$state/ca/ca.pem" -pin "$(<"$root_dir/trust/root.pin")" -wait "${1:-0}s" ||

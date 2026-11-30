@@ -505,16 +505,15 @@ requirements:
     rationale: "A verifier that wants to can then check custody down to the root, and a standard client ignores the member."
     level: MUST
     source: design-decision
-    status: partial
+    status: done
     milestone: core
-    gap: smoke-not-in-ci
     runtimes: all
     standards:
       - {id: ST-62, section: "4", depth: Partial}
-    issues: [774, 914, 1812]
+    issues: [774, 914, 1812, 1895]
     tests: [actors/signer/src/ring.rs, actors/signer/tests/sign.rs, actors/key/internal/content/vectors_test.go, actors/key/internal/keyd/tokencert_test.go, tools/harness/keyset-check/main_test.go]
     verification:
-      - {kind: integration-test, ref: "the key set of a test installation: every ES384 entry has an x5c chain to the root list; an RSA entry has none"}
+      - {kind: integration-test, ref: "the key set of a test installation: every ES384 entry has an x5c chain to the root list; an RSA entry has none (CI: keyset-check in the job smokes-certificate)"}
   - id: REQ-PKI-035
     area: PKI
     statement: "The token-signing key MUST be a different key from the key of the intermediate that certifies it."
