@@ -34,7 +34,7 @@ use sluis_proto::atoom::blob::v1alpha1::{
     BlobServiceExt, CreateRequest, CreateResponse, PutRequest, PutResponse,
 };
 use sluis_proto::atoom::index::v1alpha1::{IndexReadServiceClient, Partition, Row, SearchRequest};
-use sluis_proto::sluis::config::v2alpha1::{AuditLog, LogDecl};
+use sluis_proto::sluis::config::v2alpha1::{AuditLog, Boundary, LogDecl};
 use sluis_proto::sluis::key::v2alpha1::{
     KeyService, KeyServiceExt, MacRequest, MacResponse, OpenGrantRequest, OpenGrantResponse,
     OpenRequest, OpenResponse, PublicKeyRequest, PublicKeyResponse, SealGrantRequest,
@@ -465,10 +465,50 @@ pub struct Control {
 #[derive(Clone)]
 pub struct Opened {
     pub envelope: Vec<u8>,
+    /// The tenant the entry names; empty for a record that names none (audit 0025).
     pub tenant: String,
     pub kind: String,
     pub id: String,
     pub plaintext: Vec<u8>,
+    /// The seal address audit's writer bound the entry to, `[scope, tenant or "-", kind, id]`; empty in the fixture of
+    /// sluis's own writer, which did not write it.
+    pub address: Vec<String>,
+}
+
+impl Opened {
+    /// Whether key@'s address is the one the entry was sealed at: the tenant (empty for none), the kind and the id, and,
+    /// where the fixture states it, the address of audit's seal port, whose tenant part is `-` for none.
+    pub fn at(&self, a: &Address) -> bool {
+        let tenant = if a.tenant.is_empty() {
+            "-"
+        } else {
+            a.tenant.as_str()
+        };
+        (&self.tenant, &self.kind, &self.id) == (&a.tenant, &a.kind, &a.id)
+            && (self.address.is_empty()
+                || self.address == [BOUNDARY, tenant, a.kind.as_str(), a.id.as_str()])
+    }
+}
+
+/// Reads a fixture's `opened.json`.
+pub fn opened_table(path: &Path) -> Vec<Opened> {
+    let table: Vec<Value> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    table
+        .iter()
+        .map(|t| {
+            let s = |k: &str| t[k].as_str().unwrap().to_owned();
+            Opened {
+                envelope: STANDARD.decode(s("Envelope")).unwrap(),
+                tenant: s("Tenant"),
+                kind: s("Kind"),
+                id: s("ID"),
+                plaintext: STANDARD.decode(s("Plaintext")).unwrap(),
+                address: t["Address"].as_array().map_or_else(Vec::new, |a| {
+                    a.iter().map(|p| p.as_str().unwrap().to_owned()).collect()
+                }),
+            }
+        })
+        .collect()
 }
 
 struct PolicySvc(Arc<Control>);
@@ -555,7 +595,7 @@ impl KeyService for KeySvc {
             if let Some(table) = self.c.table.lock().unwrap().as_ref() {
                 let hit = table.iter().find(|t| t.envelope == it.envelope);
                 match hit {
-                    Some(t) if (&t.tenant, &t.kind, &t.id) == (&a.tenant, &a.kind, &a.id) => {
+                    Some(t) if t.at(&a) => {
                         plaintexts.push(t.plaintext.clone());
                         continue;
                     }
@@ -639,7 +679,28 @@ impl KeyService for KeySvc {
     }
 }
 
-struct StoreSvc(Vec<u8>);
+/// store@: the `AuditLog`, and the `Boundary` when the test gives one.
+pub struct StoreSvc {
+    pub audit_log: Vec<u8>,
+    pub boundary: Option<Vec<u8>>,
+}
+
+impl StoreSvc {
+    /// The `AuditLog` alone, or with a `Boundary` whose default tenant, the operator's, is `operator`.
+    pub fn new(audit_log: Vec<u8>, operator: Option<&str>) -> Self {
+        Self {
+            audit_log,
+            boundary: operator.map(|t| {
+                Boundary {
+                    name: BOUNDARY.into(),
+                    default_tenant: t.into(),
+                    ..Boundary::default()
+                }
+                .encode_to_vec()
+            }),
+        }
+    }
+}
 
 impl StoreService for StoreSvc {
     async fn get(
@@ -647,19 +708,21 @@ impl StoreService for StoreSvc {
         _: RequestContext,
         r: ServiceRequest<'_, GetRequest>,
     ) -> ServiceResult<GetResponse> {
-        if r.address.kind != "audit-log" || r.address.id != "default" {
-            return Err(refusal(ErrorCode::NotFound, "absent", ""));
-        }
+        let value = match (r.address.kind, r.address.id, &self.boundary) {
+            ("audit-log", "default", _) => self.audit_log.clone(),
+            ("boundary", "default", Some(b)) => b.clone(),
+            _ => return Err(refusal(ErrorCode::NotFound, "absent", "")),
+        };
         Response::ok(GetResponse {
             item: Some(Item {
                 address: Some(Address {
-                    kind: "audit-log".into(),
+                    kind: r.address.kind.to_string(),
                     id: "default".into(),
                     ..Address::default()
                 })
                 .into(),
                 version: 1,
-                value: self.0.clone(),
+                value,
                 ..Item::default()
             })
             .into(),
@@ -705,6 +768,8 @@ impl StoreService for StoreSvc {
 /// Everything a test needs: the log, the stand-ins, the real index driver and the settings.
 pub struct Env {
     pub log: TestLog,
+    /// The default tenant of the boundary that store@ serves, the operator's; `None` when it serves no `Boundary`.
+    pub operator: Option<String>,
     pub control: Arc<Control>,
     pub settings: Settings,
     pub index: Index,
@@ -733,27 +798,41 @@ impl Env {
                 .trim()
                 .to_owned(),
         );
-        let table: Vec<Value> =
-            serde_json::from_slice(&std::fs::read(from.join("opened.json")).unwrap()).unwrap();
-        let table = table
-            .iter()
-            .map(|t| {
-                let s = |k: &str| t[k].as_str().unwrap().to_owned();
-                Opened {
-                    envelope: STANDARD.decode(s("Envelope")).unwrap(),
-                    tenant: s("Tenant"),
-                    kind: s("Kind"),
-                    id: s("ID"),
-                    plaintext: STANDARD.decode(s("Plaintext")).unwrap(),
-                }
-            })
-            .collect();
+        let table = opened_table(&from.join("opened.json"));
         let env = Self::with_log(log, dir).await;
         *env.control.table.lock().unwrap() = Some(table);
         env
     }
 
+    /// The log audit's writer made (third_party/audit/go-writer, pinned in third_party/audit/PIN): 40 records, 13 of them
+    /// naming no tenant (audit 0025), and what the writer's stand-in for the seal port opened each entry to, at its
+    /// address. store@ serves a `Boundary` whose default tenant, the operator's, is `operator`, or none.
+    pub async fn audit_writer(operator: Option<&str>) -> Self {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/audit/go-writer");
+        let dir = tempfile::tempdir().unwrap();
+        copy_dir(&from.join("audit"), &dir.path().join("audit"));
+        let mut log = TestLog::new(dir.path());
+        log.vkey_text = Some(
+            std::fs::read_to_string(from.join("vkey"))
+                .unwrap()
+                .trim()
+                .to_owned(),
+        );
+        let table = opened_table(&from.join("opened.json"));
+        let env = Self::with_log_and_operator(log, dir, operator).await;
+        *env.control.table.lock().unwrap() = Some(table);
+        env
+    }
+
     pub async fn with_log(log: TestLog, blob_root: tempfile::TempDir) -> Self {
+        Self::with_log_and_operator(log, blob_root, None).await
+    }
+
+    pub async fn with_log_and_operator(
+        log: TestLog,
+        blob_root: tempfile::TempDir,
+        operator: Option<&str>,
+    ) -> Self {
         let socks = tempfile::tempdir().unwrap();
         let keys = tempfile::tempdir().unwrap();
         let state = tempfile::tempdir().unwrap();
@@ -820,7 +899,7 @@ impl Env {
             serve(
                 &sockets.store,
                 "store",
-                Arc::new(StoreSvc(doc.encode_to_vec())).register(Router::new()),
+                Arc::new(StoreSvc::new(doc.encode_to_vec(), operator)).register(Router::new()),
                 Allow::Exact("indexer"),
                 "indexer",
             ),
@@ -860,6 +939,7 @@ impl Env {
         stops.shrink_to_fit();
         Self {
             log,
+            operator: operator.map(str::to_owned),
             control,
             settings,
             index,

@@ -36,9 +36,17 @@ Audit's transport carries each message to the project's writer, which seals it i
 
 Evidence is sealed under each tenant's `evidence` key ([audit 0011](https://github.com/truvity/audit/blob/master/docs/decisions/0011-evidence-encryption-and-pseudonyms.md)). The tenants' keys are the boundary's. A tenant's exit deletes its `data`, `pseudonym`, `chain` and `credential` wraps at once, and its `evidence` wrap when the evidence retention ends ([0008](/decisions/0008-boundaries-and-tenants/#tenant-lifecycle), [0006](/decisions/0006-keys-and-sealing/#erasing-a-tenant)).
 
+### Records that name no tenant
+
+A record that concerns no tenant belongs to the scope's own tenant, the operator's. In sluis that is the boundary's default tenant ([audit 0025](https://github.com/truvity/audit/blob/master/docs/decisions/0025-a-record-with-no-tenant.md)). sluis's writer wrote that tenant into the entry. audit's writer writes none: the entry has no `metadata.tenant_uid`, and the record is sealed under the scope's own `evidence` key at the address `[scope, "-", kind, id]`. A log that sluis began and audit's writer continues holds both forms.
+
+- **The indexer files an entry that names no tenant under the operator's tenant,** read from `Boundary`'s `default_tenant`. An entry that names a tenant is filed under that tenant, as before. A boundary that declares no default tenant has nowhere to file such an entry, and the log halts at it.
+- **Only a grant on the operator's tenant reads it,** or a grant on every tenant (`*`). A tenant's grant never reads it. policy decides as for any tenant, because the row's tenant is the operator's. The reader opens the record at the scope's own address, under that grant.
+- **Open: opening such a record live.** key@ opens `evidence` only under a tenant's key today. The scope's own `evidence` key comes with the step in which key@ hosts atoom's `seal` block. Until then, the indexer and the reader are tested against the fixture that audit's writer makes (`third_party/audit/go-writer`, pinned in `third_party/audit/PIN`, checked by `just check-audit-fixture`), and its stand-in for key@ answers from what that writer's seal port opened.
+
 ## The AuditLog: two kinds, one source
 
-The writer moves to audit, and sluis switches to it later ([audit 0020](https://github.com/truvity/audit/blob/master/docs/decisions/0020-the-writer-moves-here-first-and-reads-nats-jetstream.md), [#2000](https://github.com/truvity/sluis/issues/2000)). Until audit's reader replaces sluis's (audit's plan, step 3), a project's `AuditLog` is signed in two kinds, rendered from one source:
+The writer moves to audit, and sluis switches to it later ([audit 0020](https://github.com/truvity/audit/blob/master/docs/decisions/0020-the-writer-moves-here-first-and-reads-nats-jetstream.md), [#2000](https://github.com/truvity/sluis/issues/2000)). The indexer and the reader already read the entries that audit's writer writes for records that name no tenant ([above](#records-that-name-no-tenant)). Until audit's reader replaces sluis's (audit's plan, step 3), a project's `AuditLog` is signed in two kinds, rendered from one source:
 
 | Document | Kind | Read by |
 |---|---|---|
@@ -48,6 +56,7 @@ The writer moves to audit, and sluis switches to it later ([audit 0020](https://
 - **The source is in audit's shape.** The lock mode is `bucket.lock_mode`, and the document has `scope` (the boundary's name), `bucket` and `products`. sluis's document is its projection: `project`, `lock_mode` and each log's `kind`, `id` and `origin`. The local installation's source is `tests/installations/local/audit/audit-log.yaml`, and `just auditlog-gen` renders both payloads.
 - **`just check-auditlog` holds the two together** (in `just go-test`). audit's own loader, pinned in `tools/auditlog/go.mod`, reads the audit document, sluis's schema and message read sluis's, and every shared field must agree.
 - **Before sluis runs audit's writer, the operator signs the audit-shaped `AuditLog`** for each project of each boundary. The values come from that boundary's sluis `AuditLog`: the same project and logs, `bucket.lock_mode` from sluis's `lock_mode`, and the `scope`, `bucket` and `products` that sluis's kind does not have. `AuditCatalogue` keeps its fields and numbers ([audit 0023](https://github.com/truvity/audit/blob/master/docs/decisions/0023-the-fields-of-the-configuration-kinds.md#consequences)), so its document is not changed. A signed sluis `AuditLog` that is already deployed stays as it is, because sluis's actors still read it.
+- **Open: one list of publisher pins for both writers.** audit's writer reads its publisher pins in the shape of the `publishers` block of sluis's bootstrap file (`kid`, `public_key`, `spki_sha384`, `co_signs`). Rendering one list for both comes with the switch to audit's writer.
 - **sluis's kind retires at audit's step 3,** when audit's reader replaces sluis's indexer and reader. From then on, only audit's kind is signed.
 
 An example payload of audit's kind, with example values only (JSON; the comments are not part of a payload):

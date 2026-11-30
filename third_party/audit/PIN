@@ -1,0 +1,19 @@
+# The go-writer fixture of audit, copied unchanged by tools/audit/fixture.sh; never edit the files by hand.
+source: truvity/audit
+commit: 878d7015d01a08979aa4894ff37a5635ac43f132
+path: writer/internal/writerd/testdata/go-writer
+file: 36699c9569898d54e1cb671f4b7a8b9154d66281d8f4b15d3547dc5d08bb0804 audit/main/checkpoint
+file: a07235316592c6a57304c5d4483f0111a7e84706c0b25c768fe1c24589cd4343 audit/main/checkpoints/11
+file: 82c781c4f435888c111df2bd82abe74fd6e21bec62ed6f5fa92bede5a60150ba audit/main/checkpoints/22
+file: d9f1c322505bea029d97a5a5f0ab31b0be1c6de1ce63e22b384ab703c9c7fa33 audit/main/checkpoints/33
+file: 36699c9569898d54e1cb671f4b7a8b9154d66281d8f4b15d3547dc5d08bb0804 audit/main/checkpoints/44
+file: 0be1b09f996aa5407017b9b42d73f466dc6aa3e08682d55fb36e585fa24a4cd4 audit/main/tile/0/000.p/11
+file: f9d5f026d1e0cda084d7d3dcc95e70e5a362a5c145a9e61a7ccf5da0b47d7d88 audit/main/tile/0/000.p/22
+file: ce75423c99d85170be9d31238185ae9379b25bea054b4a448f3b020cc61c688a audit/main/tile/0/000.p/33
+file: 762e3163c0fc4f9ec393ffc2d47d0c3f0b28973ddddb75bef75ededf042892d3 audit/main/tile/0/000.p/44
+file: 016650557767e0e0f6b423eb89fd02c948ff8f5491cc85baf9b667c895602ecf audit/main/tile/entries/000.p/11
+file: f8d036c76b8c00d3360ccbf26e393c4f2cc3c7754d4fcd1c55cf2ba3f3dabdd4 audit/main/tile/entries/000.p/22
+file: 6f245e275f05dbfe3d9c0e07d538b251a35597df89a82e96cd72f3ceaa6a0b19 audit/main/tile/entries/000.p/33
+file: ad7f4dbf006422bc84fe7cb37b9c6c9e5e28ef3f4f78c77e6b211c195b34568f audit/main/tile/entries/000.p/44
+file: d245385ae7b10e4c2f0044b0ebc6e9d83f4ca5942856771457f35eee61c7a0f6 opened.json
+file: dc27537bd1619bad54ecdcac106919c5493f6657e8949fe0227bd308c343b25e vkey
