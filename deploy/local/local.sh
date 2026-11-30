@@ -50,7 +50,10 @@ cd "$root"
 state=.cache/local
 seed=$state/seed
 export SLUIS_LOCAL_SEED=$root/$seed
-compose=(docker compose -f deploy/local/compose.yaml)
+# ca is an add-on and runs only under the Compose profile `certificate` (tools/gen/compose): the core leaves the token certificate
+# off and runs without it (decision X1 A; ADR 0044). This installation turns the certificate on in the copy of the Boundary it
+# signs (config_source), so it names the profile; until the opt-in preset (#1895) every run does.
+compose=(docker compose -f deploy/local/compose.yaml --profile certificate)
 # The images: built from this checkout, or the images of a release (deploy/local/compose.release.yaml replaces them).
 images_mode=${SLUIS_LOCAL_IMAGES:-build}
 exec_key=/sluis

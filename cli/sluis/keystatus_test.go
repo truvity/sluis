@@ -88,7 +88,9 @@ var statusNow = time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
 
 func keyStatusOf(t *testing.T, chains map[string][][]byte, order ...string) *fakeKeyStatus {
 	t.Helper()
-	r := &keyv2alpha1.StatusResponse{Store: "software", Environment: "development"}
+	// The token certificate is on, so that an intermediate with no certificate is a warning; the tests of the core's state,
+	// where it is off, set it off.
+	r := &keyv2alpha1.StatusResponse{Store: "software", Environment: "development", TokenCertificate: true}
 	for i, p := range order {
 		r.Keys = append(r.Keys, &keyv2alpha1.KeyStatus{Purpose: p, Algorithm: "ES384", SpkiDer: []byte{byte(i + 1), 2, 3}, KeyId: "kid-" + p, Chain: chains[p]})
 	}

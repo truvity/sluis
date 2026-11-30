@@ -8,6 +8,7 @@
 #   - SLUIS_BOARD_SSH_OPTIONS reaches every ssh of boards.sh and rqlite.sh, after the defaults;
 #   - a board without tar is refused before anything is sent, with the fix, and an unreachable board is told apart from it;
 #   - the m1 profile deploys the twelve units of the spine with the key driver of the run, and cli/sluis is staged;
+#   - ca is staged only where the signed Boundary turns the token certificate on, as an add-on (the core runs without it);
 #   - an rqlite package whose sha256 differs from its pin is refused, in the cache and after a download, and a version without a pin;
 #   - the readiness of an rqlite node is read from /status and /nodes, and one that has no leader, or two, is not ready.
 #   - the command of a board_ssh is ONE string that the shell of the board parses again: the fake ssh joins the arguments after the
@@ -281,6 +282,16 @@ check "profile m1: no sysusers file is named for a unit's prefix" bash -c '! gre
 card=$(SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_KEY_DRIVER=yubikey-piv SLUIS_BOARD_CARD_SERIALS="192.0.2.12=1234567" "$here/boards.sh" deploy 2>/dev/null)
 check "profile m1 with the card: twelve executables" test "$(execs "$card")" = 12
 check "profile m1 with the card: the card driver replaces the software one" bash -c 'grep -q "sluis-drv-key-yubikey-piv@dev.service" <<<"$1" && ! grep -q "sluis-drv-key-software@" <<<"$1"' _ "$card"
+# ca is an add-on: the full set leaves it out where the Boundary that prepare signed leaves the token certificate off (the core),
+# lists it to be stopped, and stages it only where the Boundary turns the certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1).
+mkdir -p "$work/state-core/config" "$work/state-cert/config"
+printf 'default:\n  name: dev\n' >"$work/state-core/config/boundary.yaml"
+printf 'default:\n  name: dev\n  token_certificate: true\n' >"$work/state-cert/config/boundary.yaml"
+core=$(SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
+check "the core: no ca is staged where the token certificate is off" bash -c '! grep -q -e "sluis-ca@" -e "files/bin/actors/ca$" <<<"$1" && grep -q "sluis-signer@dev.service" <<<"$1"' _ "$core"
+withcert=$(SLUIS_BOARDS_STATE=$work/state-cert "$here/boards.sh" deploy 2>/dev/null)
+check "the certificate on: ca is staged with its unit" bash -c 'grep -q "sluis-ca@dev.service" <<<"$1" && grep -q "files/bin/actors/ca$" <<<"$1"' _ "$withcert"
+check "remote: a ca an earlier deploy started is stopped where the stage drops it" grep -q 'drop.tsv' "$here/remote.sh"
 SLUIS_BOARDS_PROFILE=m1 SLUIS_BOARDS_ONLY="actors/store" "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "a profile and SLUIS_BOARDS_ONLY together are refused" || check "a profile and SLUIS_BOARDS_ONLY together are refused" grep -q 'name one of them' "$work/err"
 SLUIS_BOARDS_PROFILE=m2 "$here/boards.sh" deploy >/dev/null 2>"$work/err" && bad "an unknown profile is refused" || check "an unknown profile is refused" grep -q 'must be m1' "$work/err"
 rm "$dist/cli/sluis"

@@ -345,6 +345,17 @@ deploy)
 			systemctl disable --now "$other" 2>&1 | sed "s|^|disable $other: |" || true # takes the link of add-wants away too
 		fi
 	done
+	# A unit the stage leaves out on purpose (drop.tsv: ca, where the token certificate is off) and an earlier deploy started is
+	# stopped and disabled, so that a core board runs no ca. Its files stay listed in the manifest for undeploy.
+	if [ -f "$stage/drop.tsv" ]; then
+		while IFS= read -r other; do
+			[ -n "$other" ] || continue
+			allowed_name "${other%@*}-$boundary" || { echo "remote: refusing the unit $other" >&2; exit 1; }
+			if systemctl cat "$other" >/dev/null 2>&1; then
+				systemctl disable --now "$other" 2>&1 | sed "s|^|disable $other: |" || true
+			fi
+		done <"$stage/drop.tsv"
+	fi
 	# Stop in reverse order and start in the order of the plan, drivers first. A restart of each unit in turn would
 	# restart the actors that Requires= it again and again, and the start limit (5 in 10 s) would put them out.
 	for ((i = ${#units[@]} - 1; i >= 0; i--)); do

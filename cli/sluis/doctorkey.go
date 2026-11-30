@@ -42,9 +42,16 @@ func (a *app) doctorKey(ctx context.Context, socketFlag string) ([]configCheck, 
 	exit := 0
 	for _, k := range st.keys {
 		if k.Certificate != certInstalled {
-			if needsCertificate(k.Purpose) {
+			switch {
+			case !needsCertificate(k.Purpose):
+			case st.tokenCertificate:
 				checks = append(checks, configCheck{Name: "certificate", Path: k.Purpose, Result: resultWarn,
 					Note: k.Purpose + " has no certificate installed; run sluis key request and sluis key install"})
+			default:
+				// The core leaves the token certificate off, and then the intermediate needs no certificate: a warning here would
+				// fire on every core installation (REQ-OPS-142; ADR 0006, "The token certificate").
+				checks = append(checks, configCheck{Name: "certificate", Path: k.Purpose, Result: resultOK,
+					Note: k.Purpose + " has no certificate installed, and needs none: the Boundary leaves the token certificate off"})
 			}
 			continue
 		}

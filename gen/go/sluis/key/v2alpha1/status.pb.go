@@ -64,12 +64,16 @@ func (*StatusRequest) Descriptor() ([]byte, []int) {
 
 // StatusResponse is the state of key@ at the moment of the call.
 type StatusResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Store         string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`             // the key store's name as its driver gives it: "software" or "yubikey-piv"
-	Environment   string                 `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"` // the boundary's environment: development, staging or production
-	Keys          []*KeyStatus           `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`               // one per asymmetric purpose of the KeyPlan, in its order
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Store       string                 `protobuf:"bytes,1,opt,name=store,proto3" json:"store,omitempty"`             // the key store's name as its driver gives it: "software" or "yubikey-piv"
+	Environment string                 `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"` // the boundary's environment: development, staging or production
+	Keys        []*KeyStatus           `protobuf:"bytes,3,rep,name=keys,proto3" json:"keys,omitempty"`               // one per asymmetric purpose of the KeyPlan, in its order
+	// The Boundary's switch of the token certificate as key@ read it at its start (decision X1 A, ADR 0006, "The token
+	// certificate"). Off, which is the state of the core, the intermediate needs no certificate, so a missing one is not a
+	// warning (REQ-OPS-142).
+	TokenCertificate bool `protobuf:"varint,4,opt,name=token_certificate,json=tokenCertificate,proto3" json:"token_certificate,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *StatusResponse) Reset() {
@@ -121,6 +125,13 @@ func (x *StatusResponse) GetKeys() []*KeyStatus {
 		return x.Keys
 	}
 	return nil
+}
+
+func (x *StatusResponse) GetTokenCertificate() bool {
+	if x != nil {
+		return x.TokenCertificate
+	}
+	return false
 }
 
 // KeyStatus is one key.
@@ -227,11 +238,12 @@ var File_sluis_key_v2alpha1_status_proto protoreflect.FileDescriptor
 const file_sluis_key_v2alpha1_status_proto_rawDesc = "" +
 	"\n" +
 	"\x1fsluis/key/v2alpha1/status.proto\x12\x12sluis.key.v2alpha1\"\x0f\n" +
-	"\rStatusRequest\"{\n" +
+	"\rStatusRequest\"\xa8\x01\n" +
 	"\x0eStatusResponse\x12\x14\n" +
 	"\x05store\x18\x01 \x01(\tR\x05store\x12 \n" +
 	"\venvironment\x18\x02 \x01(\tR\venvironment\x121\n" +
-	"\x04keys\x18\x03 \x03(\v2\x1d.sluis.key.v2alpha1.KeyStatusR\x04keys\"\xc4\x01\n" +
+	"\x04keys\x18\x03 \x03(\v2\x1d.sluis.key.v2alpha1.KeyStatusR\x04keys\x12+\n" +
+	"\x11token_certificate\x18\x04 \x01(\bR\x10tokenCertificate\"\xc4\x01\n" +
 	"\tKeyStatus\x12\x18\n" +
 	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1c\n" +
 	"\talgorithm\x18\x02 \x01(\tR\talgorithm\x12\x12\n" +
