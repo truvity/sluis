@@ -171,6 +171,8 @@ mimic shows the mail that its tenants' test domains receive ([0057](/decisions/0
 
 Each fixed identity has one mailbox, `<email>@<mail_domain>`: the local part of its `email` claim at the tenant's mail domain, which is the tenant's `domain` unless the config names another. A realm that sends mail to a brokered identity sends it to the address of the identity's `email` claim, so with the default the mail lands in that identity's mailbox. A message is in a mailbox when its `To`, `Cc` or `Bcc` holds the mailbox's address exactly.
 
+Every other address at the tenant's mail domain has a mailbox too, the catch-all, under `/addresses/{address}`. A test that registers a new user at a realm gives it an address of its own, such as `<run-id>@<mail_domain>`, because the realm refuses an e-mail address it already holds, and reads the verify-email mail of that address there. The address's domain must be the tenant's mail domain exactly, in any case: another tenant's domain, a subdomain of it and a longer name that starts with it are all refused. The local part is a conservative subset of the dot-atom of RFC 5321: letters, digits, `_`, `+` and `-`, in atoms joined by single dots, at most 64 bytes. mimic answers the address in lower case. A fixed identity's address is an address of the catch-all too.
+
 The mailboxes sit under the tenant's issuer and take the same session as the issuer: a person's sign-in, or a CI job's hand-off at `POST /session`. The session's groups must hold the tenant's `act_as`, and the identity must be the tenant's, so a tenant never shows another's mail.
 
 | Path under the issuer | What it does |
@@ -179,22 +181,25 @@ The mailboxes sit under the tenant's issuer and take the same session as the iss
 | `GET /mailboxes/{identity}/messages/{id}` | One message: `id`, `mailbox`, `message_id`, `from`, `to`, `cc`, `reply_to`, `subject`, `date`, `size`, `text`, `html`, `links` and `truncated` |
 | `DELETE /mailboxes/{identity}/messages/{id}` | Deletes the message; `204` |
 | `DELETE /mailboxes/{identity}/messages` | Clears the mailbox: `{"mailbox", "deleted"}` |
+| `GET /addresses/{address}/messages`, `GET /addresses/{address}/messages/{id}` | The same list and message for an address of the catch-all |
+| `DELETE /addresses/{address}/messages/{id}`, `DELETE /addresses/{address}/messages` | The same delete and clear for an address of the catch-all |
 | `GET /mail` | The page of the tenant's mailboxes |
-| `GET /mail/{identity}`, `GET /mail/{identity}/{id}` | The page of a mailbox, and of a message |
-| `POST /mail/{identity}/delete` | The page's delete (`id`) or clear (`all=1`), with the session's token |
+| `GET /mail/{mailbox}`, `GET /mail/{mailbox}/{id}` | The page of a mailbox, and of a message |
+| `POST /mail/{mailbox}/delete` | The page's delete (`id`) or clear (`all=1`), with the session's token |
 
-`{identity}` is the identity's username, the `login_hint`. An address is `{"name", "address"}`, and a time is RFC 3339 in UTC. `links` are the `http` and `https` links of the message, from the anchors of the HTML body and the URLs of the text body, each once and unescaped, such as the verify-email link of the group's identity provider. A CI job reads it from there:
+`{identity}` is the identity's username, the `login_hint`. `{address}` is a whole address, such as `run-42@example-a.test`. A page's `{mailbox}` is either: an address when it holds an `@`, which no username does, and an identity when not. An address is `{"name", "address"}`, and a time is RFC 3339 in UTC. `links` are the `http` and `https` links of the message, from the anchors of the HTML body and the URLs of the text body, each once and unescaped, such as the verify-email link of the group's identity provider. A CI job reads it from there:
 
 ```sh
 curl -sb cookies "$ISSUER/mailboxes/alice/messages" | jq -r '.messages[0].id'
 curl -sb cookies "$ISSUER/mailboxes/alice/messages/$ID" | jq -r '.links[0]'
+curl -sb cookies "$ISSUER/addresses/$RUN_ID@example-a.test/messages" | jq -r '.messages[0].id'
 ```
 
-An error is JSON, `{"error", "error_description"}`: `401 no_session`, `403 access_denied` (the session does not hold the tenant's `act_as`), `404 not_found` (no such identity, or no such message in this mailbox), `501 mail_off` and `502 mail_sink` (Mailpit failed or answered too much).
+An error is JSON, `{"error", "error_description"}`: `401 no_session`, `403 access_denied` (the session does not hold the tenant's `act_as`), `404 not_found` (no such identity, an address that is not at the tenant's mail domain, or no such message in this mailbox), `501 mail_off` and `502 mail_sink` (Mailpit failed or answered too much).
 
 Everything from Mailpit is untrusted, because it is whatever the sender wrote. mimic reads at most 4 MiB of a list and 16 MiB of a message, cuts the text and the HTML body to 1 MiB each (and says `truncated`), a header to 998 bytes, and makes every string valid UTF-8, with no control characters in a header. The page shows a message's HTML body as escaped source, never as markup, links only `http` and `https`, loads nothing, runs no script and cannot be framed; its delete forms carry a token bound to the session, as the chooser's do. A link opens in the person's own browser: no connector of 0057 exists yet to open it in a mimic browser.
 
-mimic logs each list, read, delete and clear, and each refusal, with the tenant, the identity, the mailbox, the message, and the real subject as `sluis_sub`, as it logs a code it issues.
+mimic logs each list, read, delete and clear, and each refusal, with the tenant, the identity (empty for the catch-all, with `catch_all: true`), the mailbox's address, the message, and the real subject as `sluis_sub`, as it logs a code it issues. A refused address is logged as sent, cut to 320 bytes, with the tenant's mail domain.
 
 Point a realm's SMTP at the installation's Mailpit, with a sender at the tenant's mail domain, such as `no-reply@<mail_domain>`.
 
