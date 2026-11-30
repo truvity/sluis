@@ -8,7 +8,7 @@
 //
 //	action:signer.sign   only this action           status:ok      only this status code
 //	actor:signer@dev     only this actor            trace:ID       only this correlation id
-//	record:ID            only this record id        tenant:acme    the tenant(s) to read, comma separated; default acme
+//	record:ID            only this record id        tenant:acme    the tenant(s) to read, comma separated; default operator
 //	project:sluis        only this project          since:2m       only records of the last two minutes (Go duration)
 //
 // The tenant is not a filter of the records but the grant that is asked for: the reader reads no tenant it was not
@@ -35,7 +35,7 @@ import (
 
 const (
 	searchPath    = "/sluis.reader.v2alpha1.ReaderService/Search"
-	defaultTenant = "acme" // boundary.yaml, default_tenant of the local installation
+	defaultTenant = "operator" // boundary.yaml, default_tenant of the local installation: the operator's own tenant (ADR 0058)
 )
 
 // request is the JSON of a SearchRequest (proto names; the front reads either spelling).

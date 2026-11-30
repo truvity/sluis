@@ -27,7 +27,7 @@ func TestWordsAreFiltersOrText(t *testing.T) {
 		t.Errorf("q: %q", r.Q)
 	}
 	d, _ := parse(nil, now)
-	if len(d.Tenants) != 1 || d.Tenants[0] != "acme" {
+	if len(d.Tenants) != 1 || d.Tenants[0] != "operator" {
 		t.Errorf("default tenant: %v", d.Tenants)
 	}
 	if _, err := parse([]string{"since:soon"}, now); err == nil {
