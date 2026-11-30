@@ -15,8 +15,10 @@
 # peers can release its PIN (ADR 0006, "Touch and PIN"); the boards' KeyPlan names the pin-release purpose (slot 87).
 #
 # Input, from the environment and never from the repository:
-#   SLUIS_BOARDS_X509_INTERMEDIATE  1 adds the key of the boundary's X.509 intermediate (slot 9c) to the KeyPlan; unset, the plan
-#                                  does not list it
+#   SLUIS_BOARDS_X509_INTERMEDIATE  1 adds the key of the boundary's X.509 intermediate (slot 9c) to the KeyPlan and turns the
+#                                  token certificate on in the Boundary (`token_certificate: true`), which is what the
+#                                  intermediate is for until the PKI add-on; unset, the plan does not list it and the
+#                                  certificate stays off, as in the core, and the deploy leaves ca out (boards.sh, stage)
 #   SLUIS_UPSTREAM_CLIENT_BOARDS   the OpenID Connect client of the boards' upstream (the run.env of the build;
 #                                  default sluis-boards)
 set -euo pipefail
@@ -61,9 +63,12 @@ insert_before() {
 insert_before key-plan.yaml "    - { purpose: data, algorithm: AES-256-GCM }" '    - { purpose: pin-release, algorithm: ES384, slot: "87" }'
 # The key of the boundary's X.509 intermediate (ADR 0024, "The hand-off"), at slot 9c, is added only when asked: key@ makes a key
 # on the card at its next start for every purpose the KeyPlan lists, so the board run adds it deliberately (deploy/boards/handoff.sh,
-# docs/runtimes/local.md, "A board's intermediate"). The local installation's own source does not list it.
+# docs/runtimes/local.md, "A board's intermediate"). The local installation's own source does not list it. The same switch turns
+# the token certificate on, which the core leaves off (decision X1 A; ADR 0006, "The token certificate"): the check of the set
+# refuses the switch without the intermediate, and an intermediate without the switch certifies nothing.
 if [ "${SLUIS_BOARDS_X509_INTERMEDIATE:-}" = 1 ]; then
 	insert_before key-plan.yaml "    - { purpose: data, algorithm: AES-256-GCM }" '    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }'
+	insert_before boundary.yaml "  default_tenant: acme" '  token_certificate: true'
 fi
 
 recipients=()

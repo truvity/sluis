@@ -686,3 +686,29 @@ func TestAReleaseRunSignsTheCataloguePublishedWithTheRelease(t *testing.T) {
 		t.Fatalf("the image prefix was taken for a pinned image: %s", out)
 	}
 }
+
+// TestOnlyTheAddOnRunsUnderTheCertificateProfile: the core installs and runs without an add-on (ADR 0044), and the core leaves the
+// token certificate off (decision X1 A), so ca, which makes it, is in the profile `certificate` and every other service runs
+// without a profile. A `docker compose up` that names no profile starts the core.
+func TestOnlyTheAddOnRunsUnderTheCertificateProfile(t *testing.T) {
+	svcs := services(t, generate(t)["compose.yaml"])
+	if _, ok := svcs["ca"]; !ok {
+		t.Fatal("the project has no ca")
+	}
+	for name, body := range svcs {
+		got := strings.Contains(body, "    profiles: ")
+		want := name == "ca"
+		if got != want {
+			t.Errorf("%s: profile %v, want %v", name, got, want)
+		}
+	}
+	if !strings.Contains(svcs["ca"], `    profiles: ["certificate"]`) {
+		t.Errorf("ca is not in the profile certificate:\n%s", svcs["ca"])
+	}
+	// No service of the core waits for ca, or the core could not start without it.
+	for name, body := range svcs {
+		if name != "ca" && strings.Contains(body, "      ca: { condition:") {
+			t.Errorf("%s depends on ca", name)
+		}
+	}
+}

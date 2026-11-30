@@ -137,7 +137,7 @@ A missing hardware generator is a note and never a warning: the kernel's own gen
 |---|---|---|---|
 | `key-store`, `key.store` | a card, or software in a development boundary | software in a staging boundary: the keys are not hardware-held | software in a production boundary, which key@'s floor refuses |
 | `expiry`, the purpose | a certificate with time left, with the days | a notice, an alert or a critical alert, as `key status` says it; the exit code is its level (10, 11 or 12) | |
-| `certificate`, the purpose | | the intermediate (`x509-intermediate`) has no certificate installed | |
+| `certificate`, the purpose | the intermediate (`x509-intermediate`) has no certificate installed and needs none, because the Boundary leaves the token certificate off, as the core does | the intermediate has no certificate installed where the Boundary turns the token certificate on | |
 
 With no `--boundary`, or where key@ has no admin socket on this host, the `key-store` check is `not-run` and says why: `doctor` is also run before key@ exists. A key@ that has a socket and cannot answer ends the command with exit 1 after every line is printed, never as a pass. The exit code is 3 for a `fail`, then 1 for a key@ that could not be asked, then the highest level among the `warn` lines and the expiry levels.
 

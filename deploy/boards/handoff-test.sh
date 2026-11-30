@@ -114,8 +114,10 @@ mkdir -p "$work/prep"
 run_prepare() { SLUIS_BOARDS_STATE=$work/prep "$@" deploy/boards/prepare.sh >"$work/prep.out" 2>&1 || { cat "$work/prep.out"; return 1; }; }
 run_prepare env || bad "prepare"
 grep -q 'x509-intermediate' "$work/prep/config/key-plan.yaml" && bad "prepare: the plan lists the intermediate by default" || ok "prepare: the plan does not list the intermediate by default"
+grep -q 'token_certificate' "$work/prep/config/boundary.yaml" && bad "prepare: the token certificate is named by default" || ok "prepare: the token certificate is off by default, as in the core"
 run_prepare env SLUIS_BOARDS_X509_INTERMEDIATE=1 || bad "prepare with the switch"
 grep -qF '{ purpose: x509-intermediate, algorithm: ES384, slot: 9c }' "$work/prep/config/key-plan.yaml" && ok "prepare: the switch adds the key at slot 9c" || bad "prepare: the switch did not add the key"
+grep -qxF '  token_certificate: true' "$work/prep/config/boundary.yaml" && ok "prepare: the switch turns the token certificate on" || bad "prepare: the switch left the token certificate off"
 grep -c 'purpose: pin-release' "$work/prep/config/key-plan.yaml" | grep -qx 1 && ok "prepare: the rest of the plan is as it was" || bad "prepare: the plan changed otherwise"
 grep -q 'x509-intermediate' tests/installations/local/config/key-plan.yaml && bad "the committed plan lists the intermediate" || ok "the committed plan does not list the intermediate"
 
