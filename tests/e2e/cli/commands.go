@@ -9,8 +9,9 @@ package main
 //
 //   - a step of this program (`just local-cli-smoke`), which runs the real CLI against the installation that
 //     `just local-up` started;
-//   - a step of another program of the job `smokes` (the person smoke, the spine smoke, the hand-off of `local-up`),
-//     named by the file that runs the command and the recipe that runs the file;
+//   - a step of another program of the job `smokes` (the person smoke, the spine smoke), or of the job
+//     `smokes-certificate` (the hand-off of `local-up` under the preset `certificate`), named by the file that runs the
+//     command and the recipe that runs the file;
 //   - an attestation of a board run, for the commands that need a card (`node unlock`, `node status`): CI has no card, so
 //     CI checks only what a node without a card driver does, and the card behaviour is attested (docs/requirements/README.md,
 //     "Attestations").
@@ -42,9 +43,14 @@ var steps = []step{
 type proof struct {
 	File   string // the program, relative to the repository
 	Needle string // the command line it runs, as it appears in File
-	Recipe string // the just recipe that runs File; the job `smokes` calls it
+	Recipe string // the just recipe that runs File; the job `smokes`, or Job, calls it
 	Ref    string // what the body of Recipe names to run File
+	Job    string // the job of the Checks workflow that calls Recipe, when it is not `smokes`
 }
+
+// certificateJob is the job that runs the local installation under the preset `certificate`: the hand-off runs only there,
+// because the core leaves the token certificate off (#1895).
+const certificateJob = "smokes-certificate"
 
 // attestation is a board run that attests a command: the requirement whose entry in attestations.yaml says so.
 type attestation struct {
@@ -74,11 +80,11 @@ var firstVersion = map[string]coverage{
 	"doctor":         {Step: "doctor"},
 	"key status":     {Step: "key status"},
 	"key request": {Elsewhere: []proof{
-		{File: localSh, Needle: "key request", Recipe: "local-up", Ref: localSh},
+		{File: localSh, Needle: "key request", Recipe: "local-up", Ref: localSh, Job: certificateJob},
 	}},
 	"key install": {Elsewhere: []proof{
-		{File: localSh, Needle: "key install", Recipe: "local-up", Ref: localSh},
-		{File: localSh, Needle: "already-installed", Recipe: "local-handoff-check", Ref: localSh},
+		{File: localSh, Needle: "key install", Recipe: "local-up", Ref: localSh, Job: certificateJob},
+		{File: localSh, Needle: "already-installed", Recipe: "local-handoff-check", Ref: localSh, Job: certificateJob},
 	}},
 	"login": {Elsewhere: []proof{
 		{File: personSmoke, Needle: "sluis login", Recipe: "local-person-smoke", Ref: "./tests/e2e/person"},
