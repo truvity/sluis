@@ -1,0 +1,28 @@
+{
+  "default": {
+    "bucket": {
+      "driver": "fs",
+      "lock_mode": "none",
+      "name": "sluis-audit"
+    },
+    "logs": [
+      {
+        "floors": "report",
+        "id": "main",
+        "kind": "audit",
+        "origin": "sluis.local.test/dev/sluis/audit/main"
+      },
+      {
+        "floors": "report",
+        "id": "main",
+        "kind": "usage",
+        "origin": "sluis.local.test/dev/sluis/usage/main"
+      }
+    ],
+    "products": [
+      "sluis"
+    ],
+    "project": "sluis",
+    "scope": "dev"
+  }
+}

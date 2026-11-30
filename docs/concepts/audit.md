@@ -36,6 +36,39 @@ Audit's transport carries each message to the project's writer, which seals it i
 
 Evidence is sealed under each tenant's `evidence` key ([audit 0011](https://github.com/truvity/audit/blob/master/docs/decisions/0011-evidence-encryption-and-pseudonyms.md)). The tenants' keys are the boundary's. A tenant's exit deletes its `data`, `pseudonym`, `chain` and `credential` wraps at once, and its `evidence` wrap when the evidence retention ends ([0008](/decisions/0008-boundaries-and-tenants/#tenant-lifecycle), [0006](/decisions/0006-keys-and-sealing/#erasing-a-tenant)).
 
+## The AuditLog: two kinds, one source
+
+The writer moves to audit, and sluis switches to it later ([audit 0020](https://github.com/truvity/audit/blob/master/docs/decisions/0020-the-writer-moves-here-first-and-reads-nats-jetstream.md), [#2000](https://github.com/truvity/sluis/issues/2000)). Until audit's reader replaces sluis's (audit's plan, step 3), a project's `AuditLog` is signed in two kinds, rendered from one source:
+
+| Document | Kind | Read by |
+|---|---|---|
+| `audit-log.jws` in audit's config directory | `audit.config.v1alpha1.AuditLog` ([audit 0023](https://github.com/truvity/audit/blob/master/docs/decisions/0023-the-fields-of-the-configuration-kinds.md), [fields](https://github.com/truvity/audit/blob/master/docs/reference/config-kinds.md)) | audit's writer |
+| `audit-log.jws` in sluis's config directory | sluis's `AuditLog` ([kinds](/reference/kinds/#auditlog)) | sluis's writer, indexer, reader and `policy` |
+
+- **The source is in audit's shape.** The lock mode is `bucket.lock_mode`, and the document has `scope` (the boundary's name), `bucket` and `products`. sluis's document is its projection: `project`, `lock_mode` and each log's `kind`, `id` and `origin`. The local installation's source is `tests/installations/local/audit/audit-log.yaml`, and `just auditlog-gen` renders both payloads.
+- **`just check-auditlog` holds the two together** (in `just go-test`). audit's own loader, pinned in `tools/auditlog/go.mod`, reads the audit document, sluis's schema and message read sluis's, and every shared field must agree.
+- **Before sluis runs audit's writer, the operator signs the audit-shaped `AuditLog`** for each project of each boundary. The values come from that boundary's sluis `AuditLog`: the same project and logs, `bucket.lock_mode` from sluis's `lock_mode`, and the `scope`, `bucket` and `products` that sluis's kind does not have. `AuditCatalogue` keeps its fields and numbers ([audit 0023](https://github.com/truvity/audit/blob/master/docs/decisions/0023-the-fields-of-the-configuration-kinds.md#consequences)), so its document is not changed. A signed sluis `AuditLog` that is already deployed stays as it is, because sluis's actors still read it.
+- **sluis's kind retires at audit's step 3,** when audit's reader replaces sluis's indexer and reader. From then on, only audit's kind is signed.
+
+An example payload of audit's kind, with example values only (JSON; the comments are not part of a payload):
+
+```jsonc
+{
+  "default": {
+    "project": "example-a",
+    "scope": "dev",
+    "bucket": { "driver": "s3", "name": "example-a-audit", "lock_mode": "compliance", "bucket_guard": "require" },
+    "logs": [
+      // terms-allow: origin (the origin line of a checkpoint)
+      { "kind": "audit", "id": "main", "origin": "audit.example.com/dev/example-a/audit/main", "retention_days": 400 },
+      // terms-allow: origin (the origin line of a checkpoint)
+      { "kind": "usage", "id": "main", "origin": "audit.example.com/dev/example-a/usage/main", "retention_days": 2600 }
+    ],
+    "products": ["example-a"]
+  }
+}
+```
+
 ## The audit front
 
 An audit has a front of its own, owned by audit, on a host that is a sibling of sluis's host and never a child of it ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)). Every passkey verifier of sluis lists it ([0017](/decisions/0017-identity-and-sign-in/)). Planned: the build is [#985](https://github.com/truvity/sluis/issues/985).
