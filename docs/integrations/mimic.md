@@ -79,8 +79,6 @@ sluis:                                 # the stable sluis, never the instance un
   client_secret: env:MIMIC_SLUIS_CLIENT_SECRET
   algorithms: [ES384]
   require_amr: [hwk]
-mail:                                  # optional; without it the mailboxes are off
-  mailpit_url: http://mimic-mailpit.mimic.svc.cluster.local:8025
 tenants:
   - name: example-a
     profile: entra
@@ -121,12 +119,13 @@ tenants:
 | `tenants[].name`, `profile` | The tenant's path and its profile, `entra` or `google` | none |
 | `tenants[].domain` | The test domain of the identities' e-mail, under `.test` or `.example` | none |
 | `tenants[].mail_domain` | The test domain of the identities' mailboxes, under `.test` or `.example`; two tenants share one only when they share `act_as` | `domain` |
-| `mail.mailpit_url` | The base URL of the HTTP API of the Mailpit that receives the tenants' mail, `http` or `https`; empty turns the mailboxes off | empty |
 | `tenants[].act_as` | The sluis group whose holders may use the identities | `devel:shared:keycloak:<name>:act-as` |
 | `tenants[].clients[]` | The relying parties: an id, the exact redirect URIs, and a secret, or none for a public client | none |
 | `tenants[].identities[]` | `username` (the `login_hint`), `email` (the local part), `name`, `groups` | `email` is the username |
 
 A key or a secret is a source: `file:<path>` or `env:<NAME>`. A trailing newline is dropped. A source that mimic cannot read stops the start, and so does one that is empty: an unset or empty variable, a missing file, or a file of a newline alone. mimic never runs a client whose secret it could not read, and never runs it as a public client instead. On development the values come from the installation's secret store, such as AWS SSM Parameter Store, through environment variables or files that the runtime mounts. Make them for mimic alone: nothing is shared with any real identity provider. Keep the secret stable, because a new one gives every identity a new `sub`, and every relying party sees new accounts.
+
+One setting is an environment variable, not a key of the file: `MIMIC_MAILPIT_URL`, the base URL of the HTTP API of the Mailpit that receives the tenants' mail, `http` or `https`, such as `http://mimic-mailpit.mimic.svc.cluster.local:8025`. Unset or empty turns the mailboxes off. A deployment can set it beside a config file that an older mimic reads as well.
 
 `sluis-mimic check -config <file>` reads the config and every source, and exits `0` when mimic would start. `sluis-mimic serve -config <file>` runs it. Unknown keys are refused.
 
@@ -168,7 +167,7 @@ A profile adds what its real counterpart sends:
 
 ## Mailboxes
 
-mimic shows the mail that its tenants' test domains receive ([0057](/decisions/0057-mimic-holds-virtual-passkeys-and-mailboxes-for-test-identities/), "Virtual mailboxes"). The installation runs [Mailpit](https://github.com/axllent/mailpit) beside mimic as the SMTP sink of development. mimic reads Mailpit's HTTP API at `mail.mailpit_url` and is its only client: nobody reaches Mailpit's own page or API. The refusal of every other recipient at `RCPT TO` is Mailpit's, set by the deployment: `--smtp-allowed-recipients` takes a regular expression and refuses any other recipient with `550 5.1.0` (READ 2026-11-30, Mailpit v1.34.0, `internal/smtpd`). With no `mail.mailpit_url` the mailboxes are off: their pages and API answer `501` and say so, and sign-in works as before.
+mimic shows the mail that its tenants' test domains receive ([0057](/decisions/0057-mimic-holds-virtual-passkeys-and-mailboxes-for-test-identities/), "Virtual mailboxes"). The installation runs [Mailpit](https://github.com/axllent/mailpit) beside mimic as the SMTP sink of development. mimic reads Mailpit's HTTP API at `MIMIC_MAILPIT_URL` and is its only client: nobody reaches Mailpit's own page or API. The refusal of every other recipient at `RCPT TO` is Mailpit's, set by the deployment: `--smtp-allowed-recipients` takes a regular expression and refuses any other recipient with `550 5.1.0` (READ 2026-11-30, Mailpit v1.34.0, `internal/smtpd`). With no `MIMIC_MAILPIT_URL` the mailboxes are off: their pages and API answer `501` and say so, and sign-in works as before.
 
 Each fixed identity has one mailbox, `<email>@<mail_domain>`: the local part of its `email` claim at the tenant's mail domain, which is the tenant's `domain` unless the config names another. A realm that sends mail to a brokered identity sends it to the address of the identity's `email` claim, so with the default the mail lands in that identity's mailbox. A message is in a mailbox when its `To`, `Cc` or `Bcc` holds the mailbox's address exactly.
 
