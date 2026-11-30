@@ -321,7 +321,7 @@ go-test: rust-toolchain
     set -euo pipefail
     go test -race -count=1 -v -tags sluis_test ./... 2>&1 \
       | awk '!/^=== (RUN|PAUSE|CONT|NAME)/ && !/^[[:space:]]*--- PASS/ && !/^PASS$/'
-    just check-packages
+    just check-packages check-auditlog
 
 # Run the Go fuzz targets of session's client parameters for a bounded time each (default 30 s): the authorization
 # request's strings (scope, state, nonce, challenge, redirect_uri) and the token request's (code, verifier). `just go-test`
@@ -330,10 +330,27 @@ go-fuzz-session time="30s":
     go test -tags sluis_test ./actors/session/internal/sessiond -run '^$' -fuzz '^FuzzAuthorizeParameters$' -fuzztime {{time}}
     go test -tags sluis_test ./actors/session/internal/sessiond -run '^$' -fuzz '^FuzzTokenParameters$' -fuzztime {{time}}
 
-# Lint the Go module, and the packages tool, which is a module of its own.
+# Lint the Go module, and the packages tool and the AuditLog renderer, which are modules of their own.
 go-lint:
     golangci-lint run ./...
     cd tools/release/packages && golangci-lint run --config ../../../.golangci.yaml ./...
+    cd tools/auditlog && golangci-lint run --config ../../.golangci.yaml ./...
+
+# The two AuditLog documents of the local installation from their one source (issue #2000, "two kinds, one source"):
+# tests/installations/local/audit/audit-log.yaml, in the shape of audit's kind (audit.config.v1alpha1, audit record 0023), renders
+# audit-log.json beside it, the payload audit's writer reads, and tests/installations/local/config/audit-log.yaml, sluis's own kind,
+# which sluis's writer, indexer, reader and policy read until audit's reader replaces them (audit plan step 3). Run it after the
+# source changes. tools/auditlog is a module of its own, so audit's loader and the atoom release it is built on are in no other build.
+auditlog-gen:
+    go -C tools/auditlog run . -write
+
+# The agreement check of the two AuditLog documents (in go-test): the rendered files are what the source renders; audit's own loader
+# (github.com/truvity/audit/config, pinned in tools/auditlog/go.mod) takes the audit document, signed with a key made for the test and
+# served by atoom's source/file; sluis's schema and message take sluis's; and the two agree on the project, the lock mode, every log's
+# kind, id and origin, and the scope, which is the boundary's name.
+check-auditlog:
+    go -C tools/auditlog vet ./...
+    go -C tools/auditlog test -race -count=1 ./...
 
 # Build the Cargo workspace.
 rust-build: rust-toolchain

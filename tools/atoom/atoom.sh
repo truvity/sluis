@@ -109,6 +109,8 @@ sync() {
     # The packages tool is a module of its own that requires this one, so the versions that atoom's modules raise (golang.org/x/...) must
     # be raised there too, or its build and its lint refuse ("updates to go.mod needed").
     (cd tools/release/packages && go mod tidy)
+    # So is the AuditLog renderer (tools/auditlog), which requires this module too.
+    (cd tools/auditlog && go mod tidy)
     local crate
     while IFS= read -r crate; do
         cargo update -p "$crate"
