@@ -350,6 +350,7 @@ impl StoreService for FakeStore {
                         algorithm: "ES384".into(),
                         state: "active".into(),
                         spki_der: spki(),
+                        node: "node-a".into(),
                         ..SigningKey::default()
                     },
                     SigningKey {
@@ -366,6 +367,7 @@ impl StoreService for FakeStore {
                         algorithm: "ES384".into(),
                         state: "active".into(),
                         spki_der: spki(),
+                        node: "node-b".into(),
                         ..SigningKey::default()
                     });
                 }
@@ -2882,6 +2884,41 @@ async fn a_revoked_kid_is_not_in_the_published_key_set() {
     assert_eq!(set, serde_json::json!({ "keys": [] }));
     let d = http(&up, "GET", "/.well-known/openid-configuration", &[], b"").await;
     assert_eq!(d.status, 200);
+}
+
+/// verifies: REQ-KEYS-090
+/// The key of a node that is down leaves the key set that `entry` serves without that node: the ring still lists node A's
+/// key as active, because A's `signer` writes nothing while it is down, and node B's `key@` has written the revocation
+/// that an operator's declaration asked for. The set lacks A's key and keeps B's, so B goes on signing.
+#[tokio::test]
+async fn the_key_of_a_node_that_is_down_leaves_the_key_set_when_another_node_revokes_it() {
+    let up = up().await;
+    let kids = |body: &[u8]| -> Vec<String> {
+        let v: Value = serde_json::from_slice(body).unwrap();
+        v["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k["kid"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // `kid-1` is node A's key; node B's key joins the ring.
+    *up.fake.extra_kid.lock().unwrap() = Some("kid-node-b".into());
+    tokio::time::sleep(sluis_store::KEY_SET_CACHE + Duration::from_millis(200)).await;
+    assert_eq!(
+        kids(&http(&up, "GET", "/jwks", &[], b"").await.body),
+        ["kid-1", "kid-node-b"]
+    );
+    // Node A is down and its ring entry stays active; the item that node B's key@ wrote is all that changes.
+    up.fake.revoked.lock().unwrap().push("kid-1".into());
+    tokio::time::sleep(sluis_store::KEY_SET_CACHE + Duration::from_millis(200)).await;
+    let k = http(&up, "GET", "/jwks", &[], b"").await;
+    assert_eq!(k.status, 200);
+    assert_eq!(
+        kids(&k.body),
+        ["kid-node-b"],
+        "node A's key left, node B's stays"
+    );
 }
 
 /// verifies: REQ-KEYS-089
