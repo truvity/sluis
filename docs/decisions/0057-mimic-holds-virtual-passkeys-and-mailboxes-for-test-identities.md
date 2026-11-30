@@ -105,6 +105,6 @@ A test identity in a `-test` installation of the group's identity provider regis
 - The proposal issue of this record ([#1991](https://github.com/truvity/sluis/issues/1991)).
 - The keychains, the page, the audit and connector 1, the Chrome and Firefox extension (issue to be opened).
 - Connector 2: the extension in automated Chromium for CI, and `sluis-mimic browse` (issue to be opened).
-- The mailbox component on Mailpit, with the refusal of other domains (issue to be opened).
+- The mailbox component on Mailpit, with the refusal of other domains ([#1995](https://github.com/truvity/sluis/issues/1995)).
 - The `-test` installations of the group's identity provider, whose realm files point SMTP at mimic and accept mimic passkeys; the proof of done waits for them. They are the deployment's work, outside this repository.
 - Open: the exact `-test` hosts. Their form is settled by the deployment's naming (siblings of the primary host); the list itself comes with the `-test` installations, and until then the allow-list holds `localhost` only.

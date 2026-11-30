@@ -79,10 +79,13 @@ sluis:                                 # the stable sluis, never the instance un
   client_secret: env:MIMIC_SLUIS_CLIENT_SECRET
   algorithms: [ES384]
   require_amr: [hwk]
+mail:                                  # optional; without it the mailboxes are off
+  mailpit_url: http://mimic-mailpit.mimic.svc.cluster.local:8025
 tenants:
   - name: example-a
     profile: entra
     domain: example-a.test             # under .test or .example only
+    # mail_domain defaults to domain
     clients:
       - id: idp-staff-example-a
         redirect_uris: [https://idp.devel.example.com/realms/staff-example-a/broker/mimic-entra-example-a/endpoint]
@@ -117,6 +120,8 @@ tenants:
 | `sluis.require_amr` | When set, a person's ID token must carry one of these `amr` values | empty |
 | `tenants[].name`, `profile` | The tenant's path and its profile, `entra` or `google` | none |
 | `tenants[].domain` | The test domain of the identities' e-mail, under `.test` or `.example` | none |
+| `tenants[].mail_domain` | The test domain of the identities' mailboxes, under `.test` or `.example`; two tenants share one only when they share `act_as` | `domain` |
+| `mail.mailpit_url` | The base URL of the HTTP API of the Mailpit that receives the tenants' mail, `http` or `https`; empty turns the mailboxes off | empty |
 | `tenants[].act_as` | The sluis group whose holders may use the identities | `devel:shared:keycloak:<name>:act-as` |
 | `tenants[].clients[]` | The relying parties: an id, the exact redirect URIs, and a secret, or none for a public client | none |
 | `tenants[].identities[]` | `username` (the `login_hint`), `email` (the local part), `name`, `groups` | `email` is the username |
@@ -160,6 +165,39 @@ A profile adds what its real counterpart sends:
 |---|---|
 | `entra` | `tid`, a stable UUID of the tenant; `oid`, a stable UUID of the identity for this subject; `ver: "2.0"`; `preferred_username`, the e-mail address |
 | `google` | `hd`, the tenant's domain; `email_verified: true` |
+
+## Mailboxes
+
+mimic shows the mail that its tenants' test domains receive ([0057](/decisions/0057-mimic-holds-virtual-passkeys-and-mailboxes-for-test-identities/), "Virtual mailboxes"). The installation runs [Mailpit](https://github.com/axllent/mailpit) beside mimic as the SMTP sink of development. mimic reads Mailpit's HTTP API at `mail.mailpit_url` and is its only client: nobody reaches Mailpit's own page or API. The refusal of every other recipient at `RCPT TO` is Mailpit's, set by the deployment: `--smtp-allowed-recipients` takes a regular expression and refuses any other recipient with `550 5.1.0` (READ 2026-11-30, Mailpit v1.34.0, `internal/smtpd`). With no `mail.mailpit_url` the mailboxes are off: their pages and API answer `501` and say so, and sign-in works as before.
+
+Each fixed identity has one mailbox, `<email>@<mail_domain>`: the local part of its `email` claim at the tenant's mail domain, which is the tenant's `domain` unless the config names another. A realm that sends mail to a brokered identity sends it to the address of the identity's `email` claim, so with the default the mail lands in that identity's mailbox. A message is in a mailbox when its `To`, `Cc` or `Bcc` holds the mailbox's address exactly.
+
+The mailboxes sit under the tenant's issuer and take the same session as the issuer: a person's sign-in, or a CI job's hand-off at `POST /session`. The session's groups must hold the tenant's `act_as`, and the identity must be the tenant's, so a tenant never shows another's mail.
+
+| Path under the issuer | What it does |
+|---|---|
+| `GET /mailboxes/{identity}/messages` | The messages of the identity's mailbox, newest first, at most 100: `{"mailbox", "messages": [{"id", "from", "to", "subject", "received", "size", "snippet"}]}` |
+| `GET /mailboxes/{identity}/messages/{id}` | One message: `id`, `mailbox`, `message_id`, `from`, `to`, `cc`, `reply_to`, `subject`, `date`, `size`, `text`, `html`, `links` and `truncated` |
+| `DELETE /mailboxes/{identity}/messages/{id}` | Deletes the message; `204` |
+| `DELETE /mailboxes/{identity}/messages` | Clears the mailbox: `{"mailbox", "deleted"}` |
+| `GET /mail` | The page of the tenant's mailboxes |
+| `GET /mail/{identity}`, `GET /mail/{identity}/{id}` | The page of a mailbox, and of a message |
+| `POST /mail/{identity}/delete` | The page's delete (`id`) or clear (`all=1`), with the session's token |
+
+`{identity}` is the identity's username, the `login_hint`. An address is `{"name", "address"}`, and a time is RFC 3339 in UTC. `links` are the `http` and `https` links of the message, from the anchors of the HTML body and the URLs of the text body, each once and unescaped, such as the verify-email link of the group's identity provider. A CI job reads it from there:
+
+```sh
+curl -sb cookies "$ISSUER/mailboxes/alice/messages" | jq -r '.messages[0].id'
+curl -sb cookies "$ISSUER/mailboxes/alice/messages/$ID" | jq -r '.links[0]'
+```
+
+An error is JSON, `{"error", "error_description"}`: `401 no_session`, `403 access_denied` (the session does not hold the tenant's `act_as`), `404 not_found` (no such identity, or no such message in this mailbox), `501 mail_off` and `502 mail_sink` (Mailpit failed or answered too much).
+
+Everything from Mailpit is untrusted, because it is whatever the sender wrote. mimic reads at most 4 MiB of a list and 16 MiB of a message, cuts the text and the HTML body to 1 MiB each (and says `truncated`), a header to 998 bytes, and makes every string valid UTF-8, with no control characters in a header. The page shows a message's HTML body as escaped source, never as markup, links only `http` and `https`, loads nothing, runs no script and cannot be framed; its delete forms carry a token bound to the session, as the chooser's do. A link opens in the person's own browser: no connector of 0057 exists yet to open it in a mimic browser.
+
+mimic logs each list, read, delete and clear, and each refusal, with the tenant, the identity, the mailbox, the message, and the real subject as `sluis_sub`, as it logs a code it issues.
+
+Point a realm's SMTP at the installation's Mailpit, with a sender at the tenant's mail domain, such as `no-reply@<mail_domain>`.
 
 ## Pointing a Keycloak realm at mimic
 
