@@ -131,6 +131,21 @@
         "go"
       ],
       "enabled": false
+    },
+    {
+      "description": [
+        "HOLD: pgx v5.13.0 drops file-backed client certificates when a caller replaces TLSConfig,",
+        "which truvity/cnpg's pgclient does, so Go sends no client certificate and audit's database",
+        "sign-in fails. audit/ is on cnpg v2.41.1 with pgx v5.11.0. Lift this rule in the same pull",
+        "request that moves audit/ to cnpg v2.44.0, which carries the fix (truvity/cnpg#287)."
+      ],
+      "matchFileNames": [
+        "audit/go.mod"
+      ],
+      "matchPackageNames": [
+        "github.com/jackc/pgx/v5"
+      ],
+      "allowedVersions": "<5.13.0"
     }
   ],
   "constraintsFiltering": "strict",
