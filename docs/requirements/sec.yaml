@@ -528,17 +528,31 @@ requirements:
     rationale: "The people who answer a compromise must see it at once (ADR 0041)."
     level: MUST
     source: design-decision
-    status: partial
-    gap: partly-built
+    # Owner decision 2026-11-30 (Q37 A): the alert is the log line, which is built and tested; the rule that pages on it
+    # moved to REQ-SEC-050 (parity, the alert rules).
+    status: done
     milestone: core
     issues: [1362]
     runtimes: all
+    actors: [key]
     standards: []
-    features: ["design"]
     tests: [actors/key/internal/keyd/declaration_test.go]
     verification:
       - {kind: integration-test, ref: "revoke a key: key@ logs alert=key-revoked naming the keys, the reason and the publisher key; also when store@ is down and the keys are pending; a retry with nothing new raises none"}
-      - {kind: integration-test, ref: "the alert rule on that line fires within the alert interval (the alert rules are the parity work of the telemetry issue)"}
+  - id: REQ-SEC-050
+    area: SEC
+    split_from: REQ-SEC-036
+    statement: "An alert rule MUST page the operator on the alert=key-revoked line of key@ within the alert interval."
+    rationale: "A log line that nobody reads does not reach the people who answer a compromise, and the alert rules are the parity telemetry work (ADR 0041)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    issues: [836]
+    runtimes: all
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "revoke a key: the alert rule on the alert=key-revoked line fires within the alert interval"}
   - id: REQ-SEC-037
     area: SEC
     statement: "A development boundary MUST refuse an http issuer, upstream issuer or key-set URL whose host is not the loopback IP literal 127.0.0.1 or [::1]."
