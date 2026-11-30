@@ -68,7 +68,7 @@ insert_before key-plan.yaml "    - { purpose: data, algorithm: AES-256-GCM }" ' 
 # refuses the switch without the intermediate, and an intermediate without the switch certifies nothing.
 if [ "${SLUIS_BOARDS_X509_INTERMEDIATE:-}" = 1 ]; then
 	insert_before key-plan.yaml "    - { purpose: data, algorithm: AES-256-GCM }" '    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }'
-	insert_before boundary.yaml "  default_tenant: acme" '  token_certificate: true'
+	insert_before boundary.yaml "  default_tenant: operator" '  token_certificate: true'
 fi
 
 recipients=()
