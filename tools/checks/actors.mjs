@@ -6,7 +6,8 @@
 //     key and audit's four pieces; never a work actor), the ports (a work actor has exactly a data, a keys
 //     and an audit-emit port and the ports of its job; a port that is not shared belongs to one family;
 //     store has its four ports downward), the calls (to actors, never to store or key, which the ports
-//     reach), the egress classes, the key purposes' ops, languages, the spikes that gate a Rust row,
+//     reach), the edges of a core actor that belong to an add-on (`call_owners`; an unmarked edge from a
+//     core actor to an add-on actor is an error, record 0044), the egress classes, the key purposes' ops, languages, the spikes that gate a Rust row,
 //     placements, record numbers, requirement areas, standards, and the label `actor:<name>`; an actor
 //     whose program is still named otherwise says so in `executable` (`signin` runs as `session`);
 //   - `audit_pieces`: audit's writer, witness, indexer and reader, which still run from this repository.
@@ -62,13 +63,13 @@ const OPS = ['seal', 'open', 'sign', 'mac', 'public-key', 'wrap', 'unwrap', 'cer
 const CONTRACTS = ['Upstream', 'FactsSource', 'CredentialMinter', 'Provisioner', 'Notifier'];
 const WORK_PORTS = ['data', 'keys', 'audit-emit'];
 const STORE_PORTS = ['config-source', 'secret-source', 'durable', 'temp'];
-const TOP = ['schema', 'ports', 'egress_classes', 'actors', 'audit_pieces', 'platform', 'external_callers', 'not_actors'];
+const TOP = ['schema', 'ports', 'addons', 'egress_classes', 'actors', 'audit_pieces', 'platform', 'external_callers', 'not_actors'];
 const EXTERNAL_FIELDS = ['name', 'purpose', 'identity', 'key_purposes', 'adrs'];
 // An external caller (a product's emitter) is not an actor: it may ask key for Mac under `pseudonym`, and for nothing else.
 const EXTERNAL_ALLOWED = { pseudonym: ['mac'] };
 const FIELDS = ['name', 'executable', 'family', 'layer', 'built', 'holder', 'holds', 'purpose', 'aka', 'contracts', 'language', 'language_gate', 'language_note',
-  'placement', 'ports', 'calls', 'egress', 'key_purposes', 'adrs', 'requirement_areas', 'standards', 'label', 'issues'];
-const AUDIT_FIELDS = FIELDS.filter((f) => !['executable', 'layer', 'built', 'contracts', 'language_gate'].includes(f));
+  'placement', 'ports', 'calls', 'call_owners', 'egress', 'key_purposes', 'adrs', 'requirement_areas', 'standards', 'label', 'issues'];
+const AUDIT_FIELDS = FIELDS.filter((f) => !['executable', 'layer', 'built', 'contracts', 'language_gate', 'call_owners'].includes(f));
 const PLATFORM_FIELDS = ['name', 'built', 'purpose', 'language', 'language_gate', 'language_note', 'placement', 'binary', 'ports', 'calls', 'egress',
   'key_purposes', 'adrs', 'requirement_areas', 'standards', 'label', 'issues'];
 const REQUIRED = ['name', 'family', 'layer', 'built', 'holder', 'purpose', 'language', 'language_gate', 'placement', 'ports', 'calls', 'egress', 'key_purposes',
@@ -100,6 +101,12 @@ const platform = Array.isArray(reg.platform) ? reg.platform : [];
 const external = Array.isArray(reg.external_callers) ? reg.external_callers : [];
 const portDefs = isObj(reg.ports) ? reg.ports : {};
 const egressDefs = isObj(reg.egress_classes) ? reg.egress_classes : {};
+const addonDefs = isObj(reg.addons) ? reg.addons : {};
+if (!isObj(reg.addons)) error(`${REGISTRY}: addons must map each add-on of record 0044 to a description`);
+for (const [n, d] of Object.entries(addonDefs)) {
+  if (!/^[a-z][a-z0-9-]*$/.test(n)) error(`${REGISTRY}: addons.${n}: an add-on name is lower-case kebab-case`);
+  if (typeof d !== 'string') error(`${REGISTRY}: addons.${n}: needs a description`);
+}
 for (const [n, p] of Object.entries(portDefs)) {
   if (!isObj(p) || typeof p.description !== 'string') error(`${REGISTRY}: ports.${n}: needs a description`);
   else if (p.shared === true ? 'family' in p : !FAMILIES.includes(p.family)) error(`${REGISTRY}: ports.${n}: a port is shared (shared: true) or belongs to one family (family: ${FAMILIES.join(' | ')})`);
@@ -206,6 +213,29 @@ for (const a of [...actors, ...auditPieces, ...platform]) {
     else if (c === a.name) error(`${REGISTRY}: ${a.name}: calls itself`);
     else if (['store', 'key', 'exporter'].includes(c)) error(`${REGISTRY}: ${a.name}: calls ${c}; the data, keys and audit-emit ports reach it, so it is not listed in calls`);
     else if (!['work', 'audit'].includes(t.family)) error(`${REGISTRY}: ${a.name}: calls ${c}, which is in the ${t.family} family; calls go to work and audit actors`);
+  }
+}
+// Record 0044: no core actor calls an add-on. An edge from a core actor to an add-on actor belongs to the
+// add-on, exists only where the add-on runs, and is marked in call_owners as `addon:<name>`.
+for (const a of actors) {
+  if (!isObj(a) || !isStrList(a.calls)) continue;
+  const owners = a.call_owners ?? {};
+  if ('call_owners' in a) {
+    if (!isObj(a.call_owners)) { error(`${REGISTRY}: ${a.name}: call_owners must map a called actor to addon:<name>`); continue; }
+    if (a.layer !== 'core') error(`${REGISTRY}: ${a.name}: only a core actor has call_owners; every edge of an add-on actor is its add-on's`);
+  }
+  for (const [c, owner] of Object.entries(owners)) {
+    const m = typeof owner === 'string' ? /^addon:([a-z][a-z0-9-]*)$/.exec(owner) : null;
+    if (!a.calls.includes(c)) error(`${REGISTRY}: ${a.name}: call_owners marks ${c}, which is not in calls`);
+    else if (byName.get(c)?.layer !== 'add-on') error(`${REGISTRY}: ${a.name}: call_owners marks ${c}, which is not an add-on actor; an edge between core actors is the core's`);
+    if (!m) error(`${REGISTRY}: ${a.name}: call_owners.${c} must be addon:<name>`);
+    else if (!Object.hasOwn(addonDefs, m[1])) error(`${REGISTRY}: ${a.name}: call_owners.${c} names the add-on ${m[1]}, which is not declared under addons`);
+  }
+  if (a.layer !== 'core') continue;
+  for (const c of a.calls) {
+    if (byName.get(c)?.layer === 'add-on' && !Object.hasOwn(owners, c)) {
+      error(`${REGISTRY}: ${a.name}: the core actor ${a.name} calls the add-on actor ${c}; no core actor calls an add-on (record 0044), so the edge belongs to an add-on: mark it in call_owners as addon:<name>`);
+    }
   }
 }
 for (const [i, a] of platform.entries()) {
@@ -368,7 +398,7 @@ const list = (xs, none = 'none', sep = ', ') => (xs.length ? xs.join(sep) : none
 const scopeText = { 'per-boundary': 'one per boundary', front: 'in the front installation', 'per-node': 'one per node', 'per-tenant': 'one per vendor tenant and credential' };
 const adrLink = (n) => (adr.has(n) ? `[ADR ${n}](/decisions/${adr.get(n).slug}/)` : `ADR ${n}`);
 const issueLink = (n) => `[#${n}](https://github.com/truvity/sluis/issues/${n})`;
-const callText = (c) => (c === MACRO ? 'any adapter' : code(c));
+const callText = (c, owners = {}) => (c === MACRO ? 'any adapter' : Object.hasOwn(owners, c) ? `${code(c)} (an edge of the ${owners[c].replace(/^addon:/, '')} add-on)` : code(c));
 
 const layerText = { core: 'core', 'add-on': 'add-on' };
 function section(a) {
@@ -384,7 +414,7 @@ function section(a) {
   out.push(`- **Language:** ${a.language}${langRecord && a.language_gate ? `, as the [language record](/decisions/${langRecord.slug}/#per-actor-table) says.${gate}` : '.'}${a.language_note ? ` ${a.language_note}` : ''}`);
   out.push(`- **Placement:** ${scopeText[a.placement.scope]}; ${a.placement.instances === 'exactly-1' ? 'exactly one instance' : 'any number of instances'}; on ${a.placement.runtimes.join(', ')}.${a.placement.note ? ` ${a.placement.note}` : ''}`);
   out.push(`- **Ports:** ${list(a.ports.map(code))}.`);
-  out.push(`- **Calls:** ${list(a.calls.map(callText))}.`);
+  out.push(`- **Calls:** ${list(a.calls.map((c) => callText(c, a.call_owners)))}.`);
   out.push(`- **Egress:** ${list(a.egress.map(code))}.`);
   out.push(`- **Key purposes:** ${list(a.key_purposes.map((k) => `${code(k.purpose)} (${k.ops.join(', ')})`))}.`);
   out.push(`- **Decisions:** ${list(a.adrs.map(adrLink))}.`);
