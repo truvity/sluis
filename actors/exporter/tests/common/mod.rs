@@ -506,7 +506,7 @@ impl TransportService for SpoolSvc {
         _: RequestContext,
         r: ServiceRequest<'_, EmitRequest>,
     ) -> ServiceResult<EmitResponse> {
-        let rec: Value = serde_json::from_slice(r.message.record).unwrap();
+        let rec: Value = serde_json::from_slice(r.message.payload).unwrap();
         self.0.emitted.lock().unwrap().push(rec);
         Response::ok(EmitResponse::default())
     }
@@ -854,7 +854,7 @@ impl<D: Destination> Destination for Hang<D> {
 // ---------------------------------------------------------------- a destination that records the call context
 
 /// What a call to a destination was made in: its operation, the correlation id and the time left of its deadline, as the client of
-/// the driver's socket would put them on the wire (`Sluis-Correlation-Id`, `Connect-Timeout-Ms`).
+/// the driver's socket would put them on the wire (`Atoom-Correlation-Id`, `Connect-Timeout-Ms`).
 pub type Seen = (&'static str, Option<String>, Option<Duration>);
 
 /// A destination that answers as `inner` does and records, for each call, the [`atoom_socket::call::Call`] it was made in.

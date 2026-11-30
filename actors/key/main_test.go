@@ -162,7 +162,7 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 	}
 	for i, ev := range events {
 		var rec map[string]any
-		if err := json.Unmarshal(ft.got[i].GetMessage().GetRecord(), &rec); err != nil {
+		if err := json.Unmarshal(ft.got[i].GetMessage().GetPayload(), &rec); err != nil {
 			t.Fatal(err)
 		}
 		md := rec["metadata"].(map[string]any)
@@ -213,8 +213,8 @@ func TestEveryActionOfKeyIsInTheTableAndBuildsARecord(t *testing.T) {
 		t.Error("an action outside the table was emitted")
 	}
 	// A refusal's reason is the status code, and no value is in the record.
-	if !strings.Contains(string(ft.got[1].GetMessage().GetRecord()), `"status_code":"rule"`) {
-		t.Errorf("refusal record = %s", ft.got[1].GetMessage().GetRecord())
+	if !strings.Contains(string(ft.got[1].GetMessage().GetPayload()), `"status_code":"rule"`) {
+		t.Errorf("refusal record = %s", ft.got[1].GetMessage().GetPayload())
 	}
 }
 
@@ -343,7 +343,7 @@ func TestTheActionTableCoversEveryActionOfKeyd(t *testing.T) {
 		}
 		for i, name := range names {
 			var rec map[string]any
-			if err := json.Unmarshal(ft.got[i].GetMessage().GetRecord(), &rec); err != nil {
+			if err := json.Unmarshal(ft.got[i].GetMessage().GetPayload(), &rec); err != nil {
 				t.Fatal(err)
 			}
 			if rec["metadata"].(map[string]any)["event_code"] != name || ft.got[i].GetBlocking() != blocking {
@@ -437,7 +437,7 @@ func lostCount(t *testing.T, r *transportv1alpha1.EmitRequest) (int64, bool) {
 			} `json:"sluis"`
 		} `json:"unmapped"`
 	}
-	if err := json.Unmarshal(r.GetMessage().GetRecord(), &rec); err != nil {
+	if err := json.Unmarshal(r.GetMessage().GetPayload(), &rec); err != nil {
 		t.Fatal(err)
 	}
 	if rec.Unmapped.Sluis.Lost == nil {

@@ -163,7 +163,7 @@ func TestTheDefaultSlotPlanGivesEveryKeyASlotOfItsOwn(t *testing.T) {
 				if declared[p.Name] {
 					t.Errorf("%s: keys.yaml gives it slot %s, and the driver has no row", p.Name, p.Board.Slot)
 				}
-				if got := slotplan.Default[p.Name]; got != p.Board.Slot {
+				if got := slotplan.Reference[p.Name]; got != p.Board.Slot {
 					t.Errorf("%s: keys.yaml slot %s, the kit's default %q", p.Name, p.Board.Slot, got)
 				}
 				continue
@@ -229,12 +229,12 @@ func TestTheDefaultMapIsTheRegistrys(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &k); err != nil {
 		t.Fatal(err)
 	}
-	if len(k.SlotPlan.Slots) != len(slotplan.Default) || len(slotplan.Default) < 9 {
-		t.Fatalf("keys.yaml has %d slots, the default %d", len(k.SlotPlan.Slots), len(slotplan.Default))
+	if len(k.SlotPlan.Slots) != len(slotplan.Reference) || len(slotplan.Reference) < 9 {
+		t.Fatalf("keys.yaml has %d slots, the default %d", len(k.SlotPlan.Slots), len(slotplan.Reference))
 	}
 	for slot, purpose := range k.SlotPlan.Slots {
-		if slotplan.Default[purpose] != slot {
-			t.Errorf("%s: keys.yaml slot %s, default %q", purpose, slot, slotplan.Default[purpose])
+		if slotplan.Reference[purpose] != slot {
+			t.Errorf("%s: keys.yaml slot %s, default %q", purpose, slot, slotplan.Reference[purpose])
 		}
 	}
 	if k.SlotPlan.Version != 2 {
@@ -244,15 +244,15 @@ func TestTheDefaultMapIsTheRegistrys(t *testing.T) {
 	v1 := map[string]string{"x509-intermediate": "9c", "token-signing": "9a", "wrapping": "9d", "ssh-user": "82", "ssh-host": "83",
 		"audit-log": "84", "release-signing": "85", "workload-issuer": "86", "pin-release": "87", "token-signing-rs256": "88"}
 	for purpose, slot := range v1 {
-		if slotplan.Default[purpose] != slot {
-			t.Errorf("%s: version 1 had slot %s, the default has %q", purpose, slot, slotplan.Default[purpose])
+		if slotplan.Reference[purpose] != slot {
+			t.Errorf("%s: version 1 had slot %s, the default has %q", purpose, slot, slotplan.Reference[purpose])
 		}
 	}
 	// The map holds the pinned purposes in 89 to 8f and nothing in the rotation spares 90 to 95, which the registry names.
 	if k.SlotPlan.Spare.From != "90" || k.SlotPlan.Spare.To != "95" || k.SlotPlan.Spare.Count != 6 {
 		t.Errorf("keys.yaml spare range = %+v, want 90 to 95 (6)", k.SlotPlan.Spare)
 	}
-	for purpose, slot := range slotplan.Default {
+	for purpose, slot := range slotplan.Reference {
 		if n, err := strconv.ParseUint(slot, 16, 8); err != nil || n >= 0x90 && n <= 0x95 {
 			t.Errorf("%s: slot %s lies in the rotation spares", purpose, slot)
 		}
@@ -262,7 +262,7 @@ func TestTheDefaultMapIsTheRegistrys(t *testing.T) {
 	}
 	// What a card can hold is part of the map, and is all of it but PS256 and EdDSA.
 	for purpose := range slotplan.CardServed {
-		if _, ok := slotplan.Default[purpose]; !ok {
+		if _, ok := slotplan.Reference[purpose]; !ok {
 			t.Errorf("a card holds %s, which the default map lacks", purpose)
 		}
 	}
@@ -271,8 +271,8 @@ func TestTheDefaultMapIsTheRegistrys(t *testing.T) {
 			t.Errorf("%s (slot %s): a card holds it, but no card generates its algorithm", p, slot)
 		}
 	}
-	if len(slotplan.CardServed) != len(slotplan.Default)-3 {
-		t.Errorf("a card holds %d purposes of the %d of the map, want all but three", len(slotplan.CardServed), len(slotplan.Default))
+	if len(slotplan.CardServed) != len(slotplan.Reference)-3 {
+		t.Errorf("a card holds %d purposes of the %d of the map, want all but three", len(slotplan.CardServed), len(slotplan.Reference))
 	}
 	decl := pinrelease.CardPurposes()
 	for _, d := range decl {

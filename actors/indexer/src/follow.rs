@@ -26,7 +26,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use sluis_proto::atoom::index::v1alpha1::{ApplyRequest, Cursor, GetCursorRequest, LogRef, Row};
+use sluis_proto::atoom::index::v1alpha2::{ApplyRequest, Cursor, GetCursorRequest, LogRef, Row};
 use sluis_proto::sluis::key::v2alpha1::{OpenItem, OpenRequest};
 use sluis_proto::sluis::policy::v2alpha1::{ActorFacts, DecideRequest, Decision, EntityRef};
 use sluis_proto::sluis::r#type::v2alpha1::Address;
@@ -90,7 +90,7 @@ impl Log {
 
     fn log_ref(&self) -> LogRef {
         LogRef {
-            project: self.project.clone(),
+            scope: self.project.clone(),
             kind: self.kind.clone(),
             log: self.id.clone(),
             ..LogRef::default()
@@ -525,7 +525,7 @@ impl Follower {
         };
         let (mut batch, mut bytes) = (Vec::new(), 0usize);
         for r in rows {
-            bytes += r.record.len();
+            bytes += r.entry.len();
             batch.push(r);
             if batch.len() >= APPLY_ROWS || bytes >= APPLY_BYTES {
                 call(std::mem::take(&mut batch), None).await?;

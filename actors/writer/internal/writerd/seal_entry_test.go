@@ -29,7 +29,7 @@ func deliveries(ms ...message) []*transportv1alpha1.Delivery {
 	for i, m := range ms {
 		out[i] = &transportv1alpha1.Delivery{
 			DeliveryId: deliverySeq.Add(1), Emitter: "key@" + testBoundary,
-			Message: &transportv1alpha1.AuditMessage{Uid: m.uid, Record: m.rec},
+			Message: &transportv1alpha1.Message{Id: m.uid, Payload: m.rec},
 		}
 	}
 	return out

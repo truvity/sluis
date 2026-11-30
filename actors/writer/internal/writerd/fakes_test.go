@@ -562,7 +562,7 @@ func newFakeTransport(ev *events, emitter string) *fakeTransport {
 	return &fakeTransport{ev: ev, emitter: emitter, wake: make(chan struct{}, 1), next: 1}
 }
 
-func (f *fakeTransport) push(m *transportv1alpha1.AuditMessage) {
+func (f *fakeTransport) push(m *transportv1alpha1.Message) {
 	f.mu.Lock()
 	f.pending = append(f.pending, &transportv1alpha1.Delivery{DeliveryId: f.next, Emitter: f.emitter, Message: m})
 	f.next++

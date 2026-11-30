@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use common::{Env, LOG, PROJECT, Rec, TestLog, by_tenant, new_key, value};
+use indexer::columns::{int_of, text_of};
 use indexer::follow::CHUNK;
 use indexer::run::{Round, Runner};
 
@@ -60,40 +61,47 @@ async fn it_indexes_the_log_the_writer_made_and_a_reader_finds_the_records() {
     // The row is the record: the columns come from it, and the record is kept as the bytes the writer sealed.
     let one = rows
         .iter()
-        .find(|r| r.record_id == Rec::new(7, "acme", "key.sign").uid)
+        .find(|r| r.entry_id == Rec::new(7, "acme", "key.sign").uid)
         .unwrap();
     let want = Rec::new(7, "acme", "key.sign");
-    assert_eq!(one.record, want.bytes());
+    assert_eq!(one.entry, want.bytes());
     assert_eq!(
         (
             one.tenant.as_str(),
-            one.action.as_str(),
-            one.status_code.as_str(),
-            one.trace_id.as_str()
+            text_of(one, "action"),
+            text_of(one, "status_code"),
+            text_of(one, "trace_id")
         ),
         ("acme", "key.sign", "ok", "trace-7")
     );
     assert_eq!(
         (
-            one.boundary.as_str(),
-            one.product.as_str(),
-            one.actor_uid.as_str()
+            text_of(one, "boundary"),
+            text_of(one, "product"),
+            text_of(one, "actor_uid")
         ),
         ("dev", PROJECT, "signer@dev")
     );
     assert_eq!(
         (
-            one.class_uid,
-            one.activity_id,
-            one.status_id,
-            one.actor_type_id
+            int_of(one, "class_uid"),
+            int_of(one, "activity_id"),
+            int_of(one, "status_id"),
+            int_of(one, "actor_type_id")
         ),
         (6003, 99, 1, 3)
     );
-    assert_eq!((one.time_ms, one.recorded_ms), (want.time, want.time + 5));
+    assert_eq!(
+        (one.time_ms, int_of(one, "recorded_ms")),
+        (want.time, want.time + 5)
+    );
     assert_eq!(one.hash.len(), 48);
     assert_eq!(
-        (one.project.as_str(), one.kind.as_str(), one.log.as_str()),
+        (
+            one.log.scope.as_str(),
+            one.log.kind.as_str(),
+            one.log.log.as_str()
+        ),
         (PROJECT, "audit", LOG)
     );
     assert_eq!(value(one)["metadata"]["uid"], want.uid);
@@ -101,7 +109,7 @@ async fn it_indexes_the_log_the_writer_made_and_a_reader_finds_the_records() {
     // Word search over the action reaches the right rows.
     let ex = env.search(&["*"], "exchange").await;
     assert_eq!(ex.len(), 300);
-    assert!(ex.iter().all(|r| r.action == "token.exchange"));
+    assert!(ex.iter().all(|r| text_of(r, "action") == "token.exchange"));
     assert_eq!(env.search(&["*"], "token").await.len(), 300);
     assert_eq!(env.search(&["*"], "sign").await.len(), 300);
     assert_eq!(
@@ -173,13 +181,13 @@ async fn indexing_again_changes_nothing_and_a_new_index_is_rebuilt_from_the_log_
         .search(&["*"], "")
         .await
         .into_iter()
-        .map(|r| (r.hash, r.record))
+        .map(|r| (r.hash, r.entry))
         .collect();
     let mut b: Vec<_> = fresh
         .search(&["*"], "")
         .await
         .into_iter()
-        .map(|r| (r.hash, r.record))
+        .map(|r| (r.hash, r.entry))
         .collect();
     a.sort();
     b.sort();

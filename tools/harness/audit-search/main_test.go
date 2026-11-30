@@ -117,7 +117,7 @@ func TestSearchStopsAtTheCapOnAllPages(t *testing.T) {
 
 func TestARefusalShowsTheStatusAndNothingElse(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Sluis-Correlation-Id", "abc")
+		w.Header().Set("Atoom-Correlation-Id", "abc")
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"secret":"x"}`))
 	}))

@@ -242,7 +242,7 @@ func (c recordCase) build(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	msg := tr.reqs[len(tr.reqs)-1].GetMessage()
-	rec := strings.Replace(string(msg.GetRecord()), `"uid":"`+msg.GetUid()+`"`, `"uid":"`+c.UID+`"`, 1)
+	rec := strings.Replace(string(msg.GetPayload()), `"uid":"`+msg.GetId()+`"`, `"uid":"`+c.UID+`"`, 1)
 	rec = processRE.ReplaceAllString(rec, `"process":"`+c.Lost.Process+`"`)
 	return []byte(rec)
 }

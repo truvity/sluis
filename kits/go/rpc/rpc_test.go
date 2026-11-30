@@ -282,6 +282,45 @@ func TestCorrelationIDReachesTheHandlerAndNestedCalls(t *testing.T) {
 	}
 }
 
+// The header is atoom's since 0.7.0 (step B14; ADR 0016, contracts.md "Every call"): the kits send Atoom-Correlation-Id only.
+func TestTheCorrelationHeaderIsAtoomCorrelationID(t *testing.T) {
+	if rpc.HeaderCorrelation != "Atoom-Correlation-Id" {
+		t.Fatalf("HeaderCorrelation = %q, want Atoom-Correlation-Id", rpc.HeaderCorrelation)
+	}
+}
+
+// The overlap guard of the rename: a peer of an older release still sends Sluis-Correlation-Id, and atoom's server reads it after the new
+// name until atoom removes it. This test fails on the atoom release that drops the old name; it is then deleted with the old name.
+func TestAPeerThatSendsTheOldCorrelationHeaderIsStillRead(t *testing.T) {
+	recB := newRecorder()
+	cfgB := rpc.WithNameResolver(rpc.ServerConfig{Actor: "policy"}, asSelf("exchange", 0))
+	socketB, _ := start(t, cfgB, recB)
+
+	recA := newRecorder()
+	cb := echoClient(socketB, true)
+	recA.next = func(ctx context.Context) (string, error) {
+		_, err := cb.Echo(ctx, connect.NewRequest(&conformancev2alpha1.EchoRequest{Message: "nested"}))
+		return "done", err
+	}
+	cfgA := rpc.WithNameResolver(rpc.ServerConfig{Actor: "policy"}, asSelf("exchange", 0))
+	socketA, _ := start(t, cfgA, recA)
+
+	const id = "old-name-peer"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req := connect.NewRequest(&conformancev2alpha1.EchoRequest{Message: "outer"})
+	req.Header().Set("Sluis-Correlation-Id", id)
+	if _, err := echoClient(socketA, true).Echo(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if got := recv(t, recA.corr); got != id {
+		t.Fatalf("handler A saw %q, want %q from the old header", got, id)
+	}
+	if got := recv(t, recB.corr); got != id {
+		t.Fatalf("handler B (nested) saw %q, want %q passed on under the new name", got, id)
+	}
+}
+
 func TestCorrelationIDTheKitDoesNotMake(t *testing.T) {
 	rec := newRecorder()
 	cfg := rpc.WithNameResolver(rpc.ServerConfig{Actor: "policy"}, asSelf("exchange", 0))

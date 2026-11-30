@@ -117,7 +117,8 @@ func checkPlan(plan *configv2alpha1.KeyPlan) error {
 	for _, p := range plan.GetPurposes() {
 		ps = append(ps, slotplan.Purpose{Name: p.GetPurpose(), Algorithm: p.GetAlgorithm(), Slot: p.GetSlot()})
 	}
-	if err := slotplan.Check(ps); err != nil {
+	// A purpose the plan gives no slot takes its slot of the reference map (ADR 0006); since atoom 0.7.0 Check takes none itself.
+	if err := slotplan.Check(slotplan.WithReference(ps)); err != nil {
 		return fmt.Errorf("keyplan/default: %w", err)
 	}
 	return nil

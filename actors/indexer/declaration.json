@@ -1,0 +1,16 @@
+{
+  "kinds": ["audit", "issuance"],
+  "columns": [
+    {"name": "recorded_ms", "type": "COLUMN_TYPE_INT", "required": true},
+    {"name": "boundary", "type": "COLUMN_TYPE_TEXT", "required": true},
+    {"name": "action", "type": "COLUMN_TYPE_TEXT", "words": true, "filter": true, "required": true},
+    {"name": "class_uid", "type": "COLUMN_TYPE_INT", "required": true},
+    {"name": "activity_id", "type": "COLUMN_TYPE_INT", "required": true},
+    {"name": "status_id", "type": "COLUMN_TYPE_INT", "filter": true, "required": true},
+    {"name": "status_code", "type": "COLUMN_TYPE_TEXT", "words": true, "filter": true},
+    {"name": "actor_uid", "type": "COLUMN_TYPE_TEXT", "filter": true, "required": true},
+    {"name": "actor_type_id", "type": "COLUMN_TYPE_INT", "required": true},
+    {"name": "trace_id", "type": "COLUMN_TYPE_TEXT", "filter": true},
+    {"name": "product", "type": "COLUMN_TYPE_TEXT", "words": true, "required": true}
+  ]
+}

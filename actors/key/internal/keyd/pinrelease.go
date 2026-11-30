@@ -25,6 +25,7 @@ import (
 	"github.com/truvity/atoom/key/pinrelease"
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
+	spin "github.com/truvity/sluis/v2/kits/go/pinrelease"
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/kits/go/store"
 )
@@ -403,7 +404,7 @@ func (s *Server) ReleasePins(ctx context.Context) (PinPass, error) {
 	var rc revCache // the revocations this pass read, kept for revCacheLife
 	for _, it := range items {
 		text, sig := it.Value.GetText(), it.Value.GetSignatureDer()
-		r, perr := pinrelease.ParseRequest(text)
+		r, perr := spin.Domains.ParseRequest(text)
 		if perr != nil || it.ID != r.Node+"/"+r.ID {
 			s.refusePin(ctx, "request", "", it.ID, text, "format")
 			continue
@@ -527,7 +528,7 @@ func (s *Server) answer(ctx context.Context, id string, r pinrelease.Request, te
 	}
 	// The driver wrote and signed the answer; it is published only if it is this node's answer to this request.
 	at, answerSig := sealed.Msg.GetAnswerText(), sealed.Msg.GetAnswerSignatureDer()
-	a, err := pinrelease.ParseAnswer(at)
+	a, err := spin.Domains.ParseAnswer(at)
 	if err != nil || a.Boundary != s.cfg.Boundary || a.Releaser != s.cfg.Node || a.Requester != r.Node || a.ID != r.ID ||
 		!bytes.Equal(a.RequestSHA384, pinrelease.Digest(text)) || !s.ownSigned(at, answerSig) {
 		return false, errors.New("key-store driver seal: the answer is not this node's answer to the request")
@@ -635,7 +636,7 @@ func (s *Server) RequestPin(ctx context.Context) error {
 	// The driver writes and signs the text, and keeps it for the answer: key@ publishes it only if it is the request it
 	// asked for, signed by this node's pin-release key.
 	text, sig := begin.Msg.GetRequestText(), begin.Msg.GetRequestSignatureDer()
-	r, err := pinrelease.ParseRequest(text)
+	r, err := spin.Domains.ParseRequest(text)
 	if err != nil || r.Boundary != s.cfg.Boundary || r.Node != s.cfg.Node || r.ID != rid || !bytes.Equal(r.Ephemeral, begin.Msg.GetEphemeralPublic()) ||
 		!s.ownSigned(text, sig) {
 		return errors.New("key-store driver begin: the request is not this node's request")
@@ -677,7 +678,7 @@ func (s *Server) RequestPin(ctx context.Context) error {
 // audit fact and is never a PIN attempt.
 func (s *Server) takeAnswer(ctx context.Context, r pinrelease.Request, text []byte, v *keyv2alpha1.PinRelease) error {
 	at, sig := v.GetText(), v.GetSignatureDer()
-	a, err := pinrelease.ParseAnswer(at)
+	a, err := spin.Domains.ParseAnswer(at)
 	if err != nil {
 		s.refusePin(ctx, "answer", "", r.ID, at, "format")
 		return errNoAnswer

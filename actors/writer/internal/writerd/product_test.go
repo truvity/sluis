@@ -68,11 +68,11 @@ func TestARecordOfAProductTheProjectDoesNotDeclareIsRefusedAndOneOfItsOwnIsSeale
 			if err != nil {
 				t.Fatalf("the quarantined message does not open: %v", err)
 			}
-			var kept transportv1alpha1.AuditMessage
+			var kept transportv1alpha1.Message
 			if err := proto.Unmarshal(pt, &kept); err != nil {
 				t.Fatal(err)
 			}
-			if rep["reason"] != reasonProduct || rep["path"] != "metadata.product.name" || rep["uid"] != foreign.uid || string(kept.GetRecord()) != string(foreign.rec) {
+			if rep["reason"] != reasonProduct || rep["path"] != "metadata.product.name" || rep["uid"] != foreign.uid || string(kept.GetPayload()) != string(foreign.rec) {
 				t.Fatalf("report = %v", rep)
 			}
 			recs := recordEntries(logEntries(t, e.logDir()))

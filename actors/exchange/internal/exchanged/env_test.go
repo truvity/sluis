@@ -190,7 +190,7 @@ func (f *fakeStore) has(kind, id string) bool {
 type fakeTransport struct {
 	transportv1alpha1connect.UnimplementedTransportServiceHandler
 	mu   sync.Mutex
-	msgs []*transportv1alpha1.AuditMessage
+	msgs []*transportv1alpha1.Message
 	fail bool
 }
 
@@ -212,7 +212,7 @@ func (f *fakeTransport) records(t *testing.T) []map[string]any {
 	var out []map[string]any
 	for _, m := range f.msgs {
 		var r map[string]any
-		if err := json.Unmarshal(m.GetRecord(), &r); err != nil {
+		if err := json.Unmarshal(m.GetPayload(), &r); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
