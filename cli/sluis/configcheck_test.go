@@ -448,7 +448,7 @@ func TestConfigCheckKnowsTheTokenCertificateSwitch(t *testing.T) {
 	const (
 		data         = "    - { purpose: data, algorithm: AES-256-GCM }\n"
 		intermediate = "    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }\n"
-		tenant       = "  default_tenant: acme\n"
+		tenant       = "  default_tenant: operator\n"
 	)
 	run := func(t *testing.T, boundary, plan string) (int, string) {
 		t.Helper()

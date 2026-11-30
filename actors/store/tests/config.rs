@@ -67,7 +67,7 @@ fn the_local_values_are_the_ones_the_skeleton_needs() {
             b.environment.as_str(),
             b.default_tenant.as_str()
         ),
-        ("dev", "development", "acme")
+        ("dev", "development", "operator")
     );
     assert_eq!(b.declared_kinds.len(), 11);
     let u = pb::Upstream::decode_from_slice(&one("Upstream")).unwrap();
@@ -1681,7 +1681,7 @@ async fn a_change_of_any_one_document_reloads_the_whole_snapshot_with_no_restart
     let changes: [(&str, String); 10] = [
         (
             "boundary",
-            source("boundary").replace("default_tenant: acme", "default_tenant: globex"),
+            source("boundary").replace("default_tenant: operator", "default_tenant: staff"),
         ),
         (
             "key-plan",
