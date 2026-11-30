@@ -18,6 +18,10 @@
 //! has just named is taken out of the last good document, because removal is monotone (no revocation can put a key
 //! back), so it needs nothing that cannot be read. The state stays `unverified`, as the rest of the list is unknown.
 //!
+//! A driver that answers that it cannot read back leaves the state `unverified`, for a reason the check refuses
+//! (`read_back_unsupported`). That is a fault of the configuration and lasts until it changes, so a pass of the same
+//! document then only reports and alarms: it does not purge the edge and read back again at every retry.
+//!
 //! `unverified` and `purge-pending` are alarms: an error line that repeats every `alert_every` while they last (a
 //! revoked key may still be published, and a log line that was written once at the start of a long outage is read by no
 //! one), with the number of documents in that state, and one audit fact for each transition into and out of it.
@@ -109,7 +113,15 @@ struct Last {
     purged_at: Option<SystemTime>,
     /// The report was stored. A report that could not be stored is owed, whatever else is unchanged.
     reported: bool,
+    /// The reason of the state, empty when the state needs none: what the next pass reads to tell a fault that lasts from
+    /// one it should look at again.
+    reason: String,
 }
+
+/// The reason of an `unverified` state whose driver answered that it cannot read back. The check refuses that pairing
+/// (`config.rs`), so the state lasts until the configuration changes, and a pass of the same document does not purge or
+/// read back again (#1728).
+const READ_BACK_UNSUPPORTED: &str = "read_back_unsupported";
 
 /// A document a failed `put` was to write, and what the destination held before it.
 #[derive(Clone, Debug)]
@@ -499,8 +511,21 @@ impl Publisher {
             before.as_ref().and_then(|b| b.purged_at)
         };
         let mut read_back_at = None;
-        let mut read_back_unsupported = false;
-        if let Some(url) = &doc.public_address {
+        // A driver that answered, for this very document, that it cannot read back answers so again: the configuration is
+        // a fault that the check refuses, and nothing a retry does changes it. While it lasts a pass of the same document
+        // only reports and alarms, and does not purge the edge and read back every `retry` (#1728). A new document, a
+        // forced pass (the start and the daily reconcile) and a degraded one go through every step.
+        let mut read_back_unsupported = !needs
+            && !force
+            && degraded.is_none()
+            && before
+                .as_ref()
+                .is_some_and(|b| b.reason == READ_BACK_UNSUPPORTED && b.sha256 == sha256);
+        if let Some(url) = doc
+            .public_address
+            .as_ref()
+            .filter(|_| !read_back_unsupported)
+        {
             let mut wait = self.timing.initial;
             loop {
                 let purged = match self.call(driver.purge(std::slice::from_ref(url))).await {
@@ -545,7 +570,7 @@ impl Publisher {
             (State::Written, "")
         } else if read_back_unsupported {
             // The check refuses this pairing; a driver that answers so anyway is a fault to see, not a state to trust.
-            (State::Unverified, "read_back_unsupported")
+            (State::Unverified, READ_BACK_UNSUPPORTED)
         } else if read_back_at.is_some() {
             (State::Published, "")
         } else {
@@ -584,6 +609,7 @@ impl Publisher {
                 written_at,
                 purged_at,
                 reported: ok,
+                reason: reason.to_owned(),
             },
             reason,
         )
@@ -672,6 +698,7 @@ impl Publisher {
                 written_at: None,
                 purged_at: None,
                 reported: true,
+                reason: reason.to_owned(),
             },
             reason,
         )

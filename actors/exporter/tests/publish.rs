@@ -1229,6 +1229,102 @@ async fn a_failed_purge_is_never_published() {
     run.stop().await;
 }
 
+/// A driver that answers that it cannot read back is a fault of the configuration, which the check refuses, and no retry
+/// changes it: the state is `unverified` and the alarm repeats while it lasts, but the edge is purged and read back once,
+/// not at every retry. A new document goes through every step again.
+///
+/// verifies: REQ-EXPORT-022
+#[tokio::test]
+async fn a_refused_read_back_purges_once_while_it_lasts() {
+    let sink = log_sink();
+
+    let w = World::new().await;
+    let m = Memory::with_public("https://sluis.example.com", true);
+    w.store.set_ring(vec![test_key("kid-a", "active").key]);
+    m.fail_for_good(Op::ReadBack, Error::Unsupported);
+    let targets = vec![Target {
+        name: "unreadable-edge".into(),
+        driver: m.clone(),
+        documents: vec![public_doc("https://sluis.example.com")],
+    }];
+    let run = spawn(w.engine(targets, |c| {
+        c.retry = Duration::from_millis(50);
+        c.timing.alert_every = Duration::from_millis(50);
+    }));
+    until(PATIENCE, "unverified", || {
+        w.store
+            .report("unreadable-edge/jwks")
+            .is_some_and(|r| r.state == "unverified")
+    })
+    .await;
+    let purges = |m: &Memory| {
+        m.calls()
+            .iter()
+            .filter(|c| matches!(c, Call::Purge(_)))
+            .count()
+    };
+    let read_backs = |m: &Memory| {
+        m.calls()
+            .iter()
+            .filter(|c| matches!(c, Call::ReadBack(_)))
+            .count()
+    };
+    let alarms = || {
+        let log = String::from_utf8(sink.0.lock().unwrap().clone()).unwrap();
+        log.lines()
+            .filter(|l| {
+                l.contains("exporter.unverified")
+                    && l.contains("ERROR")
+                    && l.contains("unreadable-edge")
+            })
+            .count()
+    };
+    // The retries are counted by the alarms they raise, not by the time they take: three more alarms are three more
+    // passes of the same document, however slow the machine is.
+    let first = alarms();
+    until(PATIENCE, "three more passes", || alarms() >= first + 3).await;
+    assert_eq!(
+        purges(&m),
+        1,
+        "one purge while the state lasts: {:?}",
+        m.calls()
+    );
+    assert_eq!(
+        read_backs(&m),
+        1,
+        "one read back while the state lasts: {:?}",
+        m.calls()
+    );
+    let r = w.store.report("unreadable-edge/jwks").unwrap();
+    assert_eq!(r.state, "unverified", "the state lasts");
+    assert!(r.purged_at.is_set(), "the purge that was made is kept");
+    assert_eq!(
+        w.spool.of("exporter.unverified").len(),
+        1,
+        "one fact into the state, none for a repeat"
+    );
+
+    // A new document is written, purged and read back once more.
+    w.store.set_ring(vec![
+        test_key("kid-a", "active").key,
+        test_key("kid-b", "pre-published").key,
+    ]);
+    until(PATIENCE, "the new document purged", || purges(&m) == 2).await;
+    until(PATIENCE, "the new document read back", || {
+        read_backs(&m) == 2
+    })
+    .await;
+    let second = alarms();
+    until(PATIENCE, "three more passes", || alarms() >= second + 3).await;
+    assert_eq!(
+        purges(&m),
+        2,
+        "one purge for each document: {:?}",
+        m.calls()
+    );
+    run.stop().await;
+}
+
 /// A report that could not be stored is not taken as stored: the `unverified` of a watch that broke is tried again until
 /// it is, so a `published` report does not stay for the whole outage.
 ///

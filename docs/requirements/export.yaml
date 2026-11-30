@@ -332,12 +332,13 @@ requirements:
     runtimes: all
     actors: [exporter]
     standards: []
-    issues: [1453]
+    issues: [1453, 1728]
     tests:
       - actors/exporter/tests/publish.rs
     verification:
       - {kind: integration-test, ref: "the_report_says_published_only_for_the_written_digest: a stale edge keeps purge-pending, the written digest gives published, and a destination with no public address reports written"}
       - {kind: integration-test, ref: "a_failed_purge_is_never_published: a read back after a purge that failed does not publish (the in-memory driver only: no real edge has been tried, the bucket is #1454)"}
+      - {kind: integration-test, ref: "a_refused_read_back_purges_once_while_it_lasts: a driver that cannot read back keeps unverified and the alarm repeats; one purge and one read back per document, not per retry"}
   - id: REQ-EXPORT-023
     area: EXPORT
     statement: "The edge in front of the key set MUST NOT serve a cached copy more than 65 minutes after it expired."
