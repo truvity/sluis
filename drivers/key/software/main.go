@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -22,8 +23,9 @@ import (
 )
 
 // This is the host of the software key driver: sluis's socket with peer credentials, the registry owner and the command line. The driver
-// itself, its handler and its logic, is the library github.com/truvity/atoom/key/software; sluis turns its production floor on and declares
-// its purposes: purpose.Reference(), the eleven of docs/architecture/keys.yaml, each with its algorithm and its operations.
+// itself, its handler and its logic, is the library github.com/truvity/atoom/key/software; sluis declares its purposes (purpose.Reference(),
+// the eleven of docs/architecture/keys.yaml, each with its algorithm and its operations) and holds the production floor here, in the host:
+// since atoom 0.7.0 the driver knows no environment (atoom's record 0021), and the host decides where it runs.
 
 // name is the registry name of the driver's user; its owner is key.
 const name = "driver-key-software"
@@ -34,19 +36,26 @@ func owner() string {
 	return o
 }
 
+// The environments a host of sluis names (ADR 0006, ADR 0011).
+const (
+	development = "development"
+	staging     = "staging"
+	production  = "production"
+)
+
+// refusedInProduction is what the host says when the floor refuses production.
+const refusedInProduction = "software key driver refused in production"
+
 // floor is the floor in code (ADR 0006): the driver does not run in production. It returns an error that exits 3 for production and a
 // usage error for a value that is not an environment.
 func floor(environment string) error {
-	switch err := software.Floor(environment, true); {
-	case errors.Is(err, software.ErrProduction):
-		return cli.Refused(software.RefusedInProduction)
-	case err != nil:
-		return cli.Usage(errors.New("--environment must be development, staging or production"))
+	switch environment {
+	case development, staging:
+		return nil
+	case production:
+		return cli.Refused(refusedInProduction)
 	}
-	if environment == "" {
-		return cli.Usage(errors.New("--environment must be development, staging or production"))
-	}
-	return nil
+	return cli.Usage(errors.New("--environment must be development, staging or production"))
 }
 
 // peerName names the caller of a call for the journal.
@@ -63,13 +72,16 @@ func runDriver(ctx context.Context, env, stateDir string, cfg rpc.ServerConfig) 
 	if err := floor(env); err != nil {
 		return err
 	}
+	if env == staging {
+		slog.Warn("software keys in staging: anyone who can read the volume has the keys", "environment", staging)
+	}
 	host := software.Host{
 		HandlerOptions: rpc.HandlerOptions(cfg),
 		Serve: func(ctx context.Context, path string, h http.Handler) error {
 			return rpc.Serve(ctx, cfg, rpc.Handler{Path: path, H: h})
 		},
 	}
-	err := software.Run(ctx, software.Options{Environment: env, StateDir: stateDir, Purposes: purpose.Reference(), RefuseProduction: true, Caller: peerName}, host)
+	err := software.Run(ctx, software.Options{StateDir: stateDir, Purposes: purpose.Reference(), Caller: peerName}, host)
 	var pe *software.Problems
 	if errors.As(err, &pe) {
 		return cli.Refused(pe.Problems...)

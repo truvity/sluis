@@ -8,12 +8,13 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use atoom_index::atoom::index::v1alpha1::{
+use atoom_index::atoom::index::v1alpha2::__buffa::oneof::value::Kind;
+use atoom_index::atoom::index::v1alpha2::{
     ApplyRequest, Cursor, GetCursorRequest, IndexReadServiceClient, IndexServiceClient, LogRef,
-    Partition, Row, SearchRequest,
+    Partition, Row, SearchRequest, Value,
 };
-use atoom_index_sqlite::Index;
 use atoom_index_sqlite::service::{Read, Write};
+use atoom_index_sqlite::{Index, Schema};
 use connectrpc::Router;
 use connectrpc::error::ErrorCode;
 use sluis_kit::{Allow, Identities, ServerConfig, dial, refusal_reason};
@@ -64,23 +65,55 @@ fn dir() -> tempfile::TempDir {
     d
 }
 
+/// The declaration the host starts the index with (src/main.rs), the indexer's.
+fn schema() -> Schema {
+    Schema::parse_json(include_str!("../../../../actors/indexer/declaration.json")).unwrap()
+}
+
+fn text(t: &str) -> Value {
+    Value {
+        kind: Some(Kind::Text(t.into())),
+        ..Value::default()
+    }
+}
+
+fn int(n: i64) -> Value {
+    Value {
+        kind: Some(Kind::Int(n)),
+        ..Value::default()
+    }
+}
+
 fn row(n: u8) -> Row {
-    Row {
+    let mut r = Row {
         tenant: "acme".into(),
         hash: vec![n; 48],
         seq: i64::from(n),
         time_ms: i64::from(n) * 10,
-        action: "token.exchange".into(),
-        status_code: "ok".into(),
-        record_id: format!("rec-{n}"),
-        record: b"{}".to_vec(),
+        entry_id: format!("rec-{n}"),
+        entry: b"{}".to_vec(),
         ..Row::default()
+    };
+    for (k, v) in [
+        ("recorded_ms", int(i64::from(n) * 10 + 1)),
+        ("boundary", text("dev")),
+        ("action", text("token.exchange")),
+        ("class_uid", int(6003)),
+        ("activity_id", int(1)),
+        ("status_id", int(1)),
+        ("status_code", text("ok")),
+        ("actor_uid", text("exchange@dev")),
+        ("actor_type_id", int(3)),
+        ("product", text("sluis")),
+    ] {
+        r.columns.insert(k.into(), v);
     }
+    r
 }
 
 fn log() -> LogRef {
     LogRef {
-        project: "sluis".into(),
+        scope: "sluis".into(),
         kind: "audit".into(),
         log: "main".into(),
         ..LogRef::default()
@@ -90,7 +123,7 @@ fn log() -> LogRef {
 fn search() -> SearchRequest {
     SearchRequest {
         partitions: vec![Partition {
-            project: "sluis".into(),
+            scope: "sluis".into(),
             kind: "audit".into(),
             ..Partition::default()
         }],
@@ -102,7 +135,7 @@ fn search() -> SearchRequest {
 #[tokio::test]
 async fn the_indexer_writes_and_the_reader_reads_each_on_its_own_socket() {
     let (d, s) = (dir(), tempfile::tempdir().unwrap());
-    let index = Index::open(d.path()).unwrap();
+    let index = Index::open(d.path(), &schema()).unwrap();
     let (wsock, rsock) = (s.path().join("index.sock"), s.path().join("index-ro.sock"));
     let stop_w = serve(
         &wsock,
@@ -169,7 +202,7 @@ async fn the_indexer_writes_and_the_reader_reads_each_on_its_own_socket() {
     assert_eq!(
         got.rows
             .iter()
-            .map(|r| r.record_id.as_str())
+            .map(|r| r.entry_id.as_str())
             .collect::<Vec<_>>(),
         ["rec-2", "rec-1"]
     );
@@ -212,7 +245,7 @@ async fn the_indexer_writes_and_the_reader_reads_each_on_its_own_socket() {
 #[tokio::test]
 async fn a_caller_that_is_not_the_one_named_is_refused_before_anything_is_read() {
     let (d, s) = (dir(), tempfile::tempdir().unwrap());
-    let index = Index::open(d.path()).unwrap();
+    let index = Index::open(d.path(), &schema()).unwrap();
     let (wsock, rsock) = (s.path().join("index.sock"), s.path().join("index-ro.sock"));
     // The writer's socket sees the reader as its caller, and the reader's socket sees the indexer.
     let stop_w = serve(
@@ -259,7 +292,7 @@ async fn a_caller_that_is_not_the_one_named_is_refused_before_anything_is_read()
 #[tokio::test]
 async fn the_atoom_driver_smoke_one_apply_and_one_search_through_the_guarded_sockets() {
     let (d, s) = (dir(), tempfile::tempdir().unwrap());
-    let index = Index::open(d.path()).unwrap();
+    let index = Index::open(d.path(), &schema()).unwrap();
     let (wsock, rsock) = (s.path().join("index.sock"), s.path().join("index-ro.sock"));
     // One process plays both callers, so each socket is served as the one that it answers (`OwnerOnly` and `Exact` are checked per socket).
     let stop_w = serve(

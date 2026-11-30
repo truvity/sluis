@@ -313,7 +313,7 @@ async fn the_start_fact_names_each_document_with_its_kind_seq_and_the_sha384_of_
     let reqs = spool.reqs.lock().unwrap();
     let starts: Vec<serde_json::Value> = reqs
         .iter()
-        .map(|r| serde_json::from_slice::<serde_json::Value>(&r.message.record).unwrap())
+        .map(|r| serde_json::from_slice::<serde_json::Value>(&r.message.payload).unwrap())
         .filter(|r| r["metadata"]["event_code"] == "store.start")
         .collect();
     assert_eq!(starts.len(), 1, "one start fact: {err}");
@@ -386,7 +386,7 @@ async fn serve_builds_the_service_with_the_boundary_of_its_bootstrap_file() {
     let reqs = spool.reqs.lock().unwrap();
     let start = reqs
         .iter()
-        .map(|r| serde_json::from_slice::<serde_json::Value>(&r.message.record).unwrap())
+        .map(|r| serde_json::from_slice::<serde_json::Value>(&r.message.payload).unwrap())
         .find(|r| r["metadata"]["event_code"] == "store.start")
         .unwrap_or_else(|| panic!("no start fact: {err}"));
     assert_eq!(start["unmapped"]["sluis"]["boundary"], "stage", "{start}");

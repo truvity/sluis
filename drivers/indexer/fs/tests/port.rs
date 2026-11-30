@@ -77,7 +77,10 @@ fn get(path: &str) -> BlobGetRequest {
 async fn the_indexer_reads_what_the_writer_made_and_can_change_nothing() {
     let (r, s) = (root(), tempfile::tempdir().unwrap());
     let me = rustix::process::geteuid().as_raw();
-    let writer = Fs::open(r.path()).unwrap();
+    let writer = Fs::open(r.path())
+        .unwrap()
+        .with_pointers(["checkpoint", "writer-state"])
+        .unwrap();
     writer.create("audit/main/tile/entries/000", b"x").unwrap();
     writer.put("audit/main/checkpoint", b"c", "").unwrap();
 

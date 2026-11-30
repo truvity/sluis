@@ -250,7 +250,7 @@ func TestTheRecordThatCarriesTheNoteOfLostFactsValidates(t *testing.T) {
 	if err := e.Emit(context.Background(), Event{Action: begin, Status: StatusSuccess}); err != nil {
 		t.Fatalf("a record with the note: %v", err)
 	}
-	if len(tr.reqs) != 2 || !bytes.Contains(tr.reqs[1].GetMessage().GetRecord(), []byte(`"lost":{"process":`)) {
+	if len(tr.reqs) != 2 || !bytes.Contains(tr.reqs[1].GetMessage().GetPayload(), []byte(`"lost":{"process":`)) {
 		t.Fatalf("the record does not carry the note: %v", tr.reqs)
 	}
 }
