@@ -173,7 +173,7 @@ func TestAnExternalActorIsRecordedUnderAKeyedPseudonym(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tr.reqs[0].GetMessage().GetRecord(), wire
+		return tr.reqs[0].GetMessage().GetPayload(), wire
 	}
 	pseudonymOf := func(t *testing.T, rec []byte) string {
 		t.Helper()
@@ -247,7 +247,7 @@ func TestAnExternalActorIsRecordedUnderAKeyedPseudonym(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got map[string]any
-		if err := json.Unmarshal(tr.reqs[0].GetMessage().GetRecord(), &got); err != nil {
+		if err := json.Unmarshal(tr.reqs[0].GetMessage().GetPayload(), &got); err != nil {
 			t.Fatal(err)
 		}
 		if _, has := got["user"]; has || len(keys.reqs) != 0 {
@@ -329,7 +329,7 @@ func TestARecordWhoseSubjectIsBestEffortIsWrittenWhenKeyCannotNameIt(t *testing.
 		} `json:"user"`
 		Unmapped *struct{} `json:"unmapped"`
 	}
-	if err := json.Unmarshal(tr.reqs[0].GetMessage().GetRecord(), &rec); err != nil {
+	if err := json.Unmarshal(tr.reqs[0].GetMessage().GetPayload(), &rec); err != nil {
 		t.Fatal(err)
 	}
 	if rec.User.UID != "unknown" || rec.User.TypeID != 0 {

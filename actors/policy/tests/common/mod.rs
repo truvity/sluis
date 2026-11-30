@@ -81,7 +81,7 @@ impl Spool {
             .iter()
             .map(|r| {
                 (
-                    serde_json::from_slice(&r.message.record).unwrap(),
+                    serde_json::from_slice(&r.message.payload).unwrap(),
                     r.blocking,
                 )
             })

@@ -22,7 +22,9 @@ use aws_lc_rs::digest;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
-use sluis_proto::atoom::index::v1alpha1::Row;
+use sluis_proto::atoom::index::v1alpha2::Row;
+
+use crate::columns;
 
 /// The height of every tile of a `tlog-tiles` log: 256 hashes or entries.
 pub const TILE: u64 = 256;
@@ -247,7 +249,8 @@ impl Opened {
         Ok(())
     }
 
-    /// The row of the index for this record: the fixed columns of 0028 and the record once. `tenant` is the
+    /// The row of the index for this record: the fixed columns of the index port, the columns of the declaration
+    /// ([`crate::columns`]) and the record once, as the entry. `tenant` is the
     /// tenant the entry is filed under ([`RecordEntry::filed_under`]). `plaintext` is the bytes key@ opened,
     /// which are kept as they are (RFC 8785 bytes; nothing re-encodes a record).
     ///
@@ -268,26 +271,49 @@ impl Opened {
         let hash = digest::digest(&digest::SHA384, &plaintext)
             .as_ref()
             .to_vec();
-        Ok(Row {
+        let mut row = Row {
             tenant: tenant.to_owned(),
             hash,
             seq: i64::try_from(seq).map_err(|_| Error::Record)?,
             time_ms: e.time_ms,
-            recorded_ms: e.recorded_ms,
-            boundary: req(&["metadata", "log_name"])?.to_owned(),
-            action: req(&["metadata", "event_code"])?.to_owned(),
-            class_uid: e.class_uid,
-            activity_id: e.activity_id,
-            status_id: e.status_id,
-            status_code: opt(&["status_code"]),
-            actor_uid: req(&["actor", "user", "uid"])?.to_owned(),
-            actor_type_id: e.actor_type_id,
-            trace_id: opt(&["metadata", "correlation_uid"]),
-            record_id: e.uid.clone(),
-            product: req(&["metadata", "product", "name"])?.to_owned(),
-            record: plaintext,
+            entry_id: e.uid.clone(),
+            entry: plaintext,
             ..Row::default()
-        })
+        };
+        let (col_text, col_int) = (columns::text, columns::int);
+        let c = &mut row.columns;
+        c.insert(columns::RECORDED_MS.into(), col_int(e.recorded_ms));
+        c.insert(
+            columns::BOUNDARY.into(),
+            col_text(req(&["metadata", "log_name"])?),
+        );
+        c.insert(
+            columns::ACTION.into(),
+            col_text(req(&["metadata", "event_code"])?),
+        );
+        c.insert(columns::CLASS_UID.into(), col_int(e.class_uid));
+        c.insert(columns::ACTIVITY_ID.into(), col_int(e.activity_id));
+        c.insert(columns::STATUS_ID.into(), col_int(e.status_id));
+        c.insert(
+            columns::ACTOR_UID.into(),
+            col_text(req(&["actor", "user", "uid"])?),
+        );
+        c.insert(columns::ACTOR_TYPE_ID.into(), col_int(e.actor_type_id));
+        c.insert(
+            columns::PRODUCT.into(),
+            col_text(req(&["metadata", "product", "name"])?),
+        );
+        // An optional text the record leaves out is no column: a match on it finds nothing, as an empty value did before.
+        for (name, path) in [
+            (columns::STATUS_CODE, &["status_code"][..]),
+            (columns::TRACE_ID, &["metadata", "correlation_uid"][..]),
+        ] {
+            let found = opt(path);
+            if !found.is_empty() {
+                c.insert(name.into(), col_text(&found));
+            }
+        }
+        Ok(row)
     }
 }
 

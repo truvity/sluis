@@ -613,7 +613,7 @@ func (p Policy) acceptsCard(c *handoff.PIVEvidence) bool {
 	if !c.AtLeast(fw[0], fw[1], fw[2]) || (c.PIN != handoff.PINOnce && c.PIN != handoff.PINAlways) {
 		return false
 	}
-	if c.Slot != slotplan.Default[handoff.TypeX509] {
+	if c.Slot != slotplan.Reference[handoff.TypeX509] {
 		return false
 	}
 	if len(p.Serials) > 0 && !slices.Contains(p.Serials, c.Serial.String()) {

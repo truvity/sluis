@@ -595,10 +595,10 @@ func TestEveryCallIsAudited(t *testing.T) {
 	}
 	recs := make([]map[string]any, len(msgs))
 	for i, m := range msgs {
-		if err := json.Unmarshal(m.GetRecord(), &recs[i]); err != nil {
+		if err := json.Unmarshal(m.GetPayload(), &recs[i]); err != nil {
 			t.Fatal(err)
 		}
-		raw := string(m.GetRecord())
+		raw := string(m.GetPayload())
 		// A record never carries the person's name, the issuer URL or any value of the exchange.
 		for _, v := range []string{"alice", idpGoodCode, idpClientSecret, "11111111-2222"} {
 			if strings.Contains(raw, v) {
@@ -726,7 +726,7 @@ func TestAFailedAuditFactFailsASuccessUncountedAndIsCountedForARefusal(t *testin
 			} `json:"sluis"`
 		} `json:"unmapped"`
 	}
-	if err := json.Unmarshal(msgs[len(msgs)-1].GetRecord(), &rec); err != nil {
+	if err := json.Unmarshal(msgs[len(msgs)-1].GetPayload(), &rec); err != nil {
 		t.Fatal(err)
 	}
 	if rec.Unmapped.Sluis.Lost.Total != 1 {

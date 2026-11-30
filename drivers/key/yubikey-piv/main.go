@@ -33,7 +33,9 @@ import (
 // the signed KeyPlan of a PIN release (keyplan.go). The driver itself, its handler and its logic, is the library
 // github.com/truvity/atoom/key/yubikeypiv; the executable that talks to a card is built natively with the tag atoom_card. The host declares
 // the purposes the driver serves: pinrelease.CardPurposes, the purposes of atoom's purpose.Reference() that a card of sluis serves (the
-// ten rows of version 1, ADR 0006), each in its default slot.
+// ten rows of version 1, ADR 0006), each in its default slot, and the PIN release domains the cards of sluis were made with
+// (pinrelease.Domains). Since atoom 0.7.0 the driver knows no environment (atoom's record 0021): the host maps sluis's environment to
+// the driver's switch, development to AllowFactoryDefaults.
 
 // name is the registry name of the driver's user; its owner is key.
 const name = "driver-key-yubikey-piv"
@@ -44,12 +46,20 @@ func owner() string {
 	return o
 }
 
+// The environments a host of sluis names (ADR 0006, ADR 0011).
+const (
+	development = "development"
+	staging     = "staging"
+	production  = "production"
+)
+
 // floor checks the environment: a usage error for a value that is not one. This driver runs in every environment.
 func floor(environment string) error {
-	if err := yubikeypiv.Floor(environment); err != nil {
-		return cli.Usage(errors.New("--environment must be development, staging or production"))
+	switch environment {
+	case development, staging, production:
+		return nil
 	}
-	return nil
+	return cli.Usage(errors.New("--environment must be development, staging or production"))
 }
 
 // peerName names the caller of a call for the journal.
@@ -79,8 +89,6 @@ func refused(err error) error {
 		return cli.Refused(pe.List...)
 	case errors.Is(err, yubikeypiv.ErrSerial):
 		return cli.Usage(errors.New("--serial is required outside development: the driver is bound to one card"))
-	case errors.Is(err, yubikeypiv.ErrEnvironment):
-		return cli.Usage(err)
 	}
 	return err
 }
@@ -157,7 +165,7 @@ func serve(ctx context.Context, f cli.Flags) error {
 	}
 	// The driver is bound to one card outside development, so that a genuine YubiKey that is not the board's cannot be
 	// adopted because its attestations match the slot map.
-	if env != yubikeypiv.Development && sn == 0 {
+	if env != development && sn == 0 {
 		return cli.Usage(errors.New("--serial is required outside development"))
 	}
 	cfg := keyServerConfig(f.Boundary, f.Socket)
@@ -183,7 +191,7 @@ func serve(ctx context.Context, f cli.Flags) error {
 			return rpc.Serve(ctx, cfg, rpc.Handler{Path: path, H: h})
 		},
 	}
-	opts := yubikeypiv.Options{Environment: env, Purposes: pinrelease.CardPurposes(), Node: node, Boundary: cfg.Boundary, Serial: sn, PeerKeys: peers, StateDir: stateDir, Caller: peerName}
+	opts := yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Node: node, Boundary: cfg.Boundary, Serial: sn, PeerKeys: peers, StateDir: stateDir, Caller: peerName}
 	return refused(yubikeypiv.Run(ctx, opts, host, admin))
 }
 
@@ -192,14 +200,17 @@ func serve(ctx context.Context, f cli.Flags) error {
 func check(_ context.Context, f cli.Flags) error {
 	env := value(f, "environment")
 	if env == "" {
-		env = yubikeypiv.Staging // check never makes a key; the environment only has to be a real one
+		env = staging // check never makes a key; the environment only has to be a real one
+	}
+	if err := floor(env); err != nil {
+		return err
 	}
 	sn, err := serial(f)
 	if err != nil {
 		return err
 	}
-	if env != yubikeypiv.Development && sn == 0 {
+	if env != development && sn == 0 {
 		return cli.Usage(errors.New("--serial is required outside development"))
 	}
-	return refused(yubikeypiv.Check(yubikeypiv.Options{Environment: env, Purposes: pinrelease.CardPurposes(), Serial: sn}))
+	return refused(yubikeypiv.Check(yubikeypiv.Options{AllowFactoryDefaults: env == development, PinReleaseDomains: pinrelease.Domains, Purposes: pinrelease.CardPurposes(), Serial: sn}))
 }

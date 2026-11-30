@@ -25,6 +25,7 @@ import (
 	"github.com/truvity/atoom/key/pinrelease"
 	configv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
 	keyv2alpha1 "github.com/truvity/sluis/v2/gen/go/sluis/key/v2alpha1"
+	spin "github.com/truvity/sluis/v2/kits/go/pinrelease"
 )
 
 // The fake driver's side of the PIN release: the same calls as the card driver, over a PIN in memory, and an
@@ -88,7 +89,7 @@ func (d *fakeDriver) BeginPinRelease(_ context.Context, req *connect.Request[key
 	if err != nil {
 		return nil, err
 	}
-	text, err := pinrelease.RequestText(pinrelease.Request{Boundary: d.boundary, Node: d.node, ID: req.Msg.GetRequestId(), Ephemeral: k.PublicKey().Bytes()})
+	text, err := spin.Domains.RequestText(pinrelease.Request{Boundary: d.boundary, Node: d.node, ID: req.Msg.GetRequestId(), Ephemeral: k.PublicKey().Bytes()})
 	if err != nil {
 		return nil, refusal.New(connect.CodeInvalidArgument, "request_text", "request_id")
 	}
@@ -132,15 +133,15 @@ func (d *fakeDriver) SealPin(_ context.Context, req *connect.Request[keyv1alpha1
 		return nil, err
 	}
 	text := req.Msg.GetRequestText()
-	r, err := pinrelease.ParseRequest(text)
+	r, err := spin.Domains.ParseRequest(text)
 	if err != nil {
 		return nil, refusal.New(connect.CodeInvalidArgument, "request_text", "request_text")
 	}
-	pub, sealed, err := pinrelease.Seal(d.held, text)
+	pub, sealed, err := spin.Domains.Seal(d.held, text)
 	if err != nil {
 		return nil, refusal.New(connect.CodeInvalidArgument, "request_text", "request_text")
 	}
-	at, err := pinrelease.AnswerText(pinrelease.Answer{Boundary: d.boundary, Releaser: d.node, Requester: r.Node, ID: r.ID,
+	at, err := spin.Domains.AnswerText(pinrelease.Answer{Boundary: d.boundary, Releaser: d.node, Requester: r.Node, ID: r.ID,
 		RequestSHA384: pinrelease.Digest(text), Ephemeral: pub, Sealed: sealed})
 	if err != nil {
 		return nil, err
@@ -162,7 +163,7 @@ func (d *fakeDriver) FinishPinRelease(_ context.Context, req *connect.Request[ke
 	if err := d.checked(req.Msg.GetAnswerSignatureDer(), req.Msg.GetKeyPlan()); err != nil {
 		return nil, err
 	}
-	a, err := pinrelease.ParseAnswer(req.Msg.GetAnswerText())
+	a, err := spin.Domains.ParseAnswer(req.Msg.GetAnswerText())
 	if err != nil {
 		return nil, refusal.New(connect.CodeInvalidArgument, "answer_text", "answer_text")
 	}
@@ -171,7 +172,7 @@ func (d *fakeDriver) FinishPinRelease(_ context.Context, req *connect.Request[ke
 	if k == nil {
 		return nil, refusal.New(connect.CodeFailedPrecondition, "one_time_key", "")
 	}
-	pin, err := pinrelease.Open(k, text, a.Ephemeral, a.Sealed)
+	pin, err := spin.Domains.Open(k, text, a.Ephemeral, a.Sealed)
 	if err != nil {
 		return nil, refusal.New(connect.CodeFailedPrecondition, "sealed", "sealed")
 	}
@@ -262,7 +263,7 @@ func request(t *testing.T, e *testEnv, b *board, boundary string, at time.Time) 
 		t.Fatal(err)
 	}
 	r := pinrelease.Request{Boundary: boundary, Node: b.name, ID: rid, Ephemeral: eph.PublicKey().Bytes()}
-	text, err := pinrelease.RequestText(r)
+	text, err := spin.Domains.RequestText(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +368,7 @@ func TestAVerifiedRequestIsAnsweredOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := pinrelease.ParseAnswer(it.Value.GetText())
+	a, err := spin.Domains.ParseAnswer(it.Value.GetText())
 	if err != nil || a.Releaser != "board-a" || a.Requester != "board-b" || !bytes.Equal(a.RequestSHA384, pinrelease.Digest(text)) {
 		t.Fatalf("answer %+v, %v", a, err)
 	}
@@ -583,10 +584,10 @@ func TestAReusedOrStaleRequestIdIsRefused(t *testing.T) {
 		t.Fatal("the same request id was answered twice")
 	}
 	// Another text under the used id: another ephemeral key, signed by the board.
-	r, _ := pinrelease.ParseRequest(text)
+	r, _ := spin.Domains.ParseRequest(text)
 	eph, _ := ecdh.P384().GenerateKey(rand.Reader)
 	r.Ephemeral = eph.PublicKey().Bytes()
-	other, err := pinrelease.RequestText(r)
+	other, err := spin.Domains.RequestText(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,17 +617,17 @@ func TestATamperedRequestIsRefused(t *testing.T) {
 
 	id, text := request(t, e, bs[1], testBoundary, e.clock.now())
 	it, _ := bs[0].n.srv.pinReqs.Get(ctx, "", id)
-	r, _ := pinrelease.ParseRequest(text)
+	r, _ := spin.Domains.ParseRequest(text)
 	eph, _ := ecdh.P384().GenerateKey(rand.Reader)
 	r.Ephemeral = eph.PublicKey().Bytes() // a key the attacker holds, under the board's signature
-	swapped, _ := pinrelease.RequestText(r)
+	swapped, _ := spin.Domains.RequestText(r)
 	e.store.put("pin-release-request", "", id, &keyv2alpha1.PinReleaseRequest{Text: swapped, SignatureDer: it.Value.GetSignatureDer()})
 
 	id2, text2 := request(t, e, bs[1], testBoundary, e.clock.now().Add(time.Second))
 	e.store.put("pin-release-request", "", id2, &keyv2alpha1.PinReleaseRequest{Text: text2, SignatureDer: signWith(t, bs[2].d, text2)})
 
 	_, text3 := request(t, e, bs[1], testBoundary, e.clock.now().Add(2*time.Second))
-	r3, _ := pinrelease.ParseRequest(text3)
+	r3, _ := spin.Domains.ParseRequest(text3)
 	misfiled := "board-c/" + r3.ID
 	e.store.put("pin-release-request", "", misfiled, &keyv2alpha1.PinReleaseRequest{Text: text3, SignatureDer: signWith(t, bs[1].d, text3)})
 
@@ -721,12 +722,12 @@ func answerWith(t *testing.T, e *testEnv, releaser string, d *fakeDriver, id str
 // answerFor is answerWith for a boundary.
 func answerFor(t *testing.T, e *testEnv, boundary, releaser string, d *fakeDriver, id string, text []byte, tamper bool) {
 	t.Helper()
-	r, _ := pinrelease.ParseRequest(text)
-	pub, sealed, err := pinrelease.Seal([]byte("123456"), text)
+	r, _ := spin.Domains.ParseRequest(text)
+	pub, sealed, err := spin.Domains.Seal([]byte("123456"), text)
 	if err != nil {
 		t.Fatal(err)
 	}
-	at, err := pinrelease.AnswerText(pinrelease.Answer{Boundary: boundary, Releaser: releaser, Requester: r.Node, ID: r.ID,
+	at, err := spin.Domains.AnswerText(pinrelease.Answer{Boundary: boundary, Releaser: releaser, Requester: r.Node, ID: r.ID,
 		RequestSHA384: pinrelease.Digest(text), Ephemeral: pub, Sealed: sealed})
 	if err != nil {
 		t.Fatal(err)
@@ -883,9 +884,9 @@ func TestAnAnswerOfAnotherBoundaryOrARevokedReleaserIsRefused(t *testing.T) {
 func TestTheSameIdFromTwoNodesIsAnsweredForEach(t *testing.T) {
 	e, bs := boards(t, []string{"board-a", "board-b", "board-c"}, nil)
 	_, text := request(t, e, bs[1], testBoundary, e.clock.now())
-	r, _ := pinrelease.ParseRequest(text)
+	r, _ := spin.Domains.ParseRequest(text)
 	eph, _ := ecdh.P384().GenerateKey(rand.Reader)
-	other, err := pinrelease.RequestText(pinrelease.Request{Boundary: testBoundary, Node: "board-c", ID: r.ID, Ephemeral: eph.PublicKey().Bytes()})
+	other, err := spin.Domains.RequestText(pinrelease.Request{Boundary: testBoundary, Node: "board-c", ID: r.ID, Ephemeral: eph.PublicKey().Bytes()})
 	if err != nil {
 		t.Fatal(err)
 	}

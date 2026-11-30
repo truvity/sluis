@@ -25,9 +25,10 @@ use std::collections::BTreeSet;
 use aws_lc_rs::digest;
 use connectrpc::ConnectError;
 use connectrpc::error::ErrorCode;
+use indexer::columns::{self, int, matches, text, text_of};
 use indexer::entry::Opened;
 use sluis_kit::refusal;
-use sluis_proto::atoom::index::v1alpha1::{Partition, Row, SearchRequest as IndexSearch};
+use sluis_proto::atoom::index::v1alpha2::{Partition, Row, SearchRequest as IndexSearch};
 use sluis_proto::sluis::policy::v2alpha1::{
     ActorFacts, DecideRequest, Decision as Verdict, EntityRef,
 };
@@ -115,6 +116,26 @@ fn denied() -> ConnectError {
 
 fn invalid(path: &str) -> ConnectError {
     refusal(ErrorCode::InvalidArgument, "schema", path)
+}
+
+/// The exact filters of a search, over the declared filter columns of the index ([`indexer::columns`]): each one the call
+/// sets. The record id is the index's fixed `entry_id`, and is not one of them.
+fn filters(q: &SearchRequest) -> Vec<sluis_proto::atoom::index::v1alpha2::Match> {
+    let mut out = Vec::new();
+    for (name, v) in [
+        (columns::ACTION, &q.action),
+        (columns::STATUS_CODE, &q.status_code),
+        (columns::ACTOR_UID, &q.actor_uid),
+        (columns::TRACE_ID, &q.trace_id),
+    ] {
+        if !v.is_empty() {
+            out.push(matches(name, text(v)));
+        }
+    }
+    if q.status_id != 0 {
+        out.push(matches(columns::STATUS_ID, int(q.status_id)));
+    }
+    out
 }
 
 /// Checks a request against the contract.
@@ -285,7 +306,7 @@ impl Searcher {
         let mut partitions: Vec<Partition> = Vec::new();
         for l in &logs {
             let p = Partition {
-                project: l.project.clone(),
+                scope: l.project.clone(),
                 kind: l.kind.clone(),
                 ..Partition::default()
             };
@@ -305,12 +326,8 @@ impl Searcher {
                     .into_iter()
                     .collect(),
                 q: q.q.clone(),
-                action: q.action.clone(),
-                status_code: q.status_code.clone(),
-                status_id: q.status_id,
-                actor_uid: q.actor_uid.clone(),
-                trace_id: q.trace_id.clone(),
-                record_id: q.record_id.clone(),
+                entry_id: q.record_id.clone(),
+                matches: filters(q),
                 from_ms: q.from_ms,
                 to_ms: q.to_ms,
                 page_size: q.page_size,
@@ -333,10 +350,10 @@ impl Searcher {
             .filter(|r| {
                 grants
                     .iter()
-                    .any(|g| g.covers(&r.project, &r.kind, &r.tenant))
-                    && logs
-                        .iter()
-                        .any(|l| (&l.project, &l.kind, &l.id) == (&r.project, &r.kind, &r.log))
+                    .any(|g| g.covers(&r.log.scope, &r.log.kind, &r.tenant))
+                    && logs.iter().any(|l| {
+                        (&l.project, &l.kind, &l.id) == (&r.log.scope, &r.log.kind, &r.log.log)
+                    })
             })
             .collect();
         let hits = self.records(&logs, &grants, &rows).await?;
@@ -359,7 +376,7 @@ impl Searcher {
         for r in rows {
             let log = logs
                 .iter()
-                .find(|l| (&l.project, &l.kind, &l.id) == (&r.project, &r.kind, &r.log))
+                .find(|l| (&l.project, &l.kind, &l.id) == (&r.log.scope, &r.log.kind, &r.log.log))
                 .ok_or_else(|| refusal(ErrorCode::Internal, "integrity", "row"))?;
             let seq = u64::try_from(r.seq)
                 .map_err(|_| refusal(ErrorCode::Internal, "integrity", "row"))?;
@@ -367,7 +384,7 @@ impl Searcher {
             // The entry must be the record the row stands for: the same record id, in the same tenant. An entry
             // that names no tenant is filed under the operator's tenant (audit 0025), and opens at the address of
             // the scope's own key, `-`, under the grant of that tenant.
-            if e.uid != r.record_id || e.filed_under(&log.operator) != Some(r.tenant.as_str()) {
+            if e.uid != r.entry_id || e.filed_under(&log.operator) != Some(r.tenant.as_str()) {
                 return Err(refusal(ErrorCode::Internal, "integrity", "row"));
             }
             found.push((*r, log, e));
@@ -429,12 +446,12 @@ impl Searcher {
                 log: log.id.clone(),
                 seq: row.seq,
                 time_ms: row.time_ms,
-                recorded_ms: row.recorded_ms,
-                action: row.action.clone(),
-                status_code: row.status_code.clone(),
-                actor_uid: row.actor_uid.clone(),
-                trace_id: row.trace_id.clone(),
-                record_id: row.record_id.clone(),
+                recorded_ms: columns::int_of(row, columns::RECORDED_MS),
+                action: text_of(row, columns::ACTION).to_owned(),
+                status_code: text_of(row, columns::STATUS_CODE).to_owned(),
+                actor_uid: text_of(row, columns::ACTOR_UID).to_owned(),
+                trace_id: text_of(row, columns::TRACE_ID).to_owned(),
+                record_id: row.entry_id.clone(),
                 record,
                 ..Hit::default()
             });

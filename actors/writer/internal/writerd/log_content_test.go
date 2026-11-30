@@ -66,8 +66,8 @@ func TestTheLogHoldsOnlyRecordsAndSealEntries(t *testing.T) {
 	e.push(newMessage(t, em, "key.nothing", "acme"))
 	catalogueDoc := canonical(t, map[string]any{"release": "0.0.0", "actions": []any{"key.sign", "store.start"}})
 	schemaEntry := canonical(t, map[string]any{"entry": "schema", "schema": map[string]any{"type": "object"}})
-	e.tr.push(&transportv1alpha1.AuditMessage{Uid: "catalogue-doc", Record: catalogueDoc})
-	e.tr.push(&transportv1alpha1.AuditMessage{Uid: "schema-entry", Record: schemaEntry})
+	e.tr.push(&transportv1alpha1.Message{Id: "catalogue-doc", Payload: catalogueDoc})
+	e.tr.push(&transportv1alpha1.Message{Id: "schema-entry", Payload: schemaEntry})
 	const sent = 4 + 1 + 2
 	wait(t, "every message to be acknowledged", func() bool { return e.tr.ackedCount() == sent })
 

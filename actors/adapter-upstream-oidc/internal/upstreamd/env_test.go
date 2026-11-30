@@ -165,7 +165,7 @@ func (f *fakeStore) List(_ context.Context, req *connect.Request[storev2alpha1.L
 type fakeTransport struct {
 	transportv1alpha1connect.UnimplementedTransportServiceHandler
 	mu   sync.Mutex
-	msgs []*transportv1alpha1.AuditMessage
+	msgs []*transportv1alpha1.Message
 	fail bool // Emit answers unavailable, as a full spool does
 }
 
@@ -179,10 +179,10 @@ func (f *fakeTransport) Emit(_ context.Context, req *connect.Request[transportv1
 	return connect.NewResponse(&transportv1alpha1.EmitResponse{}), nil
 }
 
-func (f *fakeTransport) records() []*transportv1alpha1.AuditMessage {
+func (f *fakeTransport) records() []*transportv1alpha1.Message {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]*transportv1alpha1.AuditMessage(nil), f.msgs...)
+	return append([]*transportv1alpha1.Message(nil), f.msgs...)
 }
 
 // fakeKey answers Mac with an HMAC-SHA384 under a fixed test key, and keeps the requests.

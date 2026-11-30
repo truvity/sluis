@@ -11,7 +11,7 @@ use connectrpc::ConnectError;
 use connectrpc::error::ErrorCode;
 use sluis_kit::{Client, Transport, dial, refusal, refusal_reason};
 use sluis_proto::atoom::blob::v1alpha1::{BlobGetRequest, BlobListRequest, BlobServiceClient};
-use sluis_proto::atoom::index::v1alpha1::IndexReadServiceClient;
+use sluis_proto::atoom::index::v1alpha2::IndexReadServiceClient;
 use sluis_proto::sluis::key::v2alpha1::KeyServiceClient;
 use sluis_proto::sluis::policy::v2alpha1::PolicyServiceClient;
 

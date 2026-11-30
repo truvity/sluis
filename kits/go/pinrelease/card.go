@@ -29,12 +29,12 @@ var CardServed = map[string]bool{
 }
 
 // CardPurposes returns the declaration that the host of the card driver gives the driver: the purposes of purpose.Reference() that
-// CardServed lists, each in its slot of slotplan.Default. It returns a new slice every time.
+// CardServed lists, each in its slot of slotplan.Reference. It returns a new slice every time.
 func CardPurposes() []purpose.Declaration {
 	var out []purpose.Declaration
 	for _, d := range purpose.Reference() {
 		if CardServed[d.Name] {
-			d.Slot = slotplan.Default[d.Name]
+			d.Slot = slotplan.Reference[d.Name]
 			out = append(out, d)
 		}
 	}
@@ -57,7 +57,7 @@ func CheckCard(purposes []slotplan.Purpose) error {
 		switch {
 		case !CardServed[p.Name]:
 			problems = append(problems, where+": the card driver serves no slot for this purpose")
-		case p.Slot != "" && p.Slot != slotplan.Default[p.Name]:
+		case p.Slot != "" && p.Slot != slotplan.Reference[p.Name]:
 			problems = append(problems, where+".slot: differs from the slot of the card driver")
 		}
 	}

@@ -168,7 +168,7 @@ func search(c *http.Client, host string, r request, limit int) ([]hit, error) {
 		}
 		if resp.StatusCode != http.StatusOK {
 			// The edge says nothing of the reason (contracts.md "Uniform refusals"): the status and the correlation id.
-			return nil, fmt.Errorf("the audit front answered %d (correlation id %s)", resp.StatusCode, resp.Header.Get("Sluis-Correlation-Id"))
+			return nil, fmt.Errorf("the audit front answered %d (correlation id %s)", resp.StatusCode, resp.Header.Get("Atoom-Correlation-Id"))
 		}
 		var page response
 		if err := json.Unmarshal(raw, &page); err != nil {

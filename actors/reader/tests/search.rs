@@ -401,7 +401,7 @@ impl TransportService for TransportSvc {
         }
         let req = r.to_owned_message();
         let rec: Value =
-            serde_json::from_slice(&req.message.as_option().cloned().unwrap_or_default().record)
+            serde_json::from_slice(&req.message.as_option().cloned().unwrap_or_default().payload)
                 .unwrap();
         self.0.emitted.lock().unwrap().push((req.blocking, rec));
         Response::ok(EmitResponse::default())
@@ -968,19 +968,19 @@ async fn a_dependency_that_is_down_fails_closed() {
 
 #[tokio::test]
 async fn an_index_row_that_is_not_the_record_in_the_log_fails_the_call() {
-    use atoom_index::atoom::index::v1alpha1::{ApplyRequest, Cursor, LogRef};
+    use atoom_index::atoom::index::v1alpha2::{ApplyRequest, Cursor, LogRef};
     let rd = Rd::new().await;
     // Make the index lie: a row for seq 0 of the log with the record id of another record.
     let rows = rd.env.search(&["acme"], "").await;
     let mut liar = rows.last().unwrap().clone();
-    liar.record_id = "0194d000-0000-7000-8000-999999999999".into();
+    liar.entry_id = "0194d000-0000-7000-8000-999999999999".into();
     liar.hash = vec![7; 48];
     let size = rd.env.cursor_size();
     rd.env
         .index
         .apply(&ApplyRequest {
             log: ::buffa::MessageField::some(LogRef {
-                project: PROJECT.into(),
+                scope: PROJECT.into(),
                 kind: "audit".into(),
                 log: LOG.into(),
                 ..LogRef::default()
@@ -1026,11 +1026,11 @@ async fn read_appended(
     rec: &Rec,
     seq: i64,
 ) -> (Rd, Result<SearchResponse, connectrpc::ConnectError>) {
-    use atoom_index::atoom::index::v1alpha1::{ApplyRequest, Cursor, LogRef};
+    use atoom_index::atoom::index::v1alpha2::{ApplyRequest, Cursor, LogRef};
     let rd = Rd::over(rd_env).await;
     let rows = rd.env.search(&["acme"], "").await;
     let mut row = rows.last().unwrap().clone();
-    row.record_id = rec.uid.clone();
+    row.entry_id = rec.uid.clone();
     row.seq = seq;
     row.time_ms = rec.time;
     row.tenant = "acme".into();
@@ -1042,7 +1042,7 @@ async fn read_appended(
         .index
         .apply(&ApplyRequest {
             log: ::buffa::MessageField::some(LogRef {
-                project: PROJECT.into(),
+                scope: PROJECT.into(),
                 kind: "audit".into(),
                 log: LOG.into(),
                 ..LogRef::default()
@@ -1334,9 +1334,9 @@ async fn a_read_of_several_tenants_is_audited_with_every_decision_and_the_denyin
 /// The index driver is called as a library here, so its row is the driver's own type (atoom's contract), not the copy that sluis-proto
 /// generates for the reader: the two are wire-identical, so the bytes carry one into the other.
 fn as_driver_row(
-    r: &sluis_proto::atoom::index::v1alpha1::Row,
-) -> atoom_index::atoom::index::v1alpha1::Row {
-    atoom_index::atoom::index::v1alpha1::Row::decode_from_slice(&r.encode_to_vec()).unwrap()
+    r: &sluis_proto::atoom::index::v1alpha2::Row,
+) -> atoom_index::atoom::index::v1alpha2::Row {
+    atoom_index::atoom::index::v1alpha2::Row::decode_from_slice(&r.encode_to_vec()).unwrap()
 }
 
 // ---------------------------------------------------------------- audit's writer: records of no tenant (audit 0025)
