@@ -11,7 +11,9 @@
 //!    filters. This is the grant as a mandatory filter (T-16). A row of a tenant that no grant names is dropped
 //!    again here, whatever the index answered.
 //! 4. Each row is looked up in the log: the entry at its `seq` must be the record the row stands for. It is
-//!    opened at key@ with the grant of its tenant. key@ is the second check, and it does not read the first's
+//!    opened at key@ with the grant of its tenant. A row of an entry that names no tenant is the operator's (audit
+//!    0025): only a grant on the operator's tenant, or on every tenant, reads it, never another tenant's; it opens at
+//!    the address `[scope, "-", kind, id]`. key@ is the second check, and it does not read the first's
 //!    answer. The bytes it returns must hash to the row's `hash`, or the call fails: the index is derived data
 //!    and is never trusted over the log. The record it opens must also agree with the clear envelope of its entry
 //!    (`indexer::entry::Opened::check`, ADR 0029): a call that reaches an entry whose envelope lies about the
@@ -362,8 +364,10 @@ impl Searcher {
             let seq = u64::try_from(r.seq)
                 .map_err(|_| refusal(ErrorCode::Internal, "integrity", "row"))?;
             let e = self.opener.entry(log, seq, &mut cache).await?;
-            // The entry must be the record the row stands for: the same record id, in the same tenant.
-            if e.uid != r.record_id || e.tenant != r.tenant {
+            // The entry must be the record the row stands for: the same record id, in the same tenant. An entry
+            // that names no tenant is filed under the operator's tenant (audit 0025), and opens at the address of
+            // the scope's own key, `-`, under the grant of that tenant.
+            if e.uid != r.record_id || e.filed_under(&log.operator) != Some(r.tenant.as_str()) {
                 return Err(refusal(ErrorCode::Internal, "integrity", "row"));
             }
             found.push((*r, log, e));

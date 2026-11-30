@@ -1,5 +1,7 @@
 //! What the indexer reads of the boundary's config, through store@ (ADR 0005, "Configuration loading"):
-//! `AuditLog`, which declares the project and its logs, and the verifier key of each log.
+//! `AuditLog`, which declares the project and its logs, the verifier key of each log, and the default
+//! tenant of `Boundary`, the operator's own tenant, under which an entry that names no tenant is filed
+//! (audit 0025).
 //!
 //! The indexer follows the logs of kind `audit`. The usage log has no index (0028, REQ-AUDIT-098), the
 //! `billing/` prefix is not indexed either, and the issuance log has no writer yet.
@@ -14,7 +16,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use sluis_kit::Client;
-use sluis_proto::sluis::config::v2alpha1::AuditLog;
+use sluis_proto::sluis::config::v2alpha1::{AuditLog, Boundary};
 use sluis_store::{Error as StoreError, Kind, Store};
 
 use crate::follow::Log;
@@ -35,9 +37,17 @@ impl Kind for AuditLogKind {
     const NAME: &'static str = "AuditLog";
 }
 
-/// The reader of `AuditLog`.
+struct BoundaryKind;
+impl Kind for BoundaryKind {
+    type Id = &'static str;
+    type Value = Boundary;
+    const NAME: &'static str = "Boundary";
+}
+
+/// The reader of `AuditLog` and of the boundary's default tenant.
 pub struct Config {
     logs: Store<AuditLogKind>,
+    boundary: Store<BoundaryKind>,
 }
 
 impl Config {
@@ -49,7 +59,23 @@ impl Config {
     pub fn new(store: &Client) -> Result<Self, StoreError> {
         Ok(Self {
             logs: Store::new(store.clone())?,
+            boundary: Store::new(store.clone())?,
         })
+    }
+
+    /// The operator's own tenant: the default tenant of `Boundary`, empty when the boundary declares none or
+    /// has no document. An entry that names no tenant halts its log then, at that entry.
+    ///
+    /// # Errors
+    ///
+    /// [`Failure::Transient`] when store@ does not answer.
+    pub async fn operator(&self) -> Result<String, Failure> {
+        match tokio::time::timeout(READ, self.boundary.get("", ID)).await {
+            Err(_) => Err(Failure::Transient("boundary/default: timed out".into())),
+            Ok(Err(StoreError::NotFound)) => Ok(String::new()),
+            Ok(Err(e)) => Err(Failure::Transient(format!("boundary/default: {e}"))),
+            Ok(Ok(item)) => Ok(item.value.default_tenant),
+        }
     }
 
     /// The logs to follow, each with its verifier key from `key_dir`.
@@ -71,6 +97,7 @@ impl Config {
         if project.is_empty() || project.contains('/') {
             return Err(Failure::refused("config.auditlog", "project"));
         }
+        let operator = self.operator().await?;
         let mut out = Vec::new();
         for l in doc.logs {
             if l.kind != AUDIT {
@@ -89,6 +116,7 @@ impl Config {
                 id: l.id,
                 origin: l.origin,
                 key,
+                operator: operator.clone(),
             });
         }
         Ok(out)

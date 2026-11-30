@@ -14,8 +14,9 @@
 //!    and compare the root with the checkpoint's. If they agree, the checkpoint extends the previous one
 //!    and covers exactly these entries (RFC 6962): nothing is trusted that the signed root does not
 //!    cover. If they differ, the log is refused.
-//! 5. Only then open the records at key@ under the tenant's `evidence` key, with a grant that `policy`
-//!    gave for this pass, check each against the clear envelope of its entry, and write the rows and the
+//! 5. Only then open the records at key@ under the tenant's `evidence` key (the scope's own key, at the
+//!    address `[scope, "-", kind, id]`, for a record that names no tenant: audit 0025), with a grant that
+//!    `policy` gave for this pass, check each against the clear envelope of its entry, and write the rows and the
 //!    new cursor to the index.
 //!
 //! Indexing is idempotent by record hash (the index ignores a row it has), so a pass that stopped
@@ -69,6 +70,9 @@ pub struct Log {
     pub origin: String,
     /// The log key's verifier.
     pub key: LogKey,
+    /// The scope's own tenant, the operator's: the boundary's default tenant, or empty when it declares
+    /// none. An entry that names no tenant is filed under it (audit 0025).
+    pub operator: String,
 }
 
 impl Log {
@@ -388,8 +392,13 @@ impl Follower {
                 let rec = Opened::parse(&pt).map_err(|er| Failure::refused(er.word(), g))?;
                 rec.check(e, &self.boundary)
                     .map_err(|er| Failure::refused(er.word(), g))?;
+                // An entry that names no tenant is the operator's (audit 0025): with no operator's tenant
+                // declared there is nowhere to file it, and the log halts at it.
+                let tenant = e
+                    .filed_under(&log.operator)
+                    .ok_or_else(|| Failure::refused("tenant.operator", g))?;
                 rows.push(
-                    rec.row(e, *g, pt)
+                    rec.row(e, tenant, *g, pt)
                         .map_err(|er| Failure::refused(er.word(), g))?,
                 );
             }

@@ -230,6 +230,21 @@ check-glossary-page: site-install
 glossary-write: site-install
     tools/checks/glossary-page.mjs --write
 
+# The go-writer fixture of truvity/audit (issue #2000): every file of third_party/audit/go-writer/ has the sha256 that
+# third_party/audit/PIN records, the PIN lists no file the copy lacks, and it names truvity/audit, a full commit and the
+# fixture's path. Offline: it never fetches audit (`audit-fixture-verify` does).
+check-audit-fixture:
+    tools/checks/audit-fixture.mjs
+
+# Copy the go-writer fixture of truvity/audit at COMMIT (a full commit id) into third_party/audit/go-writer/ and write its PIN.
+# Needs the network. Running it again at the same commit changes nothing.
+audit-fixture-sync commit:
+    tools/audit/fixture.sh sync {{ commit }}
+
+# Fetch truvity/audit at the PIN's commit and fail when third_party/audit/go-writer/ or the PIN differs from it. Needs the network.
+audit-fixture-verify:
+    tools/audit/fixture.sh verify
+
 # The terms shared with ritueel, docs/shared-terms.yaml: byte-identical to the pinned copy of ritueel's file
 # (third_party/ritueel/), the copy against its sha256 in third_party/ritueel/PIN, the file's shape, and the
 # shared words of docs/glossary.yaml against it. Offline: it never fetches ritueel.
@@ -287,7 +302,7 @@ check-selftest: site-install
     tools/checks/selftest.mjs
 
 # Every repository rule.
-check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-conflict-markers check-mdx-pages check-agent-links atoom-check
+check-rules: check-selftest check-decisions check-requirements check-actors check-registries check-glossary-page check-shared-terms check-audit-fixture check-kinds-page check-rules-page check-keys-page check-terms check-examples check-installations check-public check-yaml-ext check-conflict-markers check-mdx-pages check-agent-links atoom-check
 
 # Everything a pull request must pass.
 check: check-rules site-check site-workers

@@ -36,6 +36,15 @@ Audit's transport carries each message to the project's writer, which seals it i
 
 Evidence is sealed under each tenant's `evidence` key ([audit 0011](https://github.com/truvity/audit/blob/master/docs/decisions/0011-evidence-encryption-and-pseudonyms.md)). The tenants' keys are the boundary's. A tenant's exit deletes its `data`, `pseudonym`, `chain` and `credential` wraps at once, and its `evidence` wrap when the evidence retention ends ([0008](/decisions/0008-boundaries-and-tenants/#tenant-lifecycle), [0006](/decisions/0006-keys-and-sealing/#erasing-a-tenant)).
 
+### Records that name no tenant
+
+A record that concerns no tenant belongs to the scope's own tenant, the operator's. In sluis that is the boundary's default tenant ([audit 0025](https://github.com/truvity/audit/blob/master/docs/decisions/0025-a-record-with-no-tenant.md)). sluis's writer wrote that tenant into the entry. audit's writer writes none: the entry has no `metadata.tenant_uid`, and the record is sealed under the scope's own `evidence` key at the address `[scope, "-", kind, id]`. A log that sluis began and audit's writer continues holds both forms.
+
+- **The indexer files an entry that names no tenant under the operator's tenant,** read from `Boundary`'s `default_tenant`. An entry that names a tenant is filed under that tenant, as before. A boundary that declares no default tenant has nowhere to file such an entry, and the log halts at it.
+- **Only a grant on the operator's tenant reads it,** or a grant on every tenant (`*`). A tenant's grant never reads it. policy decides as for any tenant, because the row's tenant is the operator's. The reader opens the record at the scope's own address, under that grant.
+- **Open: opening such a record live.** key@ opens `evidence` only under a tenant's key today. The scope's own `evidence` key comes with the step in which key@ hosts atoom's `seal` block. Until then, the indexer and the reader are tested against the fixture that audit's writer makes (`third_party/audit/go-writer`, pinned in `third_party/audit/PIN`, checked by `just check-audit-fixture`), and its stand-in for key@ answers from what that writer's seal port opened.
+- **Open: one list of publisher pins.** audit's writer reads its publisher pins in the shape of the `publishers` block of sluis's bootstrap file (`kid`, `public_key`, `spki_sha384`, `co_signs`). Rendering one list for both comes with the switch to audit's writer.
+
 ## The audit front
 
 An audit has a front of its own, owned by audit, on a host that is a sibling of sluis's host and never a child of it ([audit 0014](https://github.com/truvity/audit/blob/master/docs/decisions/0014-the-front-the-console-page-and-audit-verify.md)). Every passkey verifier of sluis lists it ([0017](/decisions/0017-identity-and-sign-in/)). Planned: the build is [#985](https://github.com/truvity/sluis/issues/985).

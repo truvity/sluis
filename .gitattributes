@@ -36,3 +36,4 @@ docs/reference/generated/** linguist-generated=true
 
 # Binary tiles of a stored log fixture: byte-exact, never normalised.
 tests/testdata/audit-log/** -text
+third_party/audit/go-writer/** -text

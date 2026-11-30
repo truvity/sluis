@@ -48,12 +48,7 @@ use sluis_proto::sluis::policy::v2alpha1::{
 use sluis_proto::sluis::reader::v2alpha1::{
     ReaderServiceClient, ReaderServiceExt, SearchRequest, SearchResponse,
 };
-use sluis_proto::sluis::store::v2alpha1::{
-    GetRequest, GetResponse, GetSignedConfigRequest, GetSignedConfigResponse, Item, ListRequest,
-    ListResponse, StoreService, StoreServiceExt, WatchRequest, WatchResponse, WriteRequest,
-    WriteResponse,
-};
-use sluis_proto::sluis::r#type::v2alpha1::Address;
+use sluis_proto::sluis::store::v2alpha1::StoreServiceExt;
 use tokio::sync::oneshot;
 
 fn identities(me_is: &'static str) -> Identities {
@@ -260,6 +255,10 @@ impl PolicyService for PolicySvc {
 struct KeySvc {
     c: Arc<Control>,
     seal: Arc<RandomizedNonceKey>,
+    /// For a log made by another program (audit's writer's fixture): what each entry opens to, at its address.
+    table: Option<Vec<common::Opened>>,
+    /// The operator's tenant, whose grant opens an entry that names no tenant (audit 0025).
+    operator: String,
 }
 
 fn aad(tenant: &str, kind: &str, id: &str) -> Vec<u8> {
@@ -293,8 +292,24 @@ impl KeyService for KeySvc {
             if it.purpose != "evidence" || a.kind != indexer::entry::SEAL_KIND {
                 return Err(refusal(ErrorCode::InvalidArgument, "purpose", "items"));
             }
-            if tenant != "*" && tenant != a.tenant {
+            // An address with no tenant is the scope's own key (audit 0025): a grant on the operator's tenant, or on
+            // every tenant, opens it, and another tenant's never does. This is the rule the stand-in holds key@ to; the
+            // real key@ opens under the scope's own evidence key only from the seal-block step on.
+            let named = tenant == "*"
+                || tenant == a.tenant
+                || (a.tenant.is_empty() && !self.operator.is_empty() && tenant == self.operator);
+            if !named {
                 return Err(refusal(ErrorCode::PermissionDenied, "grant", "grant"));
+            }
+            if let Some(table) = &self.table {
+                match table.iter().find(|t| t.envelope == it.envelope) {
+                    Some(t) if t.at(&a) => {
+                        plaintexts.push(t.plaintext.clone());
+                        self.c.opened.lock().unwrap().push(a.tenant);
+                        continue;
+                    }
+                    _ => return Err(refusal(ErrorCode::PermissionDenied, "open", "")),
+                }
             }
             let (nonce, ct) = it.envelope.split_at(12.min(it.envelope.len()));
             let mut buf = ct.to_vec();
@@ -373,68 +388,6 @@ impl KeyService for KeySvc {
     }
 }
 
-struct StoreSvc(Vec<u8>);
-
-impl StoreService for StoreSvc {
-    async fn get(
-        &self,
-        _: RequestContext,
-        r: ServiceRequest<'_, GetRequest>,
-    ) -> ServiceResult<GetResponse> {
-        if r.address.kind != "audit-log" || r.address.id != "default" {
-            return Err(refusal(ErrorCode::NotFound, "absent", ""));
-        }
-        Response::ok(GetResponse {
-            item: Some(Item {
-                address: Some(Address {
-                    kind: "audit-log".into(),
-                    id: "default".into(),
-                    ..Address::default()
-                })
-                .into(),
-                version: 1,
-                value: self.0.clone(),
-                ..Item::default()
-            })
-            .into(),
-            ..GetResponse::default()
-        })
-    }
-    async fn list(
-        &self,
-        _: RequestContext,
-        _: ServiceRequest<'_, ListRequest>,
-    ) -> ServiceResult<ListResponse> {
-        unimplemented()
-    }
-    async fn write(
-        &self,
-        _: RequestContext,
-        _: ServiceRequest<'_, WriteRequest>,
-    ) -> ServiceResult<WriteResponse> {
-        unimplemented()
-    }
-    async fn get_signed_config(
-        &self,
-        _: RequestContext,
-        _: ServiceRequest<'_, GetSignedConfigRequest>,
-    ) -> ServiceResult<GetSignedConfigResponse> {
-        Err(connectrpc::ConnectError::new(
-            connectrpc::error::ErrorCode::Unimplemented,
-            "not served by this fake",
-        ))
-    }
-
-    async fn watch(
-        &self,
-        _: RequestContext,
-        _: ServiceRequest<'_, WatchRequest>,
-    ) -> ServiceResult<connectrpc::ServiceStream<WatchResponse>> {
-        unimplemented()
-    }
-}
-
-/// The audit transport: it keeps what it is handed.
 struct TransportSvc(Arc<Control>);
 
 impl TransportService for TransportSvc {
@@ -545,6 +498,8 @@ impl Rd {
                 Arc::new(KeySvc {
                     c: control.clone(),
                     seal: env.log.seal.clone(),
+                    table: env.control.table.lock().unwrap().clone(),
+                    operator: env.operator.clone().unwrap_or_default(),
                 })
                 .register(Router::new()),
                 Allow::Exact("reader"),
@@ -560,7 +515,11 @@ impl Rd {
             serve(
                 &sockets.store,
                 "store",
-                Arc::new(StoreSvc(doc.encode_to_vec())).register(Router::new()),
+                Arc::new(common::StoreSvc::new(
+                    doc.encode_to_vec(),
+                    env.operator.as_deref(),
+                ))
+                .register(Router::new()),
                 Allow::Exact("reader"),
                 "reader",
             ),
@@ -1378,4 +1337,63 @@ fn as_driver_row(
     r: &sluis_proto::atoom::index::v1alpha1::Row,
 ) -> atoom_index::atoom::index::v1alpha1::Row {
     atoom_index::atoom::index::v1alpha1::Row::decode_from_slice(&r.encode_to_vec()).unwrap()
+}
+
+// ---------------------------------------------------------------- audit's writer: records of no tenant (audit 0025)
+
+/// The reader over the log audit's writer made (third_party/audit/go-writer), indexed with the operator's tenant
+/// `operator`.
+async fn over_audit_writer() -> Rd {
+    let env = Env::audit_writer(Some("operator")).await;
+    let r = Runner::new(&env.settings).unwrap().round().await;
+    assert_eq!((r.transient, r.halted), (0, 0), "{r:?}");
+    Rd::over(env).await
+}
+
+/// A record that names no tenant is the operator's: a grant on the operator's tenant reads it, at the scope's own
+/// address, and a tenant's grant never does.
+#[tokio::test]
+async fn a_record_of_no_tenant_is_read_under_the_operators_grant_and_under_no_tenants() {
+    let rd = over_audit_writer().await;
+    let own = rd.all(q(&["operator"])).await;
+    assert_eq!(own.len(), 13);
+    for h in &own {
+        assert_eq!(h.tenant, "operator");
+        assert!(record(h)["metadata"].get("tenant_uid").is_none());
+    }
+    // Opened at the scope's own address (no tenant), under the operator's grant.
+    assert!(
+        rd.control
+            .opened
+            .lock()
+            .unwrap()
+            .iter()
+            .all(String::is_empty)
+    );
+    for t in ["acme", "globex"] {
+        let hits = rd.all(q(&[t])).await;
+        assert!(!hits.is_empty());
+        assert!(
+            hits.iter()
+                .all(|h| h.tenant == t && record(h)["metadata"]["tenant_uid"] == t),
+            "{t} reads a record that is not its own"
+        );
+    }
+    let both = rd.all(q(&["acme", "globex"])).await;
+    assert_eq!(both.len(), 27);
+    assert!(both.iter().all(|h| h.tenant != "operator"));
+    // The wildcard is a grant on every tenant, the operator's included.
+    assert_eq!(rd.all(q(&["*"])).await.len(), 40);
+}
+
+/// key@ is the second check for a record of no tenant too: a grant that policy gave for another tenant (a bug of
+/// policy) does not open it, even when the index answers with its rows.
+#[tokio::test]
+async fn a_tenants_grant_does_not_open_a_record_of_no_tenant_even_if_policy_and_the_index_agree_on_it()
+ {
+    let rd = over_audit_writer().await;
+    *rd.control.grant_for_other.lock().unwrap() = Some(("operator".into(), "acme".into()));
+    let err = rd.search(q(&["operator"])).await.unwrap_err();
+    assert_eq!(err.code, ErrorCode::PermissionDenied);
+    assert!(rd.control.opened.lock().unwrap().is_empty());
 }
