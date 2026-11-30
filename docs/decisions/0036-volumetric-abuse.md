@@ -1,6 +1,6 @@
 # 0036 — Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0061
 **Date:** 2026-11-21
 
 Proposal: [issue #916](https://github.com/truvity/sluis/issues/916).

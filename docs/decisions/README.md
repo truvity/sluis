@@ -79,9 +79,12 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0020](0020-grant-vocabulary-and-token-claims.md) | Grant names come from a declared vocabulary, and a token carries fixed claims for one audience | core | Accepted; partly superseded by 0055 |
 | [0055](0055-a-grant-name-is-three-segments-or-five.md) | A grant name is three segments or five, and its thing is one word or three | core | Accepted |
 | [0018](0018-sign-in-sessions.md) | Sign-in sessions have two classes with limits per class, and session chains are temp kinds | core | Accepted; partly superseded by 0051 |
+| [0059](0059-a-browser-sign-in-is-a-stored-browser-session-named-in-one-sealed-cookie.md) | A browser sign-in is a stored `BrowserSession` that sluis can end, and one sealed cookie names one per tenant | core | Accepted |
+| [0060](0060-back-channel-logout-is-sent-from-an-outbox-that-signin-keeps.md) | Back-channel logout is sent from an outbox of temp items that `signin` keeps, with backoff and a dead-letter alarm | core | Accepted |
 | [0021](0021-clients.md) | Clients: installation clients are config, tenant clients are durable, and a self-described client is admitted only from allow-listed hosts | core | Accepted; partly superseded by 0051 |
 | [0038](0038-fapi-2-profile.md) | FAPI 2.0 is a profile a client declares, with PAR, DPoP, private-key client authentication and its own signing algorithm, and sender constraint is declared per audience | core | Accepted |
-| [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted |
+| [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted; amended by 0061 |
+| [0061](0061-the-boundary-declares-its-edge-and-entry-takes-the-client-address-from-it.md) | The boundary declares its edge, and `entry` takes the client address from the header of that edge | core | Accepted |
 | [0022](0022-workload-identity-and-host-enrolment.md) | Workload identity follows SPIFFE, and hosts enrol the same way | core | Accepted |
 | [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted |
 
