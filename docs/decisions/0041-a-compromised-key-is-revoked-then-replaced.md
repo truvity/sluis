@@ -1,6 +1,6 @@
 # 0041 — A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0062
 **Date:** 2026-11-21
 
 Proposal: [issue #1341](https://github.com/truvity/sluis/issues/1341).
