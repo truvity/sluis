@@ -66,7 +66,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 |-----|----------|-------|--------|
 | [0004](0004-the-data-model.md) | Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer | core | Accepted |
 | [0005](0005-the-store.md) | store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration | core | Accepted |
-| [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted |
+| [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted; partly superseded by 0062 |
 | [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted |
 | [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted |
 
@@ -86,7 +86,8 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0036](0036-volumetric-abuse.md) | Volumetric abuse is stopped at the edge first, and sluis bounds what one client or source can cost with a token bucket kept as a temp kind | core | Accepted; amended by 0061 |
 | [0061](0061-the-boundary-declares-its-edge-and-entry-takes-the-client-address-from-it.md) | The boundary declares its edge, and `entry` takes the client address from the header of that edge | core | Accepted |
 | [0022](0022-workload-identity-and-host-enrolment.md) | Workload identity follows SPIFFE, and hosts enrol the same way | core | Accepted |
-| [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted |
+| [0041](0041-a-compromised-key-is-revoked-then-replaced.md) | A compromised key is revoked, then replaced: it leaves at once, its replacement signs at once, and only a person declares | core | Accepted; partly superseded by 0062 |
+| [0062](0062-a-revocation-declaration-reaches-key-through-one-admin-path-per-runtime-and-no-signer-relays-it.md) | A revocation declaration reaches `key@` through one admin path per runtime, and no `signer` relays it | core | Accepted |
 
 ### Customers and the group's identity provider
 

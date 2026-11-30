@@ -1,6 +1,6 @@
 # 0006 — key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0062
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).
