@@ -19,7 +19,7 @@ import (
 // The local installation (docs/runtimes/local.md). These are the public names of the harness, not of any real host.
 const (
 	boundary = "dev"
-	tenant   = "acme" // the default tenant of the boundary (tests/installations/local/config/boundary.yaml)
+	tenant   = "operator" // the default tenant of the boundary, the operator's own (ADR 0058) (tests/installations/local/config/boundary.yaml)
 	host     = "sluis.dev.local.test"
 	issuer   = "https://" + host
 	cliID    = "sluis-cli"   // the client the CLI signs in as

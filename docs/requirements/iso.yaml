@@ -1726,3 +1726,16 @@ requirements:
     issues: [912]
     verification:
       - {kind: test-vectors, ref: "T-1: a copied DPoP-bound refresh token at the token endpoint with no proof, or with a proof by another key; refused"}
+  - id: REQ-ISO-123
+    area: ISO
+    statement: "sluis MUST refuse a customer's Tenant item whose id equals the default tenant of its boundary."
+    rationale: "The default tenant is the operator's own, and a record that names no tenant is filed under it, so a customer with that id would read the operator's records (ADR 0058, audit 0025)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: parity
+    runtimes: all
+    standards: []
+    issues: [1216]
+    verification:
+      - {kind: test-vectors, ref: "a Tenant item with the id of the boundary's default_tenant; refused at load, naming the boundary and the tenant"}
