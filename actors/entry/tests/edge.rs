@@ -577,7 +577,7 @@ impl TransportService for FakeSpool {
         _: RequestContext,
         r: ServiceRequest<'_, EmitRequest>,
     ) -> ServiceResult<EmitResponse> {
-        let rec: Value = serde_json::from_slice(r.message.record).unwrap();
+        let rec: Value = serde_json::from_slice(r.message.payload).unwrap();
         self.0.emitted.lock().unwrap().push(rec);
         Response::ok(EmitResponse::default())
     }
@@ -1000,7 +1000,7 @@ async fn every_response_has_the_security_headers_and_a_fresh_correlation_id() {
         &up,
         "GET",
         &format!("/authorize?{AUTHORIZE_Q}"),
-        &[("Sluis-Correlation-Id", "chosen-by-client")],
+        &[("Atoom-Correlation-Id", "chosen-by-client")],
         b"",
     )
     .await;
@@ -1026,8 +1026,8 @@ async fn every_response_has_the_security_headers_and_a_fresh_correlation_id() {
         );
     }
     let (ia, ib) = (
-        a.h("sluis-correlation-id").unwrap(),
-        b.h("sluis-correlation-id").unwrap(),
+        a.h("atoom-correlation-id").unwrap(),
+        b.h("atoom-correlation-id").unwrap(),
     );
     assert_ne!(ia, "chosen-by-client");
     assert_ne!(ia, ib);
@@ -1788,7 +1788,7 @@ async fn an_error_from_an_actor_shows_nothing_of_its_reason() {
     let recs = up.fake.emitted.lock().unwrap().clone();
     let rec = recs
         .iter()
-        .find(|r| r["metadata"]["correlation_uid"].as_str() == denied.h("sluis-correlation-id"))
+        .find(|r| r["metadata"]["correlation_uid"].as_str() == denied.h("atoom-correlation-id"))
         .expect("the audit record of the refusal");
     assert_eq!(rec["status_code"], "rpc_permission_denied");
     assert!(
@@ -3006,7 +3006,7 @@ async fn every_request_is_audited_without_repeating_what_the_caller_sent() {
     let t = find("entry.token");
     assert_eq!(
         t["metadata"]["correlation_uid"].as_str(),
-        ok.h("sluis-correlation-id")
+        ok.h("atoom-correlation-id")
     );
     assert_eq!(t["unmapped"]["sluis"]["grant_type"], "refresh_token");
     assert_eq!(t["unmapped"]["sluis"]["http_status"], 200);
@@ -3023,13 +3023,13 @@ async fn every_request_is_audited_without_repeating_what_the_caller_sent() {
     assert_eq!(a["status_id"], 2);
     assert_eq!(
         a["metadata"]["correlation_uid"].as_str(),
-        refused.h("sluis-correlation-id")
+        refused.h("atoom-correlation-id")
     );
     let u = find("entry.unrouted");
     assert_eq!(u["status_code"], "route");
     assert_eq!(
         u["metadata"]["correlation_uid"].as_str(),
-        missing.h("sluis-correlation-id")
+        missing.h("atoom-correlation-id")
     );
     let all = serde_json::to_string(&recs).unwrap();
     assert!(
@@ -3051,7 +3051,7 @@ async fn a_health_probe_is_not_audited_and_a_real_call_is() {
         for method in ["GET", "HEAD"] {
             let r = http(up, method, "/healthz", &[], b"").await;
             assert_eq!(r.status, 200, "{method}");
-            assert!(r.h("sluis-correlation-id").is_some());
+            assert!(r.h("atoom-correlation-id").is_some());
         }
     };
     for _ in 0..3 {
@@ -3132,7 +3132,7 @@ async fn a_health_probe_is_not_audited_and_a_real_call_is() {
         let rec = up.fake.emitted.lock().unwrap().last().unwrap().clone();
         assert_eq!(
             rec["metadata"]["correlation_uid"].as_str(),
-            r.h("sluis-correlation-id"),
+            r.h("atoom-correlation-id"),
             "{what}: the record is of this request ({n})"
         );
         probe(&up).await;

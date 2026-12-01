@@ -228,7 +228,7 @@ func TestARecordOlderThanTheWindowIsQuarantinedAndReported(t *testing.T) {
 	if rep["reason"] != reasonStale || rep["path"] != "time" || rep["uid"] != tooOld.uid || rep["tenant"] != "acme" {
 		t.Fatalf("report = %v", rep)
 	}
-	if !bytes.Equal(m.GetRecord(), tooOld.rec) {
+	if !bytes.Equal(m.GetPayload(), tooOld.rec) {
 		t.Fatal("the quarantined message is not the message that was delivered")
 	}
 

@@ -149,7 +149,7 @@ func TestAnAdapterServesTheUpstreamsOfItsOwnBoundaryOnly(t *testing.T) {
 	}
 	// The refusal is audited as a failure that names no person.
 	recs := dev.transport.records()
-	last := string(recs[len(recs)-1].GetRecord())
+	last := string(recs[len(recs)-1].GetPayload())
 	if !strings.Contains(last, `"status_code":"NOT_FOUND"`) {
 		t.Errorf("last record = %s", last)
 	}

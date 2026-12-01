@@ -664,7 +664,7 @@ impl TransportService for SpoolSvc {
         if self.0.full.load(Ordering::SeqCst) {
             return Err(refusal(ErrorCode::Unavailable, "engine", ""));
         }
-        let rec: Value = serde_json::from_slice(r.message.record).unwrap();
+        let rec: Value = serde_json::from_slice(r.message.payload).unwrap();
         self.0.emitted.lock().unwrap().push(rec);
         Response::ok(EmitResponse::default())
     }

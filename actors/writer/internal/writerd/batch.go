@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,7 +47,7 @@ func (s *Server) processBatch(ctx context.Context, ds []*transportv1alpha1.Deliv
 	)
 	for _, d := range ds {
 		m := d.GetMessage()
-		if _, twice := inBatch[m.GetUid()]; twice {
+		if _, twice := inBatch[m.GetId()]; twice {
 			dupes++
 			continue
 		}
@@ -56,10 +57,11 @@ func (s *Server) processBatch(ctx context.Context, ds []*transportv1alpha1.Deliv
 			info recordInfo
 			rej  *rejection
 		)
-		if s.slowAttempts(m.GetUid()) >= maxSlowAttempts {
+		if s.slowAttempts(m.GetId()) >= maxSlowAttempts {
 			rej = &rejection{reasonSchema, "record"}
 		} else {
-			info, rej = s.chk.check(m.GetUid(), d.GetEmitter(), m.GetRecord(), len(m.GetUsage()))
+			rec, usage := splitPayload(m.GetPayload())
+			info, rej = s.chk.check(m.GetId(), d.GetEmitter(), rec, usage)
 		}
 		if rej != nil && rej.Reason == reasonRetry && rej.Path == pathStuck {
 			// Validations that timed out are still running (the engine, or the board's CPU, is stuck). No attempt is charged to
@@ -71,15 +73,15 @@ func (s *Server) processBatch(ctx context.Context, ds []*transportv1alpha1.Deliv
 			// The validation did not finish in time. A slow moment (a re-sync, a loaded CPU) must not take a legitimate record out
 			// of the log, so the first attempts give the batch back with a loud error and the transport delivers it again;
 			// only a record that times out maxSlowAttempts times is refused as it would be for a schema it fails.
-			n := s.slowAttempt(m.GetUid())
-			slog.Error("the schema validation of a record did not finish in time", "uid", bounded(m.GetUid()), "attempt", n, "of", maxSlowAttempts)
+			n := s.slowAttempt(m.GetId())
+			slog.Error("the schema validation of a record did not finish in time", "uid", bounded(m.GetId()), "attempt", n, "of", maxSlowAttempts)
 			if n < maxSlowAttempts {
 				return fmt.Errorf("validation of a record did not finish in time (attempt %d of %d): the batch is delivered again", n, maxSlowAttempts)
 			}
 			rej = &rejection{reasonSchema, "record"}
 		}
 		if rej == nil {
-			rej = timeRefusal(info, m.GetUid(), nowMS, trust.ok)
+			rej = timeRefusal(info, m.GetId(), nowMS, trust.ok)
 		}
 		if rej != nil {
 			refused = append(refused, refusedMessage{d, rej})
@@ -87,7 +89,7 @@ func (s *Server) processBatch(ctx context.Context, ds []*transportv1alpha1.Deliv
 		}
 		// Only a message the checks took is looked up, and by then its time is inside the window: a refusal never
 		// reads a segment, so a damaged one cannot make a message that would be quarantined fatal.
-		seen, err := s.state.seenID(ctx, m.GetUid())
+		seen, err := s.state.seenID(ctx, m.GetId())
 		if err != nil {
 			if errors.Is(err, ErrSeenSegment) {
 				return &fatalError{err} // an id that cannot be looked up is never taken as new
@@ -102,7 +104,7 @@ func (s *Server) processBatch(ctx context.Context, ds []*transportv1alpha1.Deliv
 		if tenant == "" {
 			tenant = s.defaultTenant // REQ-AUDIT-020, 0029: a record of no tenant belongs to the operator's own
 		}
-		inBatch[m.GetUid()] = struct{}{}
+		inBatch[m.GetId()] = struct{}{}
 		acc = append(acc, accepted{d, info, tenant})
 	}
 
@@ -229,6 +231,25 @@ func (s *Server) dropGrant(tenant string, err error) {
 	}
 }
 
+// envelopeV1 is the first byte of audit's usage envelope, version 1 (audit's record 0022): the byte, the record's length in 4 bytes
+// big-endian, the record, then the count of events and each event. A bare record is RFC 8785 JSON and begins with '{'.
+const envelopeV1 = 0x01
+
+// splitPayload reads the payload of a transport message (atoom 0.9.0: a message is an id and an opaque payload, whose form is audit's).
+// A bare record comes back whole with no usage part. An envelope of version 1 comes back as its record and one usage part, which check
+// refuses (the catalogue declares no meter); its events are not read. Any other payload comes back whole, so that check refuses it as
+// it refuses a record that is not canonical.
+func splitPayload(p []byte) (record []byte, usage int) {
+	if len(p) < 5 || p[0] != envelopeV1 {
+		return p, 0
+	}
+	n := int64(binary.BigEndian.Uint32(p[1:5]))
+	if n > int64(len(p)-5) {
+		return p, 1
+	}
+	return p[5 : 5+n], 1
+}
+
 // quarantineKind is the kind of the address a refused message is sealed at; the id is
 // <project>/quarantine/<log>/<SHA-384 of the message>.
 const quarantineKind = "audit-quarantine"
@@ -248,7 +269,8 @@ func (s *Server) quarantine(ctx context.Context, grants grantCache, r refusedMes
 	}
 	sum := sha512.Sum384(raw)
 	name := hexOf(sum[:])
-	tenant := recordTenant(m.GetRecord())
+	rec, _ := splitPayload(m.GetPayload())
+	tenant := recordTenant(rec)
 	if tenant == "" {
 		tenant = s.defaultTenant
 	}
@@ -269,13 +291,13 @@ func (s *Server) quarantine(ctx context.Context, grants grantCache, r refusedMes
 	body, err := audit.Canonical(map[string]any{
 		"at": nowMS, "emitter": bounded(r.d.GetEmitter()), "path": r.rej.Path, "reason": r.rej.Reason,
 		"sealed": base64.StdEncoding.EncodeToString(res.Msg.GetEnvelope()),
-		"sha384": name, "size": int64(len(raw)), "tenant": tenant, "uid": bounded(m.GetUid()),
+		"sha384": name, "size": int64(len(raw)), "tenant": tenant, "uid": bounded(m.GetId()),
 	})
 	if err != nil {
 		return err
 	}
 	slog.Error("an audit message was refused and quarantined", "reason", r.rej.Reason, "path", r.rej.Path,
-		"emitter", bounded(r.d.GetEmitter()), "uid", bounded(m.GetUid()), "sha384", name)
+		"emitter", bounded(r.d.GetEmitter()), "uid", bounded(m.GetId()), "sha384", name)
 	err = s.blob.create(ctx, "quarantine/"+name, body)
 	if errors.Is(err, errExists) {
 		return nil
@@ -309,7 +331,7 @@ func (s *Server) sealEntries(ctx context.Context, grants grantCache, acc []accep
 		res, err := s.keys.Seal(ctx, connect.NewRequest(&keyv2alpha1.SealRequest{
 			Purpose:   evidencePurpose,
 			Address:   &typev2alpha1.Address{Kind: SealKind, Tenant: a.tenant, Id: SealID(s.project, auditKind, s.logID, a.info.uid)},
-			Plaintext: a.d.GetMessage().GetRecord(),
+			Plaintext: a.d.GetMessage().GetPayload(),
 			Grant:     g,
 		}))
 		if err != nil {

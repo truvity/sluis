@@ -24,6 +24,15 @@ use sluis_kit::{Allow, ServerConfig};
 const NAME: &str = "driver-writer-fs";
 const OWNER: &str = "writer";
 
+/// The pointers of the writer's log layout, the only objects `put` may overwrite: the checkpoint of a log and the writer's own state.
+/// Since atoom 0.9.0 the host declares them (atoom's record 0025); every other object is written once.
+const POINTERS: [&str; 2] = ["checkpoint", "writer-state"];
+
+/// Opens the blob directory with the writer's pointers declared.
+fn open(root: &std::path::Path) -> anyhow::Result<Fs> {
+    Ok(Fs::open(root)?.with_pointers(POINTERS)?)
+}
+
 struct Fsd;
 
 fn root(f: &Flags) -> anyhow::Result<PathBuf> {
@@ -52,7 +61,7 @@ impl Commands for Fsd {
             bail!("--socket is required");
         }
         // The root is checked before the socket exists: no socket, no service.
-        let fs = Fs::open(&root(&f)?)?;
+        let fs = open(&root(&f)?)?;
         let gid = socket_gid(&f)?;
         // A crash can leave temporary files; serve is the one command that may remove them.
         let swept = fs.sweep()?;
@@ -71,7 +80,7 @@ impl Commands for Fsd {
     }
 
     async fn check(&self, f: Flags) -> Option<anyhow::Result<()>> {
-        let r = root(&f).and_then(|r| Fs::open(&r));
+        let r = root(&f).and_then(|r| open(&r));
         Some(r.map(|_| ()).map_err(|e| Refused(format!("{e:#}")).into()))
     }
 }

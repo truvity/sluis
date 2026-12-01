@@ -6,9 +6,8 @@ toolchain go1.27.4
 
 require (
 	github.com/truvity/atoom/policy v0.12.0
-	// audit's config module has no release tag yet: the pin is the pseudo-version of audit's master commit ebfeb3be (record 0023,
-	// the AuditLog of audit.config.v1alpha1). It moves to a release tag when audit tags one.
-	github.com/truvity/audit/config v0.0.0-20261130131435-ebfeb3be165f
+	// audit's config module at its release v0.23.0 (record 0023, the AuditLog of audit.config.v1alpha1).
+	github.com/truvity/audit/config v0.23.0
 	github.com/truvity/sluis/v2 v2.0.0
 	google.golang.org/protobuf v1.36.12
 )

@@ -10,6 +10,11 @@
 //! driver-indexer-sqlite version
 //! ```
 //!
+//! The index is started with the declaration of the audit index (`actors/indexer/declaration.json`): the log kinds `audit` and
+//! `issuance` and the columns the indexer fills and the reader searches. Since atoom 0.9.0 the host declares them (atoom's record
+//! 0025); the file is part of the index's schema, and an index made under another declaration, or by an atoom before 0.9.0, is refused
+//! at the start and rebuilt from the logs (remove the index file; the indexer indexes every log again).
+//!
 //! `--socket` is `index.sock`, for the indexer: the write side. `--ro-socket` is `index-ro.sock`, for the
 //! reader: the read side, which has no way to write (PLAN.md "Socket layout").
 
@@ -17,8 +22,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::bail;
-use atoom_index_sqlite::Index;
 use atoom_index_sqlite::service::{Read, Write};
+use atoom_index_sqlite::{Index, Schema};
 use clap::Arg;
 use sluis_kit::cli::{Commands, Flags, Refused, shutdown_signal};
 use sluis_kit::{Allow, ServerConfig};
@@ -29,6 +34,14 @@ const WRITER: &str = "indexer";
 const READER: &str = "reader";
 
 struct Sqlite;
+
+/// The declaration of the audit index, one file with the indexer that fills it and the reader that searches it.
+const DECLARATION: &str = include_str!("../../../../actors/indexer/declaration.json");
+
+/// The declaration, checked.
+fn schema() -> anyhow::Result<Schema> {
+    Schema::parse_json(DECLARATION).map_err(|e| anyhow::anyhow!("the index declaration: {e}"))
+}
 
 fn state_dir(f: &Flags) -> anyhow::Result<PathBuf> {
     match f.matches.get_one::<String>("state-dir") {
@@ -75,7 +88,7 @@ impl Commands for Sqlite {
             bail!("--socket and --ro-socket are the same path");
         }
         // The database is checked before a socket exists: no index, no service.
-        let index = Index::open(&state_dir(&f)?)?;
+        let index = Index::open(&state_dir(&f)?, &schema()?)?;
         let (wgid, rgid) = (gid(&f, "socket-gid")?, gid(&f, "ro-socket-gid")?);
         let write = server(&f, f.socket.clone(), wgid, Allow::OwnerOnly(WRITER));
         let read = server(&f, ro, rgid, Allow::Exact(READER));
@@ -115,7 +128,7 @@ impl Commands for Sqlite {
 
     async fn check(&self, f: Flags) -> Option<anyhow::Result<()>> {
         let r = state_dir(&f)
-            .and_then(|d| Index::open(&d))
+            .and_then(|d| Index::open(&d, &schema()?))
             .and_then(|i| i.ping().map_err(|e| anyhow::anyhow!("{e}")));
         Some(r.map_err(|e| Refused(format!("{e:#}")).into()))
     }

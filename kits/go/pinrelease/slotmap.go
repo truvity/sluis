@@ -27,6 +27,10 @@ const (
 	SlotPinRelease    = atoompin.SlotPinRelease
 )
 
+// Domains are the first fields of the PIN release texts that the cards of sluis were made with. Since atoom 0.7.0 the domains are the
+// host's (atoom's record 0021): key@ and the card driver's host both pass this pair, so a text is the same bytes as before.
+var Domains = atoompin.Domains{Request: "sluis-pin-release-v1", Answer: "sluis-pin-release-answer-v1"}
+
 // MaxNodeChars bounds a node name, which labels logs and audit facts (an address part holds 128 characters).
 const MaxNodeChars = 64
 

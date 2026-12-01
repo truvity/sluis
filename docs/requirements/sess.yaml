@@ -452,7 +452,7 @@ requirements:
     source: design-decision
     status: partial
     gap: partly-built
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-01, section: "4.4", depth: Partial}

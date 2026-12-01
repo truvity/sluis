@@ -4,6 +4,7 @@
 //! checkpoint covers, and writes them to the index through the `index` port. See [`follow`] for the
 //! pass, [`note`] and [`merkle`] for what it verifies, and [`entry`] for what the writer made.
 
+pub mod columns;
 pub mod config;
 pub mod entry;
 pub mod follow;

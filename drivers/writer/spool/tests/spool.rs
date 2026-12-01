@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use atoom_transport::atoom::transport::v1alpha1::{
-    AckRequest, AuditMessage, EmitRequest, ReceiveRequest, TransportServiceClient,
+    AckRequest, EmitRequest, Message, ReceiveRequest, TransportServiceClient,
 };
 use atoom_transport_spool::service::{Consume, Emit};
 use atoom_transport_spool::{Config, Spool};
@@ -125,10 +125,10 @@ fn client(socket: &Path) -> TransportServiceClient<sluis_kit::Transport> {
 
 fn msg(uid: &str, body: &[u8]) -> EmitRequest {
     EmitRequest {
-        message: AuditMessage {
-            uid: uid.into(),
-            record: body.to_vec(),
-            ..AuditMessage::default()
+        message: Message {
+            id: uid.into(),
+            payload: body.to_vec(),
+            ..Message::default()
         }
         .into(),
         ..EmitRequest::default()
@@ -149,7 +149,7 @@ macro_rules! next {
                 (
                     d.delivery_id,
                     d.emitter.to_string(),
-                    d.message.uid.to_string(),
+                    d.message.id.to_string(),
                 )
             })
             .collect::<Vec<(u64, String, String)>>()
@@ -304,8 +304,8 @@ async fn a_malformed_message_is_refused_with_its_field() {
     let c = client(&u.emit);
     for (req, field) in [
         (EmitRequest::default(), "message"),
-        (msg("", b"{}"), "message.uid"),
-        (msg("u", b""), "message.record"),
+        (msg("", b"{}"), "message.id"),
+        (msg("u", b""), "message.payload"),
     ] {
         let e = c.emit(req).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::InvalidArgument, "{field}");
@@ -402,8 +402,8 @@ async fn the_real_rust_emitter_hands_its_record_to_the_spool() {
     let r = st.message().await.unwrap().expect("a delivery");
     let d = r.deliveries().first().expect("one delivery");
     assert_eq!(d.emitter, "entry@dev");
-    let rec: Value = serde_json::from_slice(d.message.record).unwrap();
-    assert_eq!(rec["metadata"]["uid"], d.message.uid.to_string());
+    let rec: Value = serde_json::from_slice(d.message.payload).unwrap();
+    assert_eq!(rec["metadata"]["uid"], d.message.id.to_string());
     u.down();
 }
 
@@ -490,7 +490,7 @@ macro_rules! codes {
         r.deliveries()
             .iter()
             .map(|d| {
-                let rec: Value = serde_json::from_slice(d.message.record).unwrap();
+                let rec: Value = serde_json::from_slice(d.message.payload).unwrap();
                 rec["metadata"]["event_code"].as_str().unwrap().to_owned()
             })
             .collect::<Vec<String>>()
@@ -691,7 +691,7 @@ async fn facts_lost_to_a_full_spool_are_counted_in_the_next_record_the_spool_tak
             .expect("the stream is open");
         ids.extend(b.deliveries().iter().map(|d| d.delivery_id));
         for d in b.deliveries() {
-            let rec: Value = serde_json::from_slice(d.message.record).unwrap();
+            let rec: Value = serde_json::from_slice(d.message.payload).unwrap();
             assert!(
                 rec["unmapped"]["sluis"].get("lost").is_none(),
                 "a record taken before any loss carries a count"
@@ -714,7 +714,7 @@ async fn facts_lost_to_a_full_spool_are_counted_in_the_next_record_the_spool_tak
         .unwrap()
         .expect("the stream is open");
     let d = b.deliveries().first().expect("one delivery");
-    let rec: Value = serde_json::from_slice(d.message.record).unwrap();
+    let rec: Value = serde_json::from_slice(d.message.payload).unwrap();
     assert_eq!(rec["metadata"]["event_code"], "test.after");
     assert_eq!(rec["unmapped"]["sluis"]["lost"]["total"], 2);
     assert!(rec["unmapped"]["sluis"]["lost"]["since"].as_i64().unwrap() > 0);
@@ -734,7 +734,7 @@ async fn facts_lost_to_a_full_spool_are_counted_in_the_next_record_the_spool_tak
         .unwrap()
         .expect("the stream is open");
     let rec: Value =
-        serde_json::from_slice(b.deliveries().first().unwrap().message.record).unwrap();
+        serde_json::from_slice(b.deliveries().first().unwrap().message.payload).unwrap();
     assert!(rec.get("unmapped").is_none(), "the count was carried twice");
     u.down();
 }
@@ -764,7 +764,7 @@ async fn facts_lost_while_no_spool_is_listening_are_counted_in_the_first_record_
         .unwrap()
         .expect("the stream is open");
     let d = b.deliveries().first().expect("one delivery");
-    let rec: Value = serde_json::from_slice(d.message.record).unwrap();
+    let rec: Value = serde_json::from_slice(d.message.payload).unwrap();
     assert_eq!(rec["metadata"]["event_code"], "test.after");
     assert_eq!(rec["unmapped"]["sluis"]["lost"]["total"], 3);
     u.down();
