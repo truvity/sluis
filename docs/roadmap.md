@@ -104,7 +104,7 @@ These rows were decided by the maintainer on 2026-11-30. Each lands in the miles
 
 | Row | What | Depends on | Records |
 |---|---|---|---|
-| **Intermediates in OpenBao** | An installation that runs OpenBao keeps its intermediate keys there, through atoom's OpenBao Transit key driver. The driver signs; it does not agree keys, so wrapping stays on another driver | atoom's record 0031 of the driver, proposed in [atoom#119](https://github.com/truvity/atoom/pull/119), and the driver's build | [0024](/decisions/0024-root-custody-and-the-signing-api/), [0006](/decisions/0006-keys-and-sealing/) |
+| **Intermediates in OpenBao: deferred** | Deferred by the maintainer on 2026-12-01. Intermediates stay in KMS through atoom's `key/awskms`. An OpenBao Transit key driver is not planned for now; its draft record is kept in [atoom#123](https://github.com/truvity/atoom/pull/123), closed unmerged | a host that needs OpenBao | none yet |
 | **One wrapping recipient per environment** | One shared P-384 wrapping recipient per environment, passed to seal through `Options.Recipients`. Wrapping stays asymmetric: no symmetric key-encryption key | atoom's `seal` block (built) | [0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap) |
 | **The audit-log key is audit's** | After the switch to audit's writer, the key of the audit log is audit's per-project key. Each boundary is one audit project | the switch to audit's writer | [0028](/decisions/0028-audit-pieces/), [0029](/decisions/0029-the-audit-log/), [0008](/decisions/0008-boundaries-and-tenants/) |
 | **The group's installations use the vendor roots** | The roots of the group's own installations are the vendor roots. This is a deployment choice, made possible because the core runs without its `ca` ([#2016](https://github.com/truvity/sluis/pull/2016)). Roots per installation stay a capability of the product | none | [0024](/decisions/0024-root-custody-and-the-signing-api/), [0044](/decisions/0044-sluis-is-a-core-and-add-ons/) |
@@ -119,7 +119,7 @@ These are not planned. Their records are superseded, and their requirement rows 
 - **A sluis token for products.** A sluis token carrying a customer, an organisation and a product, and services calling each other with it. Products use the group's identity provider's tokens ([0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)).
 - **Moving External Secrets to sluis KV as planned work.** It is a later option, decided at parity ([0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)).
 - **An allowance and balance engine inside sluis.** Plans and balances live in the product; sluis keeps the limit check ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)).
-- **OpenBao as a secrets or PKI engine that sluis drives.** The PKI, SSH and database add-on replaces it instead. OpenBao as a key store for intermediates, through atoom's Transit driver, is planned above.
+- **OpenBao as a secrets or PKI engine that sluis drives.** The PKI, SSH and database add-on replaces it instead. OpenBao as a key store for intermediates is deferred (see above).
 
 ## Later
 
