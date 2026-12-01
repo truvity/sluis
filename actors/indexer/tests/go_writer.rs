@@ -9,6 +9,7 @@
 mod common;
 
 use common::{Env, by_tenant, value};
+use indexer::columns::{int_of, text_of};
 use indexer::note::{Error, LogKey};
 use indexer::run::Runner;
 
@@ -103,21 +104,26 @@ async fn the_log_of_the_go_writer_is_indexed_and_every_record_is_found() {
     assert_eq!(env.search(&["acme"], "store").await.len(), 7);
     for r in &rows {
         let v = value(r);
-        assert_eq!(v["metadata"]["uid"], r.record_id.as_str());
+        assert_eq!(v["metadata"]["uid"], r.entry_id.as_str());
         assert_eq!(v["metadata"]["log_name"], "dev");
         assert_eq!(
             (
-                r.boundary.as_str(),
-                r.product.as_str(),
-                r.actor_uid.as_str()
+                text_of(r, "boundary"),
+                text_of(r, "product"),
+                text_of(r, "actor_uid")
             ),
             ("dev", "sluis", "key@dev")
         );
         assert_eq!(
-            (r.class_uid, r.activity_id, r.status_id, r.actor_type_id),
+            (
+                int_of(r, "class_uid"),
+                int_of(r, "activity_id"),
+                int_of(r, "status_id"),
+                int_of(r, "actor_type_id")
+            ),
             (6003, 99, 1, 3)
         );
-        assert!(r.recorded_ms >= r.time_ms);
+        assert!(int_of(r, "recorded_ms") >= r.time_ms);
     }
     // Indexed again, nothing changes.
     let again = runner.round().await;

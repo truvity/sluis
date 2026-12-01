@@ -854,7 +854,7 @@ func (f *fakeUpstream) Complete(_ context.Context, req *connect.Request[integrat
 type fakeTransport struct {
 	transportv1alpha1connect.UnimplementedTransportServiceHandler
 	mu   sync.Mutex
-	msgs []*transportv1alpha1.AuditMessage
+	msgs []*transportv1alpha1.Message
 	err  error
 }
 
@@ -873,7 +873,7 @@ func (f *fakeTransport) records() [][]byte {
 	defer f.mu.Unlock()
 	var out [][]byte
 	for _, m := range f.msgs {
-		out = append(out, bytes.Clone(m.GetRecord()))
+		out = append(out, bytes.Clone(m.GetPayload()))
 	}
 	return out
 }

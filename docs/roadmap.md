@@ -98,6 +98,18 @@ After parity. The add-on replaces OpenBao.
 
 The Cloudflare and GitHub add-ons have no milestone: each is built when a consumer needs it ([ADR 0044](/decisions/0044-sluis-is-a-core-and-add-ons/#the-add-ons)).
 
+## Keys and signing, decided on 2026-11-30
+
+These rows were decided by the maintainer on 2026-11-30. Each lands in the milestone of the part it changes, and none moves a milestone.
+
+| Row | What | Depends on | Records |
+|---|---|---|---|
+| **Intermediates in OpenBao: deferred** | Deferred by the maintainer on 2026-12-01. Intermediates stay in KMS through atoom's `key/awskms`. An OpenBao Transit key driver is not planned for now; its draft record is kept in [atoom#123](https://github.com/truvity/atoom/pull/123), closed unmerged | a host that needs OpenBao | none yet |
+| **One wrapping recipient per environment** | One shared P-384 wrapping recipient per environment, passed to seal through `Options.Recipients`. Wrapping stays asymmetric: no symmetric key-encryption key | atoom's `seal` block (built) | [0006](/decisions/0006-keys-and-sealing/#who-may-receive-a-wrap) |
+| **The audit-log key is audit's** | After the switch to audit's writer, the key of the audit log is audit's per-project key. Each boundary is one audit project | the switch to audit's writer | [0028](/decisions/0028-audit-pieces/), [0029](/decisions/0029-the-audit-log/), [0008](/decisions/0008-boundaries-and-tenants/) |
+| **The group's installations use the vendor roots** | The roots of the group's own installations are the vendor roots. This is a deployment choice, made possible because the core runs without its `ca` ([#2016](https://github.com/truvity/sluis/pull/2016)). Roots per installation stay a capability of the product | none | [0024](/decisions/0024-root-custody-and-the-signing-api/), [0044](/decisions/0044-sluis-is-a-core-and-add-ons/) |
+| **The signing API: `config-publisher`** | A `config-publisher` purpose, `ES384`. The signer converts the port's DER signature to the JOSE `r\|\|s` form. Later | the signing API ([#890](https://github.com/truvity/sluis/issues/890)) | [0024](/decisions/0024-root-custody-and-the-signing-api/) |
+
 ## Cancelled
 
 These are not planned. Their records are superseded, and their requirement rows are withdrawn.
@@ -107,7 +119,7 @@ These are not planned. Their records are superseded, and their requirement rows 
 - **A sluis token for products.** A sluis token carrying a customer, an organisation and a product, and services calling each other with it. Products use the group's identity provider's tokens ([0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)).
 - **Moving External Secrets to sluis KV as planned work.** It is a later option, decided at parity ([0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)).
 - **An allowance and balance engine inside sluis.** Plans and balances live in the product; sluis keeps the limit check ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)).
-- **OpenBao as a driver.** The PKI, SSH and database add-on replaces it instead.
+- **OpenBao as a secrets or PKI engine that sluis drives.** The PKI, SSH and database add-on replaces it instead. OpenBao as a key store for intermediates is deferred (see above).
 
 ## Later
 

@@ -3,7 +3,7 @@
 //! Every refusal that `entry` makes, and every error an actor behind it returns, becomes one fixed
 //! body per HTTP status. Nothing from inside reaches it: not the reason, not the field path, not a
 //! message. The reason goes to the audit record. The correlation id is in the
-//! `Sluis-Correlation-Id` header of the response.
+//! `Atoom-Correlation-Id` header of the response.
 //!
 //! The body is RFC 9457 problem details whose `type` is a fixed URN. For the statuses a client of
 //! RFC 6749 section 5.2 reads (400, 401, 403, 500, 503) it also holds the standard's `error` and a

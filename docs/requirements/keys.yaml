@@ -1506,14 +1506,43 @@ requirements:
     rationale: "A compromised or stopped owner must not decide whether its own key leaves, and the first version relays by the operator command alone, so the relay by a signer waits for v1 parity (ADR 0041)."
     level: MUST
     source: design-decision
-    status: planned
-    milestone: core
+    # Withdrawn 2026-11-30 (ADR 0062, owner decision Q36 B): no signer relays a declaration; a person reaches key@'s
+    # admin socket through one admin path per runtime, REQ-KEYS-090 on bare metal and boards, 280 and 281 elsewhere.
+    status: withdrawn
+    superseded_by: [REQ-KEYS-280, REQ-KEYS-281]
     issues: [1361]
     runtimes: all
     standards: []
-    features: ["design"]
     verification:
       - {kind: integration-test, ref: "the signer of node B relays a declaration for node A's key while A is down; the item exists and the key set lacks the key"}
+  - id: REQ-KEYS-280
+    area: KEYS
+    split_from: REQ-KEYS-090
+    statement: "On Kubernetes, an operator MUST be able to deliver a revocation declaration to the admin socket of key@ by kubectl exec into the key@ pod, with no other route to that socket."
+    rationale: "The owner of a key may be down, so a person reaches any node's key@ through the runtime's own admin access, and no signer or public route carries the declaration (ADR 0062)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    issues: [1361, 1802]
+    runtimes: [kubernetes]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "on the Kubernetes installation, sluis key revoke run by kubectl exec in the key@ pod revokes another pod's key; the socket is not reachable from another pod"}
+  - id: REQ-KEYS-281
+    area: KEYS
+    split_from: REQ-KEYS-090
+    statement: "On serverless, an operator MUST be able to deliver a revocation declaration to key@ by a direct admin invoke of the key@ function under an operator role, with no public route to that handler."
+    rationale: "The owner of a key may be down, so a person reaches key@ through the cloud's own admin access, and no signer or public route carries the declaration (ADR 0062)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: core
+    issues: [1361, 1791]
+    runtimes: [serverless]
+    standards: []
+    verification:
+      - {kind: integration-test, ref: "on the Lambda installation, an admin invoke of the key@ function under the operator role revokes a key; the same invoke under another role, and any request through entry, is refused"}
   - id: REQ-KEYS-091
     area: KEYS
     actors: [store]

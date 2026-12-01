@@ -34,10 +34,10 @@ github.com/truvity/atoom/source/appconfig v0.12.0 h1:CR+XYaJf1tu9ABCD+u3PP2jfjM5
 github.com/truvity/atoom/source/appconfig v0.12.0/go.mod h1:+FIuvDcWncFhcsxEP9mXTqYF1vpZJ8OKYQQggya3aNI=
 github.com/truvity/atoom/source/file v0.12.0 h1:EN2Ph9UZanpo/uxLjAX5DumcmwrGGZ+JCVdeljyLo/M=
 github.com/truvity/atoom/source/file v0.12.0/go.mod h1:uq7AtKr6IE/7FQPjaL+j3F1k/9Gwxc3vz/5DqFywCxg=
-github.com/truvity/atoom/store v0.5.0 h1:TcrNGKlCcLHcK+RiROfbho7HLKEfTmT2U/dvFK/t8aU=
-github.com/truvity/atoom/store v0.5.0/go.mod h1:/sOkoS10Gscz+5z630IirM3PvhjJvoV3OXrj1c/GucE=
-github.com/truvity/audit/config v0.0.0-20261130131435-ebfeb3be165f h1:9A8k0Peh8oprGxz+IOqAhB7SXjihU9GaUyCe9GonOYE=
-github.com/truvity/audit/config v0.0.0-20261130131435-ebfeb3be165f/go.mod h1:zfemtjjZIblYvfo2L8r4WreYqAcsok0pd7hUivf4uAQ=
+github.com/truvity/atoom/store v0.12.0 h1:4pwIZ87XW2qjLumNDbzSoUW/8Apd7y1/c3WcrekKtfY=
+github.com/truvity/atoom/store v0.12.0/go.mod h1:4kPbdNq6AcKUQG7svoJwW2ciLzgGDldi4nYgWqsyrB0=
+github.com/truvity/audit/config v0.23.0 h1:JBZKtqAPV5Ve7BxwrRm7u809Nh2Wy8g3bJqGO+qkhn4=
+github.com/truvity/audit/config v0.23.0/go.mod h1:zfemtjjZIblYvfo2L8r4WreYqAcsok0pd7hUivf4uAQ=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
 golang.org/x/exp v0.0.0-20220921023135-46d9e7742f1e h1:Ctm9yurWsg7aWwIpH9Bnap/IdSVxixymIb3MhiMEQQA=

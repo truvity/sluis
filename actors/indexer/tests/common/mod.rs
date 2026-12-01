@@ -33,7 +33,7 @@ use sluis_proto::atoom::blob::v1alpha1::{
     BlobGetRequest, BlobGetResponse, BlobListRequest, BlobListResponse, BlobService,
     BlobServiceExt, CreateRequest, CreateResponse, PutRequest, PutResponse,
 };
-use sluis_proto::atoom::index::v1alpha1::{IndexReadServiceClient, Partition, Row, SearchRequest};
+use sluis_proto::atoom::index::v1alpha2::{IndexReadServiceClient, Partition, Row, SearchRequest};
 use sluis_proto::sluis::config::v2alpha1::{AuditLog, Boundary, LogDecl};
 use sluis_proto::sluis::key::v2alpha1::{
     KeyService, KeyServiceExt, MacRequest, MacResponse, OpenGrantRequest, OpenGrantResponse,
@@ -849,7 +849,11 @@ impl Env {
         };
         let ro = s.join("index-ro.sock");
         let control = Arc::new(Control::default());
-        let index = Index::open(state.path()).unwrap();
+        let index = Index::open(
+            state.path(),
+            &atoom_index_sqlite::Schema::parse_json(indexer::columns::DECLARATION).unwrap(),
+        )
+        .unwrap();
 
         let doc = AuditLog {
             project: PROJECT.into(),
@@ -958,7 +962,7 @@ impl Env {
                 .reader
                 .search(SearchRequest {
                     partitions: vec![Partition {
-                        project: PROJECT.into(),
+                        scope: PROJECT.into(),
                         kind: "audit".into(),
                         ..Partition::default()
                     }],
@@ -981,11 +985,11 @@ impl Env {
 
     pub fn cursor_size(&self) -> i64 {
         // The index is called as a library here, so the request is the driver's own type (atoom's contract), not the copy sluis-proto generates.
-        use atoom_index::atoom::index::v1alpha1::{GetCursorRequest, LogRef};
+        use atoom_index::atoom::index::v1alpha2::{GetCursorRequest, LogRef};
         self.index
             .get_cursor(&GetCursorRequest {
                 log: ::buffa::MessageField::some(LogRef {
-                    project: PROJECT.into(),
+                    scope: PROJECT.into(),
                     kind: "audit".into(),
                     log: LOG.into(),
                     ..LogRef::default()
@@ -1008,7 +1012,7 @@ pub fn by_tenant(rows: &[Row]) -> BTreeMap<String, usize> {
 }
 
 pub fn value(row: &Row) -> Value {
-    serde_json::from_slice(&row.record).unwrap()
+    serde_json::from_slice(&row.entry).unwrap()
 }
 
 pub fn copy_dir(from: &Path, to: &Path) {

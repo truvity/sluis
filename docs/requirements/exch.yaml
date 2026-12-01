@@ -10,7 +10,7 @@ requirements:
     source: v1-parity
     status: partial
     gap: partly-built
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2", depth: Full}
@@ -26,7 +26,7 @@ requirements:
     level: MUST
     source: security-review
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.1", depth: Partial}
@@ -42,7 +42,7 @@ requirements:
     level: MUST
     source: security-review
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.1", depth: Partial}
@@ -57,7 +57,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.2.2", depth: Full}
@@ -74,7 +74,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.2.2", depth: Full}
@@ -90,7 +90,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.2", depth: Full}
@@ -105,7 +105,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.2", depth: Full}
@@ -120,7 +120,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2", depth: Full}
@@ -137,7 +137,7 @@ requirements:
     source: v1-parity
     status: partial
     gap: partly-built
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2", depth: Full}
@@ -152,7 +152,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.1", depth: Full}
@@ -169,7 +169,7 @@ requirements:
     level: MUST
     source: v1-parity
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.1", depth: Full}
@@ -186,7 +186,7 @@ requirements:
     source: v1-parity
     status: partial
     gap: no-proving-test
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     standards:
       - {id: ST-07, section: "2.2.2", depth: Partial}
@@ -268,7 +268,7 @@ requirements:
     level: MUST
     source: design-decision
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     actors: [exchange]
     standards: [{id: ST-07, section: "2.1", depth: Partial}]
@@ -283,7 +283,7 @@ requirements:
     level: MUST
     source: design-decision
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     actors: [exchange]
     standards: [{id: ST-01, section: "5.2", depth: Partial}]
@@ -298,7 +298,7 @@ requirements:
     level: MUST
     source: design-decision
     status: done
-    milestone: core
+    milestone: customer-identity
     runtimes: all
     actors: [exchange]
     standards: []

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,7 +68,7 @@ func newMessage(t *testing.T, em *audit.Emitter, action, tenant string) message 
 }
 
 func (e *env) push(m message) {
-	e.tr.push(&transportv1alpha1.AuditMessage{Uid: m.uid, Record: m.rec})
+	e.tr.push(&transportv1alpha1.Message{Id: m.uid, Payload: m.rec})
 }
 
 // logEntries reads every entry of the audit log from its files, in order.
@@ -321,7 +322,7 @@ func TestARecordThatCarriesTheCountOfLostFactsIsWrittenUnchangedAndTheLogVerifie
 	}
 	// Only the message the transport took reaches the writer; the two refused ones are the lost facts.
 	took := ft.got[2].GetMessage()
-	e.push(message{took.GetUid(), took.GetRecord()})
+	e.push(message{took.GetId(), took.GetPayload()})
 	wait(t, "the message to be acknowledged", func() bool { return e.tr.ackedCount() == 1 })
 
 	e.mustVerify(t)
@@ -330,7 +331,7 @@ func TestARecordThatCarriesTheCountOfLostFactsIsWrittenUnchangedAndTheLogVerifie
 		t.Fatalf("%d record entries, want 1", len(recs))
 	}
 	got := openEntry(t, e, recs[0])
-	if !bytes.Equal(got, took.GetRecord()) {
+	if !bytes.Equal(got, took.GetPayload()) {
 		t.Fatal("the stored bytes are not the bytes the emitter made")
 	}
 	var rec struct {
@@ -490,7 +491,7 @@ func TestNothingIsAcknowledgedWhenTheCheckpointFails(t *testing.T) {
 }
 
 // openQuarantine opens the sealed message of a quarantine object.
-func openQuarantine(t *testing.T, e *env, path string) (map[string]any, *transportv1alpha1.AuditMessage) {
+func openQuarantine(t *testing.T, e *env, path string) (map[string]any, *transportv1alpha1.Message) {
 	t.Helper()
 	b, err := os.ReadFile(path) //nolint:gosec // a test path under a temporary directory
 	if err != nil {
@@ -508,7 +509,7 @@ func openQuarantine(t *testing.T, e *env, path string) (map[string]any, *transpo
 	if err != nil {
 		t.Fatalf("the quarantined message does not open at its address: %v", err)
 	}
-	var m transportv1alpha1.AuditMessage
+	var m transportv1alpha1.Message
 	if err := proto.Unmarshal(pt, &m); err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +542,7 @@ func TestAnUnknownActionIsQuarantinedSealedAndReported(t *testing.T) {
 		t.Fatalf("report = %s", b)
 	}
 	// Not lost: an operator who may open the tenant's evidence gets the bytes the emitter made.
-	if !bytes.Equal(m.GetRecord(), bad.rec) || m.GetUid() != bad.uid {
+	if !bytes.Equal(m.GetPayload(), bad.rec) || m.GetId() != bad.uid {
 		t.Fatal("the quarantined message is not the message that was delivered")
 	}
 	// The seal was made under a grant from policy for that tenant.
@@ -574,14 +575,21 @@ func TestAMessageWithAUsagePartIsQuarantinedWithIt(t *testing.T) {
 	e.start()
 	m := newMessage(t, em, "key.sign", "globex")
 	usage := []byte(`{"id":"x/0"}`)
-	e.tr.push(&transportv1alpha1.AuditMessage{Uid: m.uid, Record: m.rec, Usage: [][]byte{usage}})
+	// audit's usage envelope, version 1 (audit's record 0022): the version byte, the record and the count of events, each length-prefixed.
+	payload := []byte{envelopeV1}
+	payload = binary.BigEndian.AppendUint32(payload, uint32(len(m.rec))) //nolint:gosec // G115: a test record of a few hundred bytes
+	payload = append(payload, m.rec...)
+	payload = binary.BigEndian.AppendUint32(payload, 1)
+	payload = binary.BigEndian.AppendUint32(payload, uint32(len(usage))) //nolint:gosec // G115: a constant of a dozen bytes
+	payload = append(payload, usage...)
+	e.tr.push(&transportv1alpha1.Message{Id: m.uid, Payload: payload})
 	wait(t, "the message to be acknowledged", func() bool { return e.tr.ackedCount() == 1 })
 	reports, _ := filepath.Glob(filepath.Join(e.root, "quarantine", "*"))
 	if len(reports) != 1 {
 		t.Fatalf("reports = %v", reports)
 	}
 	rep, got := openQuarantine(t, e, reports[0])
-	if rep["reason"] != reasonUsage || rep["tenant"] != "globex" || len(got.GetUsage()) != 1 || !bytes.Equal(got.GetUsage()[0], usage) {
+	if rep["reason"] != reasonUsage || rep["tenant"] != "globex" || !bytes.Equal(got.GetPayload(), payload) {
 		t.Fatalf("report = %v, message = %v", rep, got)
 	}
 	if e.key.sealCount() != 1 {
@@ -592,14 +600,14 @@ func TestAMessageWithAUsagePartIsQuarantinedWithIt(t *testing.T) {
 func TestAMessageWithoutAReadableTenantIsQuarantinedUnderTheOperators(t *testing.T) {
 	e := newEnv(t)
 	e.start()
-	e.tr.push(&transportv1alpha1.AuditMessage{Uid: "u1", Record: []byte("not json")})
+	e.tr.push(&transportv1alpha1.Message{Id: "u1", Payload: []byte("not json")})
 	wait(t, "the message to be acknowledged", func() bool { return e.tr.ackedCount() == 1 })
 	reports, _ := filepath.Glob(filepath.Join(e.root, "quarantine", "*"))
 	if len(reports) != 1 {
 		t.Fatalf("reports = %v", reports)
 	}
 	rep, got := openQuarantine(t, e, reports[0])
-	if rep["tenant"] != testDefault || rep["reason"] != reasonCanonical || string(got.GetRecord()) != "not json" {
+	if rep["tenant"] != testDefault || rep["reason"] != reasonCanonical || string(got.GetPayload()) != "not json" {
 		t.Fatalf("report = %v", rep)
 	}
 }
@@ -682,7 +690,7 @@ func TestASecondWriterCannotFork(t *testing.T) {
 
 	m := newMessage(t, em, "key.sign", "acme")
 	err := b.processBatch(ctx, []*transportv1alpha1.Delivery{{DeliveryId: 99, Emitter: "key@dev",
-		Message: &transportv1alpha1.AuditMessage{Uid: m.uid, Record: m.rec}}})
+		Message: &transportv1alpha1.Message{Id: m.uid, Payload: m.rec}}})
 	var fatal *fatalError
 	if !errors.As(err, &fatal) || !errors.Is(err, ErrFence) {
 		t.Fatalf("B's batch = %v, want a fatal refusal of the fence", err)
@@ -706,7 +714,7 @@ func TestASecondWriterCannotFork(t *testing.T) {
 	for i := range 3 {
 		m := newMessage(t, em, "key.sign", "acme")
 		ds = append(ds, &transportv1alpha1.Delivery{DeliveryId: uint64(100 + i), Emitter: "key@dev",
-			Message: &transportv1alpha1.AuditMessage{Uid: m.uid, Record: m.rec}})
+			Message: &transportv1alpha1.Message{Id: m.uid, Payload: m.rec}})
 	}
 	err = c.processBatch(ctx, ds)
 	if !errors.Is(err, ErrFence) {

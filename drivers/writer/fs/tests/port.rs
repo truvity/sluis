@@ -27,7 +27,12 @@ fn serve(socket: &Path, root: &Path, me_is: &'static str) -> tokio::sync::onesho
         allow: Allow::OwnerOnly("writer"),
         default_deadline: std::time::Duration::from_secs(10),
     };
-    let router = Service(Fs::open(root).unwrap()).router();
+    // The writer's pointers, as the host declares them (src/main.rs).
+    let fs = Fs::open(root)
+        .unwrap()
+        .with_pointers(["checkpoint", "writer-state"])
+        .unwrap();
+    let router = Service(fs).router();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(sluis_kit::serve_with(
         cfg,

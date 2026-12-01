@@ -118,8 +118,8 @@ async fn a_fact_is_one_non_blocking_message_on_the_transport() {
     assert_eq!(reqs.len(), 1);
     assert!(!reqs[0].blocking, "store@ makes no credential change");
     let m = &reqs[0].message;
-    let rec: serde_json::Value = serde_json::from_slice(&m.record).unwrap();
-    assert_eq!(rec["metadata"]["uid"], m.uid);
+    let rec: serde_json::Value = serde_json::from_slice(&m.payload).unwrap();
+    assert_eq!(rec["metadata"]["uid"], m.id);
     assert_eq!(rec["metadata"]["event_code"], "store.refused");
     assert_eq!(rec["metadata"]["correlation_uid"], "req-7");
 }
