@@ -570,3 +570,65 @@ func credentialBase(t *testing.T, address, ns, role string) string {
 	}
 	return filepath.Join(dir, "client")
 }
+
+// The server's certificate may chain to a root other than the client's
+// (a fleet's database servers under one private root, people's
+// certificates under another): with no PGSSLROOTCERT of the caller's,
+// psql trusts the server-roots bundle, not the client chain.
+func TestPsqlTrustsTheServerRootsBundle(t *testing.T) {
+	newFakeClient(t, "psql")
+	testRunChild(t)
+	bao := newFakeOpenBAO(t)
+	issuer := newFakeIssuer(t)
+	signedInHome(t, issuer)
+	t.Setenv("PGSSLROOTCERT", "")
+	t.Setenv(envPgServerRoots, "")
+	t.Setenv("BAO_CACERT", "")
+	t.Setenv("VAULT_CACERT", "")
+
+	roots := filepath.Join(t.TempDir(), "private-roots.pem")
+	if err := os.WriteFile(roots, []byte("roots"), 0o600); err != nil {
+		t.Fatalf("write the roots: %v", err)
+	}
+
+	written := captureStdout(t, func() error {
+		return run([]string{"psql", "--issuer", issuer, "--address", bao.URL, "-ns", "staging",
+			"--server-roots", roots, "--", "-h", "db.example"})
+	})
+	if !strings.Contains(written, "PGSSLROOTCERT="+roots+"\n") {
+		t.Errorf("stdout = %q, want PGSSLROOTCERT the server-roots bundle", written)
+	}
+	if !strings.Contains(written, "PGSSLMODE=verify-full") {
+		t.Errorf("stdout = %q, want sslmode=verify-full", written)
+	}
+}
+
+// $SLUISCTL_PG_ROOTS names the bundle when no flag does, and a bundle
+// that cannot be read is refused before anything is signed.
+func TestPsqlServerRootsFromTheEnvironment(t *testing.T) {
+	newFakeClient(t, "psql")
+	testRunChild(t)
+	bao := newFakeOpenBAO(t)
+	issuer := newFakeIssuer(t)
+	signedInHome(t, issuer)
+	t.Setenv("PGSSLROOTCERT", "")
+	t.Setenv("BAO_CACERT", "")
+	t.Setenv("VAULT_CACERT", "")
+
+	roots := filepath.Join(t.TempDir(), "roots.pem")
+	if err := os.WriteFile(roots, []byte("roots"), 0o600); err != nil {
+		t.Fatalf("write the roots: %v", err)
+	}
+	t.Setenv(envPgServerRoots, roots)
+	written := captureStdout(t, func() error {
+		return run([]string{"psql", "--issuer", issuer, "--address", bao.URL, "-ns", "staging", "--", "-h", "db.example"})
+	})
+	if !strings.Contains(written, "PGSSLROOTCERT="+roots+"\n") {
+		t.Errorf("stdout = %q, want PGSSLROOTCERT from $%s", written, envPgServerRoots)
+	}
+
+	t.Setenv(envPgServerRoots, filepath.Join(t.TempDir(), "missing.pem"))
+	if err := run([]string{"psql", "--issuer", issuer, "--address", bao.URL, "-ns", "staging", "--", "-h", "db.example"}); err == nil {
+		t.Error("an unreadable server-roots bundle was accepted")
+	}
+}
