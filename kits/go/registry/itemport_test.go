@@ -24,13 +24,14 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		t.Fatalf("the item port's service is %s, want ItemService", svc.Name())
 	}
 
-	// The contract has four calls and a fifth that says what the driver offers (Capabilities), and none names a kind.
+	// The contract has four calls, one that says what the driver offers (Capabilities) and the optional counter (Add, atoom 0.13.0), and
+	// none names a kind.
 	var calls []string
 	for i := range svc.Methods().Len() {
 		calls = append(calls, string(svc.Methods().Get(i).Name()))
 	}
 	slices.Sort(calls)
-	if want := []string{"Capabilities", "Get", "Query", "TailLog", "Transact"}; !slices.Equal(calls, want) {
+	if want := []string{"Add", "Capabilities", "Get", "Query", "TailLog", "Transact"}; !slices.Equal(calls, want) {
 		t.Errorf("ItemService calls = %v, want %v", calls, want)
 	}
 
@@ -53,7 +54,7 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		walk(svc.Methods().Get(i).Output())
 	}
 	if len(seen) < 10 {
-		t.Fatalf("the sweep reached %d messages from the four calls, want at least 10", len(seen))
+		t.Fatalf("the sweep reached %d messages from the calls, want at least 10", len(seen))
 	}
 
 	// Nothing a driver can read or write is named for a kind, a segment, a scope, a class or a type of data.
@@ -79,7 +80,8 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		t.Fatal("the sweep saw no fields")
 	}
 
-	// The item a driver keeps is exactly: a key, a version, bytes, a time to live and index entries.
+	// The item a driver keeps is exactly: a key, a version, bytes, a time to live and index entries, and the counter that Add keeps beside
+	// the value (an integer, named for no kind).
 	names := func(m protoreflect.MessageDescriptor) []string {
 		var out []string
 		for i := range m.Fields().Len() {
@@ -92,8 +94,8 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 	// type url) fails here and not only a field named for a kind.
 	want := map[string][]string{
 		"CapabilitiesRequest":  {},
-		"CapabilitiesResponse": {"durability", "store", "tail_log"},
-		"DriverItem":           {"expires_at", "indexes", "key", "value", "version"},
+		"CapabilitiesResponse": {"counter", "durability", "store", "tail_log"},
+		"DriverItem":           {"counter", "expires_at", "indexes", "key", "value", "version"},
 		"ItemGetRequest":       {"key", "linearizable"},
 		"ItemGetResponse":      {"item"},
 		"QueryRequest":         {"index", "index_value", "linearizable", "page_size", "page_token", "prefix"},
@@ -105,6 +107,8 @@ func TestItemPortSeesItemsOnly(t *testing.T) {
 		"TransactResponse":     {"items"},
 		"TailLogRequest":       {"from_sequence", "log_epoch"},
 		"TailLogResponse":      {"deleted", "key", "sequence", "version"},
+		"AddRequest":           {"ceiling", "delta", "expires_at", "key"},
+		"AddResponse":          {"counter", "version"},
 	}
 	if got := file.Messages().Len(); got != len(want) {
 		t.Errorf("the item port declares %d messages, want the %d pinned here", got, len(want))
