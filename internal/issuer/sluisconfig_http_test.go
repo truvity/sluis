@@ -1,16 +1,19 @@
 package issuer_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/truvity/sluis/internal/demo"
 	"github.com/truvity/sluis/internal/issuer"
+	"github.com/truvity/sluis/internal/trustroots"
 	"github.com/truvity/sluis/policy"
 )
 
@@ -252,4 +255,64 @@ func TestCLISubjectIsALiveCLISignInAndNothingElse(t *testing.T) {
 			}
 		}
 	})
+}
+
+// testRoots is a bundle as the issuer is handed it: it serves what it is given.
+var testRoots = trustroots.Bundle{
+	PEM:   "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+	Roots: []trustroots.Root{{SHA256: strings.Repeat("ab", 32), Subject: "CN=Example Root"}},
+}
+
+// The private roots ride on the same document, on the same terms: a live CLI
+// sign-in reads them, and nobody else learns the path answers at all.
+func TestTheSluisConfigurationCarriesTheTrustRootsToTheCLIAlone(t *testing.T) {
+	t.Parallel()
+	rig := newSluisctlRig(t)
+	var calls atomic.Int32
+	rig.iss.UseTrustRoots(func(context.Context) trustroots.Bundle { calls.Add(1); return testRoots })
+
+	for name, bearer := range map[string]string{
+		"no token":                 "",
+		"a made-up token":          "not-a-token",
+		"another client's sign-in": rig.access(t, "local-dev"),
+	} {
+		if status, body, _ := configurationRequest(t, rig.server, http.MethodGet, bearer); status != http.StatusNotFound || body["trust"] != nil {
+			t.Errorf("%s: status %d, %v", name, status, body)
+		}
+	}
+
+	status, body, _ := configurationRequest(t, rig.server, http.MethodGet, rig.access(t, "sluisctl"))
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %v", status, body)
+	}
+	if body["backup"] != nil || body["instance"] != nil {
+		t.Errorf("roots alone name a backup: %v", body)
+	}
+	trust, _ := body["trust"].(map[string]any)
+	roots, _ := trust["roots"].(map[string]any)
+	certs, _ := roots["certificates"].([]any)
+	if roots["pem"] != testRoots.PEM || len(certs) != 1 {
+		t.Fatalf("trust = %v", trust)
+	}
+	first, _ := certs[0].(map[string]any)
+	if first["sha256"] != testRoots.Roots[0].SHA256 || first["subject"] != "CN=Example Root" {
+		t.Errorf("certificate = %v", first)
+	}
+	if calls.Load() == 0 {
+		t.Error("the bundle was not asked for")
+	}
+}
+
+func TestTheSluisConfigurationOmitsTrustWithoutRoots(t *testing.T) {
+	t.Parallel()
+	rig := newSluisctlRig(t)
+	rig.iss.UseConfiguration(issuer.SluisConfiguration{Instance: "example"})
+	token := rig.access(t, "sluisctl")
+	if _, body, _ := configurationRequest(t, rig.server, http.MethodGet, token); body["trust"] != nil {
+		t.Errorf("trust without roots: %v", body)
+	}
+	rig.iss.UseTrustRoots(func(context.Context) trustroots.Bundle { return trustroots.Bundle{} })
+	if _, body, _ := configurationRequest(t, rig.server, http.MethodGet, token); body["trust"] != nil {
+		t.Errorf("trust with an empty bundle: %v", body)
+	}
 }

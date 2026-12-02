@@ -63,6 +63,9 @@ type pgRequest struct {
 	address string
 	caCert  string
 	roots   *x509.CertPool
+	// caSaved is whether caCert is the copy `login` saved, not one the
+	// caller named.
+	caSaved bool
 
 	// serverRoots is the PEM bundle the client trusts for the DATABASE
 	// SERVER's certificate (PGSSLROOTCERT, when the caller set none):
@@ -135,9 +138,9 @@ func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 	}
 	request.address = strings.TrimSuffix(request.address, "/")
 
-	if request.caCert = strings.TrimSpace(request.caCert); request.caCert == "" {
-		request.caCert = firstEnv(envOpenBAOCACert, envVaultCACert)
-	}
+	// --ca-cert, $BAO_CACERT, $VAULT_CACERT, then the trust roots `login`
+	// saved (trust_roots.go); with none, the system's roots alone.
+	request.caCert, request.caSaved = openbaoCACert(request.caCert)
 	if request.caCert != "" {
 		roots, err := openbaoRoots(request.caCert)
 		if err != nil {

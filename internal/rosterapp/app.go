@@ -50,6 +50,7 @@ import (
 	"github.com/truvity/sluis/internal/server"
 	slackapp "github.com/truvity/sluis/internal/slackroster/app"
 	"github.com/truvity/sluis/internal/store"
+	"github.com/truvity/sluis/internal/trustroots"
 	"github.com/truvity/sluis/policy"
 )
 
@@ -82,6 +83,10 @@ type Config struct {
 	// configuration document gives `sluisctl`.
 	BackupRun  *config.PolicyBackup
 	BackupName string
+	// TrustRoots is the PEM bundle of private roots the issuer hands a
+	// signed-in `sluisctl` (`console.trust.roots`); "" hands none. [FromConfig]
+	// has read it and found every block a CA certificate.
+	TrustRoots string
 	// Remote are the modules this process reaches in another one, by module
 	// name (`github.remote`, `slack.remote`, `google.remote`; Cloudflare's has
 	// its own field). A module named here is not hosted: [Load] leaves its
@@ -245,6 +250,13 @@ func FromConfig(f *config.Serve, p *config.PolicyDocument) (Config, error) {
 	}
 	if f.Console != nil {
 		cfg.Backup = f.Console.Backup
+		if f.Console.Trust != nil && f.Console.Trust.Roots != "" {
+			// A bundle that would hand laptops nothing, or a leaf, stops the load.
+			if _, err = trustroots.Load(f.Console.Trust.Roots); err != nil {
+				return Config{}, fmt.Errorf("console.trust.roots: %w", err)
+			}
+			cfg.TrustRoots = f.Console.Trust.Roots
+		}
 	}
 	cfg.BackupRun = p.Backup()
 	cfg.BackupName = firstNonEmpty(f.Instance, f.Release, "sluis")
@@ -568,6 +580,17 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*App, error) {
 		directory.ConsoleServer().UseBackupRunners(cfg.BackupRun)
 		// Where the functions are, for a signed-in `sluisctl` to save.
 		assembled.Issuer().UseConfiguration(backupConfiguration(cfg))
+	}
+	if cfg.TrustRoots != "" {
+		// The private roots, for a signed-in `sluisctl` to save. The file is
+		// read again when it changes (a mounted ConfigMap), so a new root
+		// reaches the next login without a restart.
+		roots, err := trustroots.Open(cfg.TrustRoots, log)
+		if err != nil {
+			a.Close()
+			return nil, fmt.Errorf("console.trust.roots: %w", err)
+		}
+		assembled.Issuer().UseTrustRoots(roots.Current)
 	}
 	log.InfoContext(ctx, "sluis assembled as one service: a login makes no network "+
 		"call except to the corporate directory", slog.Int("controllers", len(a.consoles)))

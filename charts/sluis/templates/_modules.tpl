@@ -372,6 +372,15 @@ spec:
               mountPath: /var/run/access-issuer/verify-keys
               readOnly: true
             {{- end }}
+            {{- if $root.Values.console.trustRoots.configMap }}
+            # The private roots the issuer hands a signed-in sluisctl
+            # (config.console.trust.roots). A directory, not a subPath, so
+            # a change to the ConfigMap reaches the file and the issuer
+            # reads it again without a restart.
+            - name: trust-roots
+              mountPath: /var/run/sluis/trust-roots
+              readOnly: true
+            {{- end }}
             {{- range $callee := splitList "\n" (include "sluis.callees" $root) }}
             {{- if include "sluis.moduleOn" (dict "root" $root "module" $callee) }}
             # The token a call to {{ $callee }} carries, minted for its audience.
@@ -458,6 +467,16 @@ spec:
         - name: verify-keys
           configMap:
             name: {{ include "sluis.fullname" $root }}-verify-keys
+        {{- end }}
+        {{- with $root.Values.console.trustRoots }}
+        {{- if .configMap }}
+        - name: trust-roots
+          configMap:
+            name: {{ .configMap }}
+            items:
+              - key: {{ .key | default "roots.pem" }}
+                path: roots.pem
+        {{- end }}
         {{- end }}
         {{- range $callee := splitList "\n" (include "sluis.callees" $root) }}
         {{- if include "sluis.moduleOn" (dict "root" $root "module" $callee) }}

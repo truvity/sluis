@@ -9,7 +9,7 @@ Commands that authenticate, then run another program or write a file you own. Ot
 | Flag | Default |
 |---|---|
 | `--address` | `$BAO_ADDR`, then `$VAULT_ADDR` |
-| `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT` |
+| `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT`, then the [trust roots](sluisctl.md#trust-roots) `login` saved |
 | `--mount` | `jwt-roster` |
 | `--login-role` | `roster` |
 | `--login-ns` | The target namespace, then `$SLUISCTL_BAO_LOGIN_NAMESPACE` |
@@ -23,6 +23,7 @@ Commands that authenticate, then run another program or write a file you own. Ot
 | `--login-ns` | Logs in at a parent; the target must be it or a descendant by path segment (`dev` is not a parent of `devel`), else exit 2. `BAO_NAMESPACE` is never rewritten. See [logins at a parent namespace](../../guides/sluis/connect/openbao.md#logins-at-a-parent-namespace) |
 | Token cache | `<config>/bao/<hash>.json`, `0600`, per address, login namespace, mount, login role and subject; never `~/.vault-token`. Offered until a margin before expiry (`sessionTokenMargin`). A login without a lease is used once and not cached |
 | Child | Runs with `BAO_ADDR`, `BAO_TOKEN` and, when named, `BAO_CACERT` set; everything else flows through. `syscall.Exec` replaces the process except on Windows |
+| Saved trust roots | Added to the system's roots for sluisctl's own calls. `bao` trusts `BAO_CACERT` in place of the system's, so the saved copy is set there only when the server's certificate chains to it alone (one TLS handshake) |
 
 ### `-format=env` on `kv get`
 
@@ -89,7 +90,7 @@ sluisctl pg   --address https://openbao.example:8200 -ns staging -- pg_dump orde
 | Flag | Default | Meaning |
 |---|---|---|
 | `--address` | `$BAO_ADDR`, then `$VAULT_ADDR` | OpenBAO API |
-| `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT` | PEM bundle added to system roots |
+| `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT`, then the saved [trust roots](sluisctl.md#trust-roots) | PEM bundle added to system roots |
 | `-ns` | `$BAO_NAMESPACE`, then `$VAULT_NAMESPACE` | Namespace of the PKI mount, where the certificate is signed |
 | `--login-ns` | `-ns`, then `$SLUISCTL_BAO_LOGIN_NAMESPACE` | Login namespace; `-ns` or a parent |
 | `--server-roots` | `$SLUISCTL_PG_ROOTS`, then the `--ca-cert` file | The bundle psql trusts for the server's certificate (`PGSSLROOTCERT`) |
@@ -156,7 +157,7 @@ sshKnownHosts:
 |---|---|---|
 | `--file` | `~/.ssh/known_hosts.d/sluisctl` | Managed file (`known_hosts.d/accessctl` before v1.76; the copy leaves it in place and writes `.migrated-from-accessctl` beside the new one) |
 | `--address` | `$BAO_ADDR`, then `$VAULT_ADDR` | OpenBAO API for `openbao:` entries |
-| `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT` | PEM bundle added to system roots |
+| `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT`, then the saved [trust roots](sluisctl.md#trust-roots) | PEM bundle added to system roots |
 
 | Code | When |
 |---|---|

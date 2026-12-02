@@ -45,6 +45,9 @@ type Config struct {
 	// `sluisctl backup` and `sluisctl restore` (see backup.go). Addresses
 	// only; those commands use the caller's AWS credentials.
 	Backup BackupConfig `yaml:"backup,omitempty"`
+	// Trust is the installation's private roots as `login` last saved them
+	// (see trust_roots.go): the default CA bundle for OpenBAO and PostgreSQL.
+	Trust TrustConfig `yaml:"trust,omitempty"`
 
 	// ClientDefaulted is set when nothing named the client (no --client and
 	// no clientId: in config.yaml), so ClientID is DefaultClientID or what the

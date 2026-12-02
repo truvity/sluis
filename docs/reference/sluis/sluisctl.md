@@ -67,7 +67,7 @@ sluisctl policy fragment check --ceiling ceiling.yaml access.yaml   # a company'
 | Shared flags | `--audience`, `--issuer`, `--client`; the client defaults to what `login` wrote. `aws` also takes `--role` |
 | Issuer scheme | An issuer must be `https://`. `http://` is accepted for `localhost`, `127.0.0.1` and `::1` only. The sign-in callback on the loopback port ignores a request that does not carry the sign-in's `state` |
 | Issuer choice | `--issuer`, else `$SLUISCTL_ISSUER`, else the `issuer:` key of `config.yaml` (these three pin the issuer), else the one issuer with a live session. When none is pinned and more than one issuer has a live session, the command exits 2 and lists them, rather than using the most recent login. A session counts as live if its file parses, holds a refresh token and does not record an expiry in the past. With no live session the last login is used, so the error is "not signed in". `login` without `--issuer` uses the pin, else the last login |
-| `login` | Authorization code with PKCE on a loopback port. With `--device`, or without `--device=false` where there is no browser to open (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set, or Linux and other Unix with neither `DISPLAY` nor `WAYLAND_DISPLAY`), the RFC 8628 device grant instead: it prints the page, the code and the page with the code, and polls at the issuer's interval, 5 s more at each `slow_down`, until approval, denial or `expires_in`; the client needs `device_authorization: true`; chosen without the flag, a `404` falls back to the browser sign-in. Both cache the same session. The policy client is `kind: public` with a loopback redirect and `sign_in_exchange: true`, else later commands exit 4. Then it saves the issuer's `/.well-known/sluis-configuration` in `backup:` of `config.yaml`, when the issuer serves one; a failure does not fail the sign-in |
+| `login` | Authorization code with PKCE on a loopback port. With `--device`, or without `--device=false` where there is no browser to open (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set, or Linux and other Unix with neither `DISPLAY` nor `WAYLAND_DISPLAY`), the RFC 8628 device grant instead: it prints the page, the code and the page with the code, and polls at the issuer's interval, 5 s more at each `slow_down`, until approval, denial or `expires_in`; the client needs `device_authorization: true`; chosen without the flag, a `404` falls back to the browser sign-in. Both cache the same session. The policy client is `kind: public` with a loopback redirect and `sign_in_exchange: true`, else later commands exit 4. Then it saves the issuer's `/.well-known/sluis-configuration` in `backup:` of `config.yaml`, when the issuer serves one, and its [trust roots](#trust-roots); a failure does not fail the sign-in |
 | `version` | `sluisctl <version>`, or `sluisctl dev` without release ldflags, with commit and date when stamped. `--json` prints `{"version","commit","date"}`. No network, config or `HOME` |
 | `token --show` | Prints the claims of the token it was just issued, not the token: `iss`, `sub`, `aud`, `groups`, `exp` and `iat` as UTC times, then any other claim under `claims`. Decoded locally, not verified; never the compact token or its signature. YAML, or `--format json` |
 | `github-token` | `--app <id>`, `--repository <name>` (repeatable; none needs an all-repositories grant), `--permission <name>=<level>` (repeatable; none asks for the grant), `--json` prints `{"token","expires_at","repositories","permissions"}`. See [GitHub App tokens](../../guides/sluis/connect/github-app-tokens.md) |
@@ -157,6 +157,7 @@ sluisctl recovery verifier [--account recovery|conformance]
 | `<config>/config.yaml` | `clientId` and `lastIssuer` (the last sign-in, not a pin), written by `login`; `issuer:` pins the issuer and is only ever set by hand. A file written by an older release holds the last login under `issuer:`, which therefore counts as a pin until that line is removed |
 | `<config>/sessions/<issuer>-<hash>.json` | One per issuer: refresh token, last access token and expiry. A stored issuer that disagrees with the lookup reads as not signed in. Rotated tokens are written back; a refused refresh reads as not signed in |
 | `<config>/sessions/<issuer>-<hash>.json.lock` | A refresh holds it, so concurrent commands do not spend the refresh token twice |
+| `<config>/trust-roots.pem` | The [trust roots](#trust-roots) `login` last saved |
 | `<config>/session.json` | The single-issuer session of older releases, read for any issuer without its own file. Never deleted; a `login` writes that issuer's file, which wins |
 
 | Cache | Path | Keyed by | Offered until |
@@ -166,7 +167,17 @@ sluisctl recovery verifier [--account recovery|conformance]
 | `cloudflare` | `<config>/cloudflare/<hash>.json` | the issuer, the client id, the preset and the lifetime asked for, hashed together | with a third of the credential's lifetime left (the lifetime is stored beside it) |
 | `r2` | `<config>/r2/<hash>.json` | the issuer, the client id and the audience, hashed together | a minute before the token's expiry, the same margin `kube-token` uses |
 
-A lock beside each file makes many callers one exchange. `login` touches no cache; delete a cache directory to force a fresh exchange.
+A lock beside each file makes many callers one exchange. `login` touches no cache; delete a cache directory to exchange afresh.
+
+## Trust roots
+
+| Detail | Behavior |
+|---|---|
+| Source | `trust.roots` of the issuer's [`/.well-known/sluis-configuration`](backup.md#discovery), from `console.trust.roots` |
+| Saved | At every `login`, as `<config>/trust-roots.pem`. `trust:` of `config.yaml` holds `issuer`, `file` and `roots` (each `sha256` and `subject`). A new or changed bundle is listed on stderr. An issuer that publishes none, or answers `404`, clears the copy; one that fails keeps it. A bundle that is not CA certificates is not saved |
+| Used | The default `--ca-cert` of `bao`, `pg`, `psql` and `ssh known-hosts`, after `$BAO_CACERT` and `$VAULT_CACERT`, before the system's roots alone ([wrappers](sluisctl-wrappers.md)) |
+| One copy | The last sign-in's, whichever issuer it was at |
+| Not checked | No signature covers the bundle yet: it is as good as the TLS connection to the issuer and the sign-in |
 
 ## What it writes into files that are not its own
 

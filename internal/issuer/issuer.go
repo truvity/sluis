@@ -14,6 +14,7 @@ import (
 
 	"github.com/truvity/sluis/internal/audit"
 	"github.com/truvity/sluis/internal/httpsec"
+	"github.com/truvity/sluis/internal/trustroots"
 	"github.com/truvity/sluis/policy"
 )
 
@@ -170,6 +171,8 @@ type Issuer struct {
 	cloudflare atomic.Pointer[CloudflareMinter]
 	// sluisConfig is the document at SluisConfigurationPath; nil is a 404.
 	sluisConfig atomic.Pointer[SluisConfiguration]
+	// trustRoots fills in the document's trust.roots; nil leaves it out.
+	trustRoots atomic.Pointer[func(context.Context) trustroots.Bundle]
 	// pins holds the account at the provider each address first signed in
 	// from (pinSubject); nil pins nothing.
 	pins State

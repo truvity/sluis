@@ -22,6 +22,7 @@ import (
 	"github.com/truvity/sluis/internal/backup/restore"
 	"github.com/truvity/sluis/internal/backup/restorejob"
 	"github.com/truvity/sluis/internal/port"
+	"github.com/truvity/sluis/internal/trustroots"
 )
 
 // The two ways `sluisctl backup` and `sluisctl restore` reach the functions
@@ -35,8 +36,8 @@ import (
 //     when the issuer is broken or lost.
 //
 // Where the functions are comes from the issuer's /.well-known/sluis-configuration,
-// which `login` saves in config.yaml's backup: section and a direct command
-// fetches afresh.
+// which `login` saves in config.yaml's backup: section (and its trust roots in
+// trust:, see trust_roots.go) and a direct command fetches afresh.
 
 const (
 	envBackupEndpoint  = "SLUISCTL_BACKUP_ENDPOINT"
@@ -62,6 +63,16 @@ type issuerConfiguration struct {
 	Restore struct {
 		Endpoint string `json:"endpoint"`
 	} `json:"restore"`
+	// Trust is the private roots the installation publishes (trust_roots.go).
+	Trust struct {
+		Roots *trustroots.Bundle `json:"roots"`
+	} `json:"trust"`
+}
+
+// namesBackup is whether the document says anything about the backup
+// functions: an issuer that publishes only trust roots leaves backup: alone.
+func (d issuerConfiguration) namesBackup() bool {
+	return d.Instance != "" || d.Region != "" || d.Backup.Endpoint != "" || d.Restore.Endpoint != ""
 }
 
 // errNoConfiguration is the issuer answering 404: it publishes nothing.
@@ -122,21 +133,28 @@ func saveBackupConfiguration(doc issuerConfiguration) error {
 	return saveConfig(saved)
 }
 
-// loginAfterBackup is login's best-effort hook: it asks the freshly signed-in
-// issuer where the functions are and saves the answer. A failure never fails a
-// sign-in; an issuer with nothing to publish is no failure at all.
-func loginAfterBackup(ctx context.Context, cfg Config) {
+// loginAfterConfiguration is login's best-effort hook: it reads the freshly
+// signed-in issuer's document once and saves where the backup functions are
+// and the installation's trust roots. A failure never fails a sign-in; an
+// issuer with nothing to publish is no failure at all, and leaves no trust
+// roots saved.
+func loginAfterConfiguration(ctx context.Context, cfg Config) {
 	doc, err := fetchConfiguration(ctx, cfg)
 	switch {
 	case errors.Is(err, errNoConfiguration):
+		loginAfterTrustRoots(cfg.Issuer, nil)
 		return
 	case err != nil:
-		_, _ = fmt.Fprintf(backupStderr, "sluisctl: could not read where the backup functions are (%v); `sluisctl backup --endpoint` names one\n", err)
+		_, _ = fmt.Fprintf(backupStderr, "sluisctl: could not read the issuer's sluis-configuration (%v); "+
+			"`sluisctl backup --endpoint` names a backup function, and the trust roots saved before are kept\n", err)
 		return
 	}
-	if err = saveBackupConfiguration(doc); err != nil {
-		_, _ = fmt.Fprintf(backupStderr, "sluisctl: could not save where the backup functions are: %v\n", err)
+	if doc.namesBackup() {
+		if err = saveBackupConfiguration(doc); err != nil {
+			_, _ = fmt.Fprintf(backupStderr, "sluisctl: could not save where the backup functions are: %v\n", err)
+		}
 	}
+	loginAfterTrustRoots(cfg.Issuer, &doc)
 }
 
 // backupLogin finds the issuer a backup command could go through: the one

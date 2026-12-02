@@ -1286,6 +1286,16 @@ console:
   # a browser, because "/login" resolves against the origin — where the
   # issuer's own page is, not the console's. Empty serves no console.
   mount: /console
+  # The private roots laptops should trust for this installation's services
+  # (OpenBAO, PostgreSQL): a ConfigMap you keep, and the key in it that holds
+  # the PEM bundle. The chart mounts that key at
+  # /var/run/sluis/trust-roots/roots.pem on the issuer, which
+  # `config.console.trust.roots` must then say; the issuer hands the bundle to
+  # a signed-in `sluisctl` and reads it again when the ConfigMap changes, with
+  # no restart. Empty mounts nothing.
+  trustRoots:
+    configMap: ""
+    key: roots.pem
   # Which origin may call SessionService (`config.console.origin`) and the
   # client id the console signs people in as (`config.console.client`) are
   # the config's.

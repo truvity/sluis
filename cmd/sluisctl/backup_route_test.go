@@ -576,7 +576,7 @@ func TestLoginSavesWhereTheFunctionsAreAndKeepsWhatAPersonWrote(t *testing.T) {
 	path, _ := configPath()
 	writeTestFile(t, path, "clientId: sluisctl\nbackup:\n  function: by-hand\n  restoreFunction: by-hand-restore\n", 0o600)
 
-	loginAfterBackup(t.Context(), Config{Issuer: iss.server.URL, ClientID: "sluisctl"})
+	loginAfterConfiguration(t.Context(), Config{Issuer: iss.server.URL, ClientID: "sluisctl"})
 	saved, err := readConfigFile()
 	if err != nil {
 		t.Fatal(err)
@@ -601,7 +601,7 @@ func TestLoginSaysNothingWhereTheIssuerPublishesNothing(t *testing.T) {
 	iss := newFakeBackupIssuer(t)
 	iss.configStatus = http.StatusNotFound
 	buf := captureRouteStderr(t)
-	loginAfterBackup(t.Context(), Config{Issuer: iss.server.URL, ClientID: "sluisctl"})
+	loginAfterConfiguration(t.Context(), Config{Issuer: iss.server.URL, ClientID: "sluisctl"})
 	if buf.Len() != 0 {
 		t.Errorf("stderr = %q", buf.String())
 	}

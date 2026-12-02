@@ -334,6 +334,9 @@ func serveSchema() m {
 				"audience":        str("The audience of the projected token. Each module's name when unset."),
 				"tokenFile":       str("Where the projected token is mounted. `/var/run/secrets/sluis/backup/token` when unset."),
 			}),
+			"trust": obj("What a laptop should trust for the installation's services, handed to a signed-in `sluisctl` in the issuer's `/.well-known/sluis-configuration`, which `sluisctl login` saves.", m{
+				"roots": m{"type": "string", "minLength": 1, "description": "The file of the PEM bundle of private roots laptops should trust (OpenBAO, PostgreSQL): CA certificates only. Every block must parse as an X.509 CA certificate; an unreadable, empty or non-CA bundle refuses to load. Read again when it changes. With the chart, `/var/run/sluis/trust-roots/roots.pem`, where it mounts `trustRoots.configMap`."},
+			}),
 		}),
 		"oauthClient": obj("The OAuth client registered once with the directory backend: it drives both admin consent and operator sign-in.", m{
 			"id":         str("The client id, for a local run. Not a secret."),

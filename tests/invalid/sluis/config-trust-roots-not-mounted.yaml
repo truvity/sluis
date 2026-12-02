@@ -1,0 +1,7 @@
+# The issuer reads the trust roots where the chart mounts console.trustRoots.
+# error: config.console.trust.roots is "/etc/roots.pem" and the chart renders nothing there
+config:
+  issuerURL: https://issuer.example
+  console:
+    trust:
+      roots: /etc/roots.pem
