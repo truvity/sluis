@@ -4,7 +4,7 @@ Reach PostgreSQL, CloudNativePG included, with a client certificate from OpenBAO
 
 ## Before you start
 
-- The server's certificate may chain to another root than yours. `PGSSLROOTCERT` defaults to the private trust bundle (`--server-roots`, `$SLUISCTL_PG_ROOTS`, then `$BAO_CACERT`).
+- The server's certificate may chain to another root than yours. `PGSSLROOTCERT` defaults to `--server-roots`, `$SLUISCTL_PG_ROOTS`, `$BAO_CACERT`, then the saved [trust roots](../../../reference/sluis/sluisctl.md#trust-roots).
 - PostgreSQL ignores revocation unless `ssl_crl_file` or `ssl_crl_dir` is set. A certificate works until it expires, so keep `max_ttl` short.
 - PostgreSQL 18 native OAuth does not work: the issuer serves no device authorization grant.
 
@@ -14,7 +14,7 @@ Reach PostgreSQL, CloudNativePG included, with a client certificate from OpenBAO
 sluisctl psql --address https://openbao.example:8200 -ns staging -- -h db.example -d orders
 ```
 
-`sluisctl` exchanges your sign-in for the `openbao` audience (`--audience`) and logs in to the `jwt-roster` mount in `-ns`. To log in at a parent namespace, use `--login-ns` ([logins at a parent namespace](openbao.md#logins-at-a-parent-namespace)). It then generates an ECDSA P-384 key locally and calls `pki/sign/<role>` (`-role`, default `db-client`). The key never leaves your machine.
+`sluisctl` exchanges your sign-in for the `openbao` audience (`--audience`) and logs in to the `jwt-roster` mount in `-ns`. `--login-ns` logs in at a [parent namespace](openbao.md#logins-at-a-parent-namespace). It then generates an ECDSA P-384 key locally and calls `pki/sign/<role>` (`-role`, default `db-client`). The key never leaves your machine.
 
 The common name is your identity unless `--common-name` overrides it. A cached certificate is reused while it has five minutes of life left. The files `client.crt`, `client.key` and `client-ca.crt` are `0600` under `<config>/credentials/<address-hash>/<ns>/<role>/`. The command then runs with libpq variables set:
 
