@@ -321,6 +321,9 @@ func (a LambdaArgs) withInstallation() (LambdaArgs, error) {
 	if err := withVerifyOnly(&in, a.VerifyOnly); err != nil {
 		return a, err
 	}
+	if err := withTrustRoots(&in, a.TrustRoots); err != nil {
+		return a, err
+	}
 	if k := a.Keys; k != nil && k.Secrets != "" {
 		sec := sluisconfig.Secrets{}
 		if in.Secrets != nil {
@@ -582,6 +585,9 @@ func ownServe(doc map[string]any, a *LambdaArgs, root string) error {
 		return err
 	}
 	if err = ownVerifyOnly(doc, a); err != nil {
+		return err
+	}
+	if err = ownTrustRoots(doc, a); err != nil {
 		return err
 	}
 	if signing, ok := doc["signingKey"].(map[string]any); ok && a.WrappedSigning != nil {

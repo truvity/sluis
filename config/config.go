@@ -47,6 +47,9 @@ type (
 	Login = internal.Login
 	// Console is `console`: where the console is published.
 	Console = internal.Console
+	// ConsoleTrust is `console.trust`: the private roots the issuer hands a
+	// signed-in sluisctl.
+	ConsoleTrust = internal.ConsoleTrust
 	// OAuthClient is `oauthClient`: the client registered with the directory backend.
 	OAuthClient = internal.OAuthClient
 	// SigningKey is `signingKey`: where the issuer's keys are and how they rotate.

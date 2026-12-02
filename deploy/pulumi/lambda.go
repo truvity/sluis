@@ -293,6 +293,16 @@ type LambdaArgs struct {
 	// refused.
 	VerifyOnly []VerifyOnlyKeyArgs
 
+	// TrustRoots is the PEM bundle of private roots laptops should trust for
+	// the installation's services, which the issuer hands a signed-in
+	// `sluisctl` (`console.trust.roots`). Every block must be an X.509 CA
+	// certificate: a bad bundle fails the deploy, as it would fail the
+	// function's start. The library writes it into the configuration layer at
+	// TrustRootsPath and names that file in the service document. Default none:
+	// no file and no key. With it set the library owns `console.trust.roots`,
+	// and a document (or an Installation) that names another path is refused.
+	TrustRoots string
+
 	// FunctionNamePrefix starts the names of what is not the function: the
 	// configuration layer (`<prefix>-config`), the API, the schedules
 	// (`<prefix>-<kind>-<target>`, `<prefix>-directory-
@@ -1240,6 +1250,14 @@ func (a *LambdaArgs) validate() (LambdaArgs, error) {
 	if err := checkVerifyOnly(out.VerifyOnly); err != nil {
 		return out, err
 	}
+	if out.TrustRoots != "" {
+		roots, err := sluisconfig.ParseTrustRoots([]byte(out.TrustRoots))
+		if err != nil {
+			return out, fmt.Errorf("sluispulumi: LambdaArgs.TrustRoots: %w", err)
+		}
+		// The certificates alone, as the issuer serves them.
+		out.TrustRoots = roots.PEM
+	}
 	if out.CloudflareRotation.Disabled && out.CloudflareRotation.Paused {
 		return out, errors.New("sluispulumi: CloudflareRotation: Disabled leaves the schedule out and Paused declares it disabled: set one")
 	}
@@ -1492,7 +1510,7 @@ func NewLambda(ctx *pulumi.Context, name string, args *LambdaArgs, opts ...pulum
 		if code, err = uploadArtifact(ctx, name+"-code", a.Artifacts, pkg, child); err != nil {
 			return nil, fmt.Errorf("sluis artifacts: %w", err)
 		}
-		layerZip, err := artifact.Zip(layerFiles(docs, a.VerifyOnly))
+		layerZip, err := artifact.Zip(layerFiles(docs, a.VerifyOnly, a.TrustRoots))
 		if err != nil {
 			return nil, fmt.Errorf("sluis configuration layer: %w", err)
 		}
@@ -1509,7 +1527,7 @@ func NewLambda(ctx *pulumi.Context, name string, args *LambdaArgs, opts ...pulum
 		layerArgs.S3Bucket, layerArgs.S3Key, layerArgs.S3ObjectVersion = pulumi.String(obj.Bucket), pulumi.String(obj.Key), obj.VersionID
 		layerArgs.SourceCodeHash = pulumi.String(obj.CodeSHA256)
 	} else {
-		layerArgs.Code = pulumi.NewAssetArchive(layerAssets(docs, a.VerifyOnly))
+		layerArgs.Code = pulumi.NewAssetArchive(layerAssets(docs, a.VerifyOnly, a.TrustRoots))
 	}
 	layer, err := lambda.NewLayerVersion(ctx, name+"-config", layerArgs, child)
 	if err != nil {
