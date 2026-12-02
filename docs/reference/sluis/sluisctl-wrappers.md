@@ -93,7 +93,7 @@ sluisctl pg   --address https://openbao.example:8200 -ns staging -- pg_dump orde
 | `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT`, then the saved [trust roots](sluisctl.md#trust-roots) | PEM bundle added to system roots |
 | `-ns` | `$BAO_NAMESPACE`, then `$VAULT_NAMESPACE` | Namespace of the PKI mount, where the certificate is signed |
 | `--login-ns` | `-ns`, then `$SLUISCTL_BAO_LOGIN_NAMESPACE` | Login namespace; `-ns` or a parent |
-| `--server-roots` | `$SLUISCTL_PG_ROOTS`, then the `--ca-cert` file | The bundle psql trusts for the server's certificate (`PGSSLROOTCERT`) |
+| `--server-roots` | `$SLUISCTL_PG_ROOTS`, then the `--ca-cert` file (by default the saved [trust roots](sluisctl.md#trust-roots)) | The bundle psql trusts for the server's certificate (`PGSSLROOTCERT`) |
 | `-role` | `db-client` | PKI role |
 | `-mount` | `pki` | PKI mount |
 | `--common-name` | The signed-in identity | Requested common name |

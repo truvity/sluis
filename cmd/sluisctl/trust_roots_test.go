@@ -228,6 +228,7 @@ func TestTheOpenBAOCABundleFallsBackToTheSavedTrustRoots(t *testing.T) {
 	// Every command that reads the OpenBAO CA file takes it.
 	t.Setenv(envOpenBAOCACert, "")
 	t.Setenv(envVaultCACert, "")
+	t.Setenv(envPgServerRoots, "")
 	bao, _, err := parseBaoFlags([]string{"--address", "https://openbao.example.com", "status"})
 	if err != nil || bao.caCert != copyPath || !bao.caSaved || bao.roots == nil {
 		t.Errorf("bao: %+v %v", bao, err)
@@ -235,6 +236,16 @@ func TestTheOpenBAOCABundleFallsBackToTheSavedTrustRoots(t *testing.T) {
 	pg, _, err := parsePgFlags("pg", []string{"--address", "https://openbao.example.com", "--", "pg_dump"})
 	if err != nil || pg.caCert != copyPath || !pg.caSaved {
 		t.Errorf("pg: %+v %v", pg, err)
+	}
+	// psql's server roots: --server-roots, $SLUISCTL_PG_ROOTS, then the CA file,
+	// which is the saved copy here, and only then the client chain.
+	if pg.serverRoots != copyPath {
+		t.Errorf("pg server roots: %q", pg.serverRoots)
+	}
+	t.Setenv(envPgServerRoots, copyPath+".mine")
+	writeTestFile(t, copyPath+".mine", root, 0o600)
+	if pg, _, err = parsePgFlags("pg", []string{"--address", "https://openbao.example.com", "--", "pg_dump"}); err != nil || pg.serverRoots != copyPath+".mine" {
+		t.Errorf("$SLUISCTL_PG_ROOTS: %q %v", pg.serverRoots, err)
 	}
 	opts, err := resolveSSHKnownHostsOptions("", "https://openbao.example.com", "")
 	if err != nil || opts.roots == nil {

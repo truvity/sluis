@@ -70,6 +70,7 @@ type pgRequest struct {
 	// serverRoots is the PEM bundle the client trusts for the DATABASE
 	// SERVER's certificate (PGSSLROOTCERT, when the caller set none):
 	// --server-roots, else $SLUISCTL_PG_ROOTS, else the OpenBAO CA file
+	// (which is, when nothing named one, the trust roots `login` saved)
 	// above. An installation's private trust bundle holds every root its
 	// servers chain to, the next generation's included, while the chain
 	// returned with the client certificate holds only the client's own.
@@ -110,7 +111,7 @@ func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 		"the OpenBAO API, e.g. https://openbao.example:8200 (default: $"+envOpenBAOAddress+", then $"+envVaultAddress+")")
 	flags.StringVar(&request.caCert, "ca-cert", "",
 		"a PEM bundle to trust for the OpenBAO connection, added to the system's roots "+
-			"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+")")
+			"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+", then the trust roots login saved)")
 	flags.StringVar(&request.serverRoots, "server-roots", "",
 		"a PEM bundle psql trusts for the database server's certificate, when PGSSLROOTCERT is not set "+
 			"(default: $"+envPgServerRoots+", then the --ca-cert file)")
