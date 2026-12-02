@@ -1,3 +1,17 @@
+## v1.89.0
+
+A minor release: the issuer hands a signed-in `sluisctl` the installation's bundle of private roots, which becomes its default trust for OpenBAO and for database servers (#2031), and `sluisctl pg`/`psql` present their certificate with its issuing chain (#2033).
+
+### Added
+
+- **`console.trust.roots`: the private-root bundle through the issuer.** An installation names a PEM bundle of CA certificates (a file path; on the chart `console.trustRoots` mounts a ConfigMap key). Every block must be a CA certificate or the installation does not load, and the issuer re-reads the file when it changes. The discovery document `/.well-known/sluis-configuration` then carries `trust.roots`: the bundle and, per root, the SHA-256 fingerprint of its certificate and its subject, on the same terms as the document (a signed-in `sluisctl` only). Upgrade notes: none; without the setting nothing changes.
+- **`sluisctl login` saves the bundle** (`trust:` in the config file, refreshed at each login) and uses it as the default trust: for OpenBAO after `--ca-cert`, `$BAO_CACERT` and `$VAULT_CACERT`; for a database server after `--server-roots`, `$SLUISCTL_PG_ROOTS` and the OpenBAO CA file. `PGSSLROOTCERT` and a service file still win.
+- **`LambdaArgs.TrustRoots` in the Pulumi library:** the bundle as PEM; the library writes it into the configuration layer and sets `console.trust.roots`. An installation that sets the key itself is refused.
+
+### Changed
+
+- **`sluisctl pg`/`psql` present their issuing chain.** The client certificate file holds the leaf and the chain returned with it, without self-signed roots, so a database server needs only the roots in its client-CA bundle. Upgrade notes: none.
+
 ## v1.88.4
 
 A patch release: `sluisctl pg`/`psql` trust the installation's private trust bundle for the database server's certificate, so a server under another private root than the client's verifies (#2029, fixes #2028), and the non-major dependency updates.
