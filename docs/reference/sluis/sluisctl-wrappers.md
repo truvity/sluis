@@ -114,7 +114,7 @@ The login is `bao`'s and shares its cache, keyed by address, login namespace, mo
 
 | Variable | Set |
 |---|---|
-| `PGSSLCERT`, `PGSSLKEY` | Always |
+| `PGSSLCERT`, `PGSSLKEY` | Always; the certificate file holds the leaf and its issuing chain without the root |
 | `PGSSLROOTCERT`, `PGSSLMODE=verify-full`, `PGUSER` (the certificate's common name) | Only when absent, so `-U`, `user=` and a libpq service file still win. `PGSSLROOTCERT` is the `--server-roots` bundle (by default the OpenBAO CA file, the installation's private trust bundle); with no bundle known it falls back to `client-ca.crt`, and is skipped when that was not written either |
 
 | Code | When |
