@@ -79,6 +79,9 @@ type baoRequest struct {
 	address string
 	caCert  string
 	roots   *x509.CertPool
+	// caSaved is whether caCert is the copy `login` saved, not one the
+	// caller named.
+	caSaved bool
 
 	mount     string
 	loginRole string
@@ -124,7 +127,7 @@ func parseBaoFlags(args []string) (baoRequest, []string, error) {
 		"the OpenBAO API, e.g. https://openbao.example:8200 (default: $"+envOpenBAOAddress+", then $"+envVaultAddress+")")
 	flags.StringVar(&request.caCert, "ca-cert", "",
 		"a PEM bundle to trust for the OpenBAO connection, added to the system's roots "+
-			"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+")")
+			"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+", then the trust roots login saved)")
 	flags.StringVar(&request.mount, "mount", rosterMount, "the JWT auth mount to log in on")
 	flags.StringVar(&request.loginRole, "login-role", rosterLoginRole, "the role on that mount")
 	var loginNS string
@@ -148,9 +151,9 @@ func parseBaoFlags(args []string) (baoRequest, []string, error) {
 	}
 	request.address = strings.TrimSuffix(request.address, "/")
 
-	if request.caCert = strings.TrimSpace(request.caCert); request.caCert == "" {
-		request.caCert = firstEnv(envOpenBAOCACert, envVaultCACert)
-	}
+	// --ca-cert, $BAO_CACERT, $VAULT_CACERT, then the trust roots `login`
+	// saved (trust_roots.go); with none, the system's roots alone.
+	request.caCert, request.caSaved = openbaoCACert(request.caCert)
 	if request.caCert != "" {
 		roots, err := openbaoRoots(request.caCert)
 		if err != nil {
@@ -335,15 +338,25 @@ func forgetBaoToken(request baoRequest) error {
 // environment, with BAO_ADDR, BAO_TOKEN and (when named) BAO_CACERT set
 // or replaced -- and nothing else touched, so BAO_NAMESPACE and every
 // other variable the caller already has flow through unchanged.
+//
+// A bundle the caller named is passed on as it is. The copy `login` saved is
+// passed on only when it verifies the server: `bao` trusts BAO_CACERT IN
+// PLACE of the system's roots, so an OpenBAO under a public CA must not be
+// handed a private bundle it does not chain to (see [bundleVerifies]).
 func baoChildEnv(request baoRequest, token cachedBaoToken) []string {
 	env := os.Environ()
 	env = setEnv(env, "BAO_ADDR", request.address)
 	env = setEnv(env, "BAO_TOKEN", token.Token)
-	if request.caCert != "" {
+	switch {
+	case request.caCert == "":
+	case !request.caSaved, baoBundleVerifies(context.Background(), request.address, request.caCert):
 		env = setEnv(env, "BAO_CACERT", request.caCert)
 	}
 	return env
 }
+
+// baoBundleVerifies is [bundleVerifies]: a seam for a test.
+var baoBundleVerifies = bundleVerifies
 
 // setEnv replaces every existing entry for key with one entry, key=value
 // -- rather than appending a second one and leaving it to whichever the

@@ -163,6 +163,17 @@ type (
 		// Backup connects the console's Backups page to the backup module and
 		// the restore function (docs/decisions/0071). Unset has no page.
 		Backup *ConsoleBackup `json:"backup,omitempty"`
+		// Trust is what a laptop should trust for the installation's
+		// services, handed to a signed-in `sluisctl` in the issuer's
+		// /.well-known/sluis-configuration.
+		Trust *ConsoleTrust `json:"trust,omitempty"`
+	}
+
+	// ConsoleTrust is `console.trust`.
+	ConsoleTrust struct {
+		// Roots is the file of the PEM bundle of private roots: CA
+		// certificates only. The chart mounts a ConfigMap's key there.
+		Roots string `json:"roots,omitempty"`
 	}
 
 	// ConsoleBackup is where the backup module and the restore function are

@@ -4170,6 +4170,18 @@
               "description": "The console's origin, when it is not the issuer's.",
               "minLength": 1,
               "type": "string"
+            },
+            "trust": {
+              "additionalProperties": false,
+              "description": "What a laptop should trust for the installation's services, handed to a signed-in `sluisctl` in the issuer's `/.well-known/sluis-configuration`, which `sluisctl login` saves.",
+              "properties": {
+                "roots": {
+                  "description": "The file of the PEM bundle of private roots laptops should trust (OpenBAO, PostgreSQL): CA certificates only. Every block must parse as an X.509 CA certificate; an unreadable, empty or non-CA bundle refuses to load. Read again when it changes. With the chart, `/var/run/sluis/trust-roots/roots.pem`, where it mounts `trustRoots.configMap`.",
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "type": "object"
             }
           },
           "type": "object"
@@ -8611,6 +8623,22 @@
         "mount": {
           "description": "Where the console is mounted on this issuer's origin, e.g. /console. Empty serves no console.",
           "type": "string"
+        },
+        "trustRoots": {
+          "additionalProperties": false,
+          "description": "The private roots laptops should trust, which the issuer hands a signed-in `sluisctl`: a ConfigMap you keep, mounted on the issuer at /var/run/sluis/trust-roots/roots.pem, which `config.console.trust.roots` must then be. The issuer reads the file again when the ConfigMap changes.",
+          "properties": {
+            "configMap": {
+              "description": "The ConfigMap, in the release's namespace. Empty mounts nothing.",
+              "type": "string"
+            },
+            "key": {
+              "description": "The key in it that holds the PEM bundle.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       },
       "type": "object"

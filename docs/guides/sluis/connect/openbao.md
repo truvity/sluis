@@ -6,7 +6,7 @@ See the [contract](https://github.com/truvity/openbao/blob/master/docs/integrati
 
 ## Before you start
 
-- The policy decides who may ask. The manager's roles decide what they get, lifetime included.
+- The policy decides who may ask; the manager's roles decide what they get, lifetime included.
 
 - Every kind signs a key made on the caller's machine.
 
@@ -32,7 +32,7 @@ Group names follow the [naming rule](../../../concepts/sluis/trust.md#naming).
 
 ### 2. Configure the manager
 
-- A JWT auth mount per namespace with `bound_audiences: [openbao]`. `sluisctl` logs in on mount `jwt-roster` as role `roster` (legacy identifiers, renamed in v1.75–v1.76); `--mount` and `--login-role` override them.
+- A JWT auth mount per namespace with `bound_audiences: [openbao]`. `sluisctl` logs in on mount `jwt-roster` as role `roster`; `--mount` and `--login-role` override them.
 
 - An SSH CA per environment and a role per group: `allow_user_certificates: true`, `allow_host_certificates: false`, `allowed_users`, `allow_user_key_ids: false`, short `ttl` and `max_ttl`. Set `key_id_format` to the token's display name.
 
@@ -53,13 +53,13 @@ sluisctl bao --address https://openbao.example:8200 write -ns=staging -field=sig
 
 `--address`, `BAO_ADDR` or `VAULT_ADDR` must name the manager. `bao`'s own `-role` is `user` by default, `admin` for the administering account.
 
-For a private root, pass `--ca-cert <file>` or set `BAO_CACERT`. Put sluisctl's flags before the `bao` subcommand, `bao`'s after. `sluisctl bao --forget` revokes and clears the cached token.
+A private root defaults to the [trust roots](../../../reference/sluis/sluisctl.md#trust-roots) `login` saved; `--ca-cert <file>` or `BAO_CACERT` wins. Put sluisctl's flags before the `bao` subcommand, `bao`'s after. `sluisctl bao --forget` revokes and clears the cached token.
 
 Check the subject with `ssh-keygen -L -f key-cert.pub`.
 
 ### Logins at a parent namespace
 
-When logins live in an environment namespace and data in per-project children, set the login namespace. The target must be that namespace or a path-segment descendant: `dev` does not cover `devel`. Otherwise the command exits `2`.
+When logins live in an environment namespace and data in per-project children, set the login namespace. The target must be that namespace or a path-segment descendant (`dev` does not cover `devel`), else exit `2`.
 
 ```sh
 SLUISCTL_BAO_LOGIN_NAMESPACE=<env> sluisctl bao kv get -ns=<env>/<project> -mount=kv -format=env <path>

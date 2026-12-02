@@ -2227,6 +2227,18 @@
           "description": "The console's origin, when it is not the issuer's.",
           "minLength": 1,
           "type": "string"
+        },
+        "trust": {
+          "additionalProperties": false,
+          "description": "What a laptop should trust for the installation's services, handed to a signed-in `sluisctl` in the issuer's `/.well-known/sluis-configuration`, which `sluisctl login` saves.",
+          "properties": {
+            "roots": {
+              "description": "The file of the PEM bundle of private roots laptops should trust (OpenBAO, PostgreSQL): CA certificates only. Every block must parse as an X.509 CA certificate; an unreadable, empty or non-CA bundle refuses to load. Read again when it changes. With the chart, `/var/run/sluis/trust-roots/roots.pem`, where it mounts `trustRoots.configMap`.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       },
       "type": "object"

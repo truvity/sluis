@@ -93,14 +93,16 @@ func login(args []string) error {
 		return err
 	}
 
-	// Best-effort, and silent unless there is something configured: see
-	// ssh_known_hosts.go. A sign-in must never fail, or print anything,
+	// Best-effort: where the installation's backup and restore functions
+	// are, saved for `sluisctl backup` and `restore`, and its trust roots,
+	// saved for every command that talks to OpenBAO. First, so the
+	// known-hosts refresh below already trusts this installation's roots.
+	loginAfterConfiguration(context.Background(), cfg)
+
+	// Best-effort as well, and silent unless there is something configured:
+	// see ssh_known_hosts.go. A sign-in must never fail, or print anything,
 	// over a feature it never opted into.
 	refreshKnownHostsAfterLogin(cfg)
-
-	// Best-effort as well: where the installation's backup and restore
-	// functions are, saved for `sluisctl backup` and `restore`.
-	loginAfterBackup(context.Background(), cfg)
 
 	who := session.Email
 	if who == "" {

@@ -502,7 +502,7 @@ type sshKnownHostsOptions struct {
 // their empty defaults) into what runSSHKnownHosts needs, sharing the
 // exact address and CA-bundle resolution order `sluisctl bao` already
 // documents: a flag, then $BAO_ADDR/$BAO_CACERT, then
-// $VAULT_ADDR/$VAULT_CACERT.
+// $VAULT_ADDR/$VAULT_CACERT, then (for the bundle) the trust roots login saved.
 func resolveSSHKnownHostsOptions(fileFlag, addressFlag, caCertFlag string) (sshKnownHostsOptions, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -520,10 +520,7 @@ func resolveSSHKnownHostsOptions(fileFlag, addressFlag, caCertFlag string) (sshK
 	}
 
 	var roots *x509.CertPool
-	caCert := strings.TrimSpace(caCertFlag)
-	if caCert == "" {
-		caCert = firstEnv(envOpenBAOCACert, envVaultCACert)
-	}
+	caCert, _ := openbaoCACert(caCertFlag)
 	if caCert != "" {
 		if roots, err = openbaoRoots(caCert); err != nil {
 			return sshKnownHostsOptions{}, err
@@ -599,7 +596,7 @@ func sshKnownHosts(args []string) error {
 	address := flags.String("address", "", "the OpenBAO API for openbao: entries, e.g. https://openbao.example:8200 "+
 		"(default: $"+envOpenBAOAddress+", then $"+envVaultAddress+")")
 	caCert := flags.String("ca-cert", "", "a PEM bundle to trust for these fetches, added to the system's roots "+
-		"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+")")
+		"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+", then the trust roots login saved)")
 	if err := flags.Parse(args); err != nil {
 		return usageError{err}
 	}

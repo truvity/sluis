@@ -131,13 +131,14 @@ A restore asks the audit trail whether a backup is genuine, because the archive 
 | Detail | Behavior |
 |---|---|
 | Endpoint | `GET /.well-known/sluis-configuration` on the issuer |
-| Callers | A person signed in at `sluisctl`: the access token of a live, non-agent session at that client. Anyone else, and an issuer without `console.backup`, gets `404` |
+| Callers | A person signed in at `sluisctl`: the access token of a live, non-agent session at that client. Anyone else, and an issuer with neither `console.backup` nor `console.trust.roots`, gets `404` |
 | `issuer` | The issuer's URL |
 | `instance` | `instance`, else `release`, else `sluis`. `restore start --confirm` must equal it |
 | `backup.endpoint`, `restore.endpoint` | A URI whose scheme names the transport. `arn:aws:lambda:<region>:<account>:function:<name>` is the only one `sluisctl` reaches. `k8s://` and `https://` are reserved, and refused as a usage error |
 | `region` | The region of a Lambda endpoint |
+| `trust.roots` | From `console.trust.roots`, read again when the file changes; absent without it. `pem`: the CA certificates, re-encoded. `certificates`: per certificate, in order, `sha256` (of the DER, lowercase hex) and `subject` (RFC 2253). See [trust roots](sluisctl.md#trust-roots) |
 | Not listed | A bare function name in `console.backup.function`, and `console.backup.url`: a laptop cannot invoke either |
-| `sluisctl` | `login` saves the document in `backup:` of `config.yaml`. A direct command fetches it again, and falls back to the saved copy with a note on stderr |
+| `sluisctl` | `login` saves the document in `backup:` of `config.yaml`, and `trust.roots` beside it. A direct command fetches it again, and falls back to the saved copy with a note on stderr |
 
 ## Runs
 

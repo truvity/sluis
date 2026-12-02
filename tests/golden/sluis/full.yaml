@@ -343,6 +343,8 @@ data:
     console:
       client: access-console
       origin: https://access.example
+      trust:
+        roots: /var/run/sluis/trust-roots/roots.pem
     directory:
       workspaces:
       - admin: admin@acme.example
@@ -876,7 +878,7 @@ spec:
       annotations:
         # Each document is read once, at start: a change to it, or to the
         # policy, is a rollout.
-        checksum/config: ee61e281d7d33e0699162761850ee17980d6ea60000a2ad429d1aafe48c33da0
+        checksum/config: 0a1b0c67bbb288c8400fe32ea6f1d5436bdb779d19d328e902631e1c9cea20ae
         checksum/policy: a80b98d0e4732ec3ba937e34ad835c89d481f4504e953c7739f0de00efe2d24e
         example.com/scrape: "false"
     spec:
@@ -928,6 +930,13 @@ spec:
             - name: signing-key
               mountPath: /var/run/access-issuer/signing-key
               readOnly: true
+            # The private roots the issuer hands a signed-in sluisctl
+            # (config.console.trust.roots). A directory, not a subPath, so
+            # a change to the ConfigMap reaches the file and the issuer
+            # reads it again without a restart.
+            - name: trust-roots
+              mountPath: /var/run/sluis/trust-roots
+              readOnly: true
             # The token a call to github carries, minted for its audience.
             - name: call-github
               mountPath: /var/run/secrets/sluis/github
@@ -975,6 +984,12 @@ spec:
         - name: signing-key
           secret:
             secretName: sluis-signing-key
+        - name: trust-roots
+          configMap:
+            name: private-roots
+            items:
+              - key: bundle.pem
+                path: roots.pem
         - name: call-github
           projected:
             sources:

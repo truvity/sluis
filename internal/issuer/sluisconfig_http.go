@@ -3,11 +3,14 @@ package issuer
 import (
 	"context"
 	"net/http"
+
+	"github.com/truvity/sluis/internal/trustroots"
 )
 
 // SluisConfigurationPath is where a signed-in caller learns where the
-// installation's backup and restore functions are, so that `sluisctl login`
-// can save the addresses and nobody types them. It is not OpenID discovery
+// installation's backup and restore functions are, and which private roots to
+// trust for its services, so that `sluisctl login` can save them and nobody
+// types them. It is not OpenID discovery
 // (that stays at `/.well-known/openid-configuration` and is public): this
 // document is about the installation, and it is served only to a person signed
 // in at the CLI (see [Storage.CLISubject]); anyone else gets a 404.
@@ -32,6 +35,17 @@ type SluisConfiguration struct {
 	Region  string               `json:"region,omitempty"`
 	Backup  *SluisConfigEndpoint `json:"backup,omitempty"`
 	Restore *SluisConfigEndpoint `json:"restore,omitempty"`
+	// Trust is what a laptop should trust for the installation's services
+	// (`console.trust`); the issuer fills it in from [Issuer.UseTrustRoots].
+	Trust *SluisConfigTrust `json:"trust,omitempty"`
+}
+
+// SluisConfigTrust is the document's `trust`.
+type SluisConfigTrust struct {
+	// Roots is the bundle of private roots, as PEM and per certificate its
+	// SHA-256 fingerprint and subject. No signature covers it: it is as good
+	// as the TLS connection to the issuer and the sign-in that read it.
+	Roots *trustroots.Bundle `json:"roots,omitempty"`
 }
 
 // SluisConfigEndpoint is one function's address.
@@ -45,16 +59,32 @@ type SluisConfigEndpoint struct {
 // nothing to say.
 func (i *Issuer) UseConfiguration(c SluisConfiguration) { i.sluisConfig.Store(&c) }
 
-func (i *Issuer) sluisConfiguration() (SluisConfiguration, bool) {
+// UseTrustRoots gives the document its `trust.roots`: current is asked on
+// every request, so a bundle that changes on disk is served without a restart.
+// It alone is enough for the path to answer: an installation with roots and no
+// backup functions still has something to say.
+func (i *Issuer) UseTrustRoots(current func(context.Context) trustroots.Bundle) {
+	i.trustRoots.Store(&current)
+}
+
+func (i *Issuer) sluisConfiguration(ctx context.Context) (SluisConfiguration, bool) {
 	if i == nil {
 		return SluisConfiguration{}, false
 	}
-	p := i.sluisConfig.Load()
-	if p == nil {
+	p, roots := i.sluisConfig.Load(), i.trustRoots.Load()
+	if p == nil && roots == nil {
 		return SluisConfiguration{}, false
 	}
-	out := *p
+	var out SluisConfiguration
+	if p != nil {
+		out = *p
+	}
 	out.Issuer = i.Config().URL
+	if roots != nil {
+		if b := (*roots)(ctx); len(b.Roots) > 0 {
+			out.Trust = &SluisConfigTrust{Roots: &b}
+		}
+	}
 	return out, true
 }
 
@@ -71,7 +101,7 @@ func sluisConfigurationHandler(iss *Issuer, allowed func(context.Context, string
 			http.Error(w, "this endpoint answers GET", http.StatusMethodNotAllowed)
 			return
 		}
-		doc, ok := iss.sluisConfiguration()
+		doc, ok := iss.sluisConfiguration(r.Context())
 		if bearer := bearerFrom(r); !ok || bearer == "" || !allowed(r.Context(), bearer) {
 			http.NotFound(w, r)
 			return

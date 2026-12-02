@@ -201,6 +201,11 @@ sluis.checks: everything the service's config must agree with.
   projected token and trusts the CA bundle the chart mounts: one
   bundle, one audience. The settings say where the chart mounts them.
 */ -}}
+{{- /*
+  The private roots the issuer hands a signed-in sluisctl: the config names the
+  file, and the chart mounts console.trustRoots' ConfigMap key there.
+*/ -}}
+{{- include "sluis.expectPath" (dict "key" "config.console.trust.roots" "got" (dig "console" "trust" "roots" "" $c) "want" "/var/run/sluis/trust-roots/roots.pem" "source" "console.trustRoots.configMap" "present" (not (empty .Values.console.trustRoots.configMap))) -}}
 {{- $secretsOpenbao := eq (dig "adapters" "secrets" "adapter" "" $c) "openbao" -}}
 {{- if $secretsOpenbao -}}
 {{- $set := dig "adapters" "secrets" "settings" dict $c -}}

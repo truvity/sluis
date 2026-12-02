@@ -73,6 +73,8 @@ config:
   console:
     origin: https://access.example
     client: access-console
+    trust:
+      roots: /var/run/sluis/trust-roots/roots.pem
   oauthClient:
     secretName: sign-in-client
     idKey: id
@@ -287,6 +289,9 @@ tolerations:
 
 console:
   mount: /console
+  trustRoots:
+    configMap: private-roots
+    key: bundle.pem
 # The controllers run in their own modules (decision D-v176-9).
 modules:
   github:
