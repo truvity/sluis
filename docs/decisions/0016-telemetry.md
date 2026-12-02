@@ -39,7 +39,7 @@ What is built: the kinds `LogSettings` and `LogLevelOverride` are in the kind re
 ### The correlation id
 
 - **`entry` gives every request a correlation id** (a random UUID version 4), returns it to the caller in a response header, and passes it in the metadata of every internal call the request causes. A client cannot choose it. A support question with the id finds the records of the request.
-- **The header is `Atoom-Correlation-Id`.** The old name `Sluis-Correlation-Id` is accepted for one release. Built: the kits send the new name since atoom's 0.7.0 ([call context](https://github.com/truvity/atoom/blob/master/docs/call-context.md)), and the old name is read until atoom removes it.
+- **The header is `Atoom-Correlation-Id`.** The old name `Sluis-Correlation-Id` was accepted for one release. Built: the kits send the new name since atoom's 0.7.0 ([call context](https://github.com/truvity/atoom/blob/master/docs/call-context.md)), and since atoom's 0.14.0 a server reads the new name only.
 
 ### Metric names
 

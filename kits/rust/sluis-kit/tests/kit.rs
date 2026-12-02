@@ -495,54 +495,6 @@ fn the_correlation_header_is_atoom_correlation_id() {
     assert_eq!(sluis_kit::HEADER_CORRELATION, "atoom-correlation-id");
 }
 
-/// The overlap guard of the rename: a peer of an older release still sends `Sluis-Correlation-Id`, and
-/// atoom's server reads it after the new name until atoom removes it. This test fails on the atoom release
-/// that drops the old name; it is then deleted with the old name.
-#[tokio::test]
-async fn a_peer_that_sends_the_old_correlation_header_is_still_read() {
-    let dir = tempfile::tempdir().unwrap();
-    let sb = sock(&dir, "old-b.sock");
-    let b = start(
-        &sb,
-        "store",
-        Allow::Exact("policy"),
-        Some(("policy", 0)),
-        0,
-        Duration::from_secs(30),
-        None,
-    );
-    wait_for(&sb).await;
-    let sa = sock(&dir, "old-a.sock");
-    let a = start(
-        &sa,
-        "store",
-        Allow::Exact("policy"),
-        Some(("policy", 0)),
-        0,
-        Duration::from_secs(30),
-        Some(b.client.clone()),
-    );
-    wait_for(&sa).await;
-    let opts = CallOptions::default()
-        .with_timeout(Duration::from_secs(3))
-        .with_header("sluis-correlation-id", "old-name-peer");
-    store_client(&a)
-        .get_with_options(GetRequest::default(), opts)
-        .await
-        .unwrap();
-    assert_eq!(
-        a.seen.lock().unwrap().correlation.as_deref(),
-        Some("old-name-peer")
-    );
-    assert_eq!(
-        b.seen.lock().unwrap().correlation.as_deref(),
-        Some("old-name-peer"),
-        "passed on to the nested call under the new name"
-    );
-    a.stop().await;
-    b.stop().await;
-}
-
 #[tokio::test]
 async fn a_correlation_id_that_is_not_1_to_64_of_alnum_dash_underscore_is_dropped() {
     let dir = tempfile::tempdir().unwrap();
