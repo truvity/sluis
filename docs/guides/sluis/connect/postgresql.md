@@ -4,7 +4,7 @@ Reach PostgreSQL, CloudNativePG included, with a client certificate from OpenBAO
 
 ## Before you start
 
-- The PKI's CA can differ from the CA that signed the server's certificate. Name the server's root in `sslrootcert` or `PGSSLROOTCERT`.
+- The server's certificate may chain to another root than yours. `PGSSLROOTCERT` defaults to the private trust bundle (`--server-roots`, `$SLUISCTL_PG_ROOTS`, then `$BAO_CACERT`).
 - PostgreSQL ignores revocation unless `ssl_crl_file` or `ssl_crl_dir` is set. A certificate works until it expires, so keep `max_ttl` short.
 - PostgreSQL 18 native OAuth does not work: the issuer serves no device authorization grant.
 
@@ -23,7 +23,7 @@ The common name is your identity unless `--common-name` overrides it. A cached c
 | `PGSSLCERT`, `PGSSLKEY` | the certificate and key, always |
 | `PGUSER` | the certificate's common name |
 | `PGSSLMODE` | `verify-full` |
-| `PGSSLROOTCERT` | `client-ca.crt`; skipped when the role returned no CA |
+| `PGSSLROOTCERT` | The server-roots bundle; with none known, `client-ca.crt`; skipped when neither exists |
 
 `sluisctl` sets the last three only when you have not: `-U`, `user=` or a service file wins. Other arguments pass through.
 

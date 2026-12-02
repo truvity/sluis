@@ -92,6 +92,7 @@ sluisctl pg   --address https://openbao.example:8200 -ns staging -- pg_dump orde
 | `--ca-cert` | `$BAO_CACERT`, then `$VAULT_CACERT` | PEM bundle added to system roots |
 | `-ns` | `$BAO_NAMESPACE`, then `$VAULT_NAMESPACE` | Namespace of the PKI mount, where the certificate is signed |
 | `--login-ns` | `-ns`, then `$SLUISCTL_BAO_LOGIN_NAMESPACE` | Login namespace; `-ns` or a parent |
+| `--server-roots` | `$SLUISCTL_PG_ROOTS`, then the `--ca-cert` file | The bundle psql trusts for the server's certificate (`PGSSLROOTCERT`) |
 | `-role` | `db-client` | PKI role |
 | `-mount` | `pki` | PKI mount |
 | `--common-name` | The signed-in identity | Requested common name |
@@ -113,11 +114,11 @@ The login is `bao`'s and shares its cache, keyed by address, login namespace, mo
 | Variable | Set |
 |---|---|
 | `PGSSLCERT`, `PGSSLKEY` | Always |
-| `PGSSLROOTCERT`, `PGSSLMODE=verify-full`, `PGUSER` (the certificate's common name) | Only when absent, so `-U`, `user=` and a libpq service file still win. `PGSSLROOTCERT` is skipped when no `client-ca.crt` was written; the PKI CA may differ from the server's CA |
+| `PGSSLROOTCERT`, `PGSSLMODE=verify-full`, `PGUSER` (the certificate's common name) | Only when absent, so `-U`, `user=` and a libpq service file still win. `PGSSLROOTCERT` is the `--server-roots` bundle (by default the OpenBAO CA file, the installation's private trust bundle); with no bundle known it falls back to `client-ca.crt`, and is skipped when that was not written either |
 
 | Code | When |
 |---|---|
-| `2` | Unknown flag before `--`; no address; bad CA bundle; empty `--audience`; `pg` without a command; `--login-ns` not covering `-ns` |
+| `2` | Unknown flag before `--`; no address; bad CA bundle; unreadable `--server-roots`; empty `--audience`; `pg` without a command; `--login-ns` not covering `-ns` |
 | `3` | Not signed in |
 | `4` | The issuer refused the exchange, or OpenBAO refused the login or the sign |
 | `5` | No command (or `psql`) on `PATH`; issuer or OpenBAO unreachable |

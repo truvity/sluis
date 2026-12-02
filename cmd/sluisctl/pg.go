@@ -64,6 +64,14 @@ type pgRequest struct {
 	caCert  string
 	roots   *x509.CertPool
 
+	// serverRoots is the PEM bundle the client trusts for the DATABASE
+	// SERVER's certificate (PGSSLROOTCERT, when the caller set none):
+	// --server-roots, else $SLUISCTL_PG_ROOTS, else the OpenBAO CA file
+	// above. An installation's private trust bundle holds every root its
+	// servers chain to, the next generation's included, while the chain
+	// returned with the client certificate holds only the client's own.
+	serverRoots string
+
 	// ns is the OpenBAO namespace the PKI mount lives in, and where the
 	// certificate is SIGNED -- the flag is spelled short, mirroring bao's
 	// own `-namespace`.
@@ -100,6 +108,9 @@ func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 	flags.StringVar(&request.caCert, "ca-cert", "",
 		"a PEM bundle to trust for the OpenBAO connection, added to the system's roots "+
 			"(default: $"+envOpenBAOCACert+", then $"+envVaultCACert+")")
+	flags.StringVar(&request.serverRoots, "server-roots", "",
+		"a PEM bundle psql trusts for the database server's certificate, when PGSSLROOTCERT is not set "+
+			"(default: $"+envPgServerRoots+", then the --ca-cert file)")
 	flags.StringVar(&request.ns, "ns", "",
 		"the OpenBAO namespace the PKI mount lives in (default: $"+envOpenBAONamespace+", then $"+envVaultNamespace+")")
 	var loginNS string
@@ -134,6 +145,17 @@ func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 		}
 		request.roots = roots
 	}
+	if request.serverRoots = strings.TrimSpace(request.serverRoots); request.serverRoots == "" {
+		request.serverRoots = firstEnv(envPgServerRoots)
+	}
+	if request.serverRoots == "" {
+		request.serverRoots = request.caCert
+	}
+	if request.serverRoots != "" {
+		if _, err := os.Stat(request.serverRoots); err != nil {
+			return pgRequest{}, nil, badUsage("the server roots %s cannot be read: %v", request.serverRoots, err)
+		}
+	}
 
 	if request.ns = strings.TrimSpace(request.ns); request.ns == "" {
 		request.ns = firstEnv(envOpenBAONamespace, envVaultNamespace)
@@ -155,6 +177,10 @@ func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 // `--role` does not say otherwise -- the same name `sluisctl credential
 // db` always used.
 const defaultDBRole = "db-client"
+
+// envPgServerRoots names the bundle `sluisctl pg`/`psql` trust for the
+// database server's certificate when --server-roots is not given.
+const envPgServerRoots = "SLUISCTL_PG_ROOTS"
 
 // runPg mints (or reuses) the certificate and hands the command to
 // runChild, which takes over this process the same way `sluisctl bao`
@@ -181,7 +207,7 @@ func runPg(request pgRequest, command []string) error {
 		return err
 	}
 
-	return runChild(binary, command[1:], pgChildEnv(base, issued.Parsed.Subject.CommonName, issued.Authority != ""))
+	return runChild(binary, command[1:], pgChildEnv(base, issued.Parsed.Subject.CommonName, issued.Authority != "", request.serverRoots))
 }
 
 // certReuseMargin is how much life a cached Postgres client certificate
@@ -365,18 +391,26 @@ func mintedInfo(issued leaf) {
 // the CA that signed the DATABASE SERVER's own certificate; a server
 // behind a different CA needs its root named some other way (a
 // repository's own service file `sslrootcert=`, or the caller's own
-// PGSSLROOTCERT), and this must not shadow that. It is also skipped
+// PGSSLROOTCERT), and this must not shadow that.
+// When the caller set none, the server roots come first (--server-roots,
+// $SLUISCTL_PG_ROOTS, else the OpenBAO CA file: the installation's
+// private trust bundle, every root its servers chain to). The client
+// chain is only the fallback when no bundle is known at all. It is also skipped
 // entirely when no CA file was written at all (hasCA false: the role
 // returned no chain and no issuing certificate to write), rather than
 // pointed at a file that does not exist. PGSSLMODE follows the same
 // rule as PGSSLROOTCERT, for the same reason: `verify-full` against the
 // wrong root is not what a caller who already chose their own mode or
 // root asked for.
-func pgChildEnv(base, commonName string, hasCA bool) []string {
+func pgChildEnv(base, commonName string, hasCA bool, serverRoots string) []string {
 	env := os.Environ()
 	env = setEnv(env, "PGSSLCERT", base+".crt")
 	env = setEnv(env, "PGSSLKEY", base+".key")
-	if hasCA && envValue(env, "PGSSLROOTCERT") == "" {
+	switch {
+	case envValue(env, "PGSSLROOTCERT") != "":
+	case serverRoots != "":
+		env = setEnv(env, "PGSSLROOTCERT", serverRoots)
+	case hasCA:
 		env = setEnv(env, "PGSSLROOTCERT", base+"-ca.crt")
 	}
 	if envValue(env, "PGSSLMODE") == "" {
