@@ -1444,7 +1444,7 @@ requirements:
     issues: [862]
     tests: [kits/go/registry/itemport_test.go]
     verification:
-      - {kind: integration-test, ref: "TestItemPortSeesItemsOnly in kits/go/registry: ItemService has exactly Get, Query, Transact, TailLog, Capabilities and the optional counter Add; no field names a kind; each message has its field set pinned"}
+      - {kind: integration-test, ref: "TestItemPortSeesItemsOnly in kits/go/registry: ItemService has exactly Get, Query, Transact, TailLog, Capabilities, Add; no field names a kind; each message has its field set pinned"}
   - id: REQ-DATA-070
     area: DATA
     statement: "A config source driver MUST return the bytes and a version label without parsing them."
