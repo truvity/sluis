@@ -1,3 +1,11 @@
+## v1.88.4
+
+A patch release: `sluisctl pg`/`psql` trust the installation's private trust bundle for the database server's certificate, so a server under another private root than the client's verifies (#2029, fixes #2028), and the non-major dependency updates.
+
+### Fixed
+
+- **`sluisctl psql` verifies the server against the server-roots bundle.** With no `PGSSLROOTCERT` of the caller's, it pointed psql at the chain returned with the client certificate, and a database server whose certificate chains to another private root failed `verify-full`. It now names the server-roots bundle: `--server-roots`, then `$SLUISCTL_PG_ROOTS`, then the OpenBAO CA file (`--ca-cert`, `$BAO_CACERT`); the client chain is the fallback only when no bundle is known, and the caller's own `PGSSLROOTCERT`, `PGSSLMODE` or `sslrootcert=` still wins. Upgrade notes: none; set `PGSSLROOTCERT` by hand on older versions.
+
 ## v1.88.3
 
 A patch release: `config.FromAccess` with `GenerateSecrets` no longer gives a `private_key_jwt` client a secret, so an installation that declares one loads (#1986), and the non-major dependency updates. v1.88.2 was tagged before its release commit and never released; use v1.88.3.
