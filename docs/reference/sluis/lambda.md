@@ -89,6 +89,7 @@ One immutable layer, `<prefix>-config`, mounted last. A policy change needs a ma
 /opt/sluis/sluis.yaml               the service document (`sluis/v3`, controllers included)
 /opt/sluis/policy.yaml              the policy document `policy.file` names
 /opt/sluis/verify-keys/<index>.pem  with `VerifyOnly`, the public keys `signingKey.verifyOnly` names
+/opt/sluis/trust-roots.pem          with `TrustRoots`, the bundle `console.trust.roots` names
 ```
 
 The library renders both from `LambdaArgs.Installation` ([inputs](pulumi-library.md#inputs-lambdaargs)) and writes these keys. A document that sets them is refused.
@@ -102,6 +103,7 @@ The library renders both from `LambdaArgs.Installation` ([inputs](pulumi-library
 | State secret name under `signingKey.kms` or `signingKey.kmsWrapped` | Generated |
 | `adapters.trigger.settings.github`, `.slack` | With `invoke`: this function |
 | `signingKey.verifyOnly` | From `VerifyOnly`: `file` under `/opt/sluis/verify-keys/`, `kid`, `alg`, `until` (RFC 3339) |
+| `console.trust.roots` | With `TrustRoots`: `/opt/sluis/trust-roots.pem` (`TrustRootsPath`) |
 
 ```yaml
 # /opt/sluis/sluis.yaml

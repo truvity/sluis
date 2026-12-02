@@ -14,7 +14,7 @@ See the [contract](https://github.com/truvity/openbao/blob/master/docs/integrati
 
 ### 1. Declare the policy
 
-Declare one exchange client and one group per thing that may be minted:
+Declare one exchange client and one group per mintable thing:
 
 ```yaml
 groups:
@@ -32,13 +32,13 @@ Group names follow the [naming rule](../../../concepts/sluis/trust.md#naming).
 
 ### 2. Configure the manager
 
-- A JWT auth mount per namespace with `bound_audiences: [openbao]`. `sluisctl` logs in on mount `jwt-roster` as role `roster`; `--mount` and `--login-role` override them.
+- A JWT auth mount per namespace with `bound_audiences: [openbao]`. `sluisctl` logs in on mount `jwt-roster` as role `roster` (legacy identifiers, renamed in v1.75–v1.76); `--mount` and `--login-role` override them.
 
 - An SSH CA per environment and a role per group: `allow_user_certificates: true`, `allow_host_certificates: false`, `allowed_users`, `allow_user_key_ids: false`, short `ttl` and `max_ttl`. Set `key_id_format` to the token's display name.
 
 - PKI roles `db-client` and `client` at `pki/sign/<role>`: `key_type: ec`, `key_bits: 384`, client-auth key usage only, a short `max_ttl`. The database role takes the subject as common name. The machine role sets the SAN the consumer matches.
 
-- Policies that grant the sign path only, with no `read` or `list` on role paths, and an audit device.
+- Policies granting only the sign path (no `read` or `list` on role paths), and an audit device.
 
 ### 3. Use it
 
@@ -51,7 +51,7 @@ sluisctl bao --address https://openbao.example:8200 write -ns=staging -field=sig
     ssh/sign/user public_key=@key.pub > key-cert.pub
 ```
 
-`--address`, `BAO_ADDR` or `VAULT_ADDR` must name the manager. `bao`'s own `-role` is `user` by default, `admin` for the administering account.
+`--address`, `BAO_ADDR` or `VAULT_ADDR` must name the manager. `bao`'s `-role` defaults to `user`; `admin` for the administering account.
 
 A private root defaults to the [trust roots](../../../reference/sluis/sluisctl.md#trust-roots) `login` saved; `--ca-cert <file>` or `BAO_CACERT` wins. Put sluisctl's flags before the `bao` subcommand, `bao`'s after. `sluisctl bao --forget` revokes and clears the cached token.
 
@@ -69,7 +69,7 @@ SLUISCTL_BAO_LOGIN_NAMESPACE=<env> sluisctl bao kv get -ns=<env>/<project> -moun
 
 ## In a job
 
-The same commands run in a GitHub Actions job with `id-token: write`; the `ci` rules decide the groups ([GitHub Actions](github-actions.md)). A job has no ssh-agent: use `write ... > key-cert.pub`.
+The same commands run in a GitHub Actions job with `id-token: write`; `ci` rules decide the groups ([GitHub Actions](github-actions.md)). A job has no ssh-agent: use `write ... > key-cert.pub`.
 
 ## Decided in
 
