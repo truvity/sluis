@@ -111,10 +111,9 @@ sync() {
     (cd tools/release/packages && go mod tidy)
     # So is the AuditLog renderer (tools/auditlog), which requires this module too.
     (cd tools/auditlog && go mod tidy)
-    local crate
-    while IFS= read -r crate; do
-        cargo update -p "$crate"
-    done < <(sed -n -E 's/^(atoom-[a-z-]+) = \{ git = .*/\1/p' Cargo.toml)
+    # Cargo.lock: the workspace's atoom crates move to the tag and nothing else does. `cargo update -p <crate>` would be ambiguous
+    # while the audit emitter holds a second copy of an atoom crate at another release (Cargo.toml, audit-emitter).
+    cargo update --workspace
     echo "atoom: moved to $tag (${commit:0:12}); now run: just proto-gen"
 }
 
