@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -182,9 +183,13 @@ func colonHex(raw []byte) string {
 }
 
 // writeLeaf writes the three files every consumer of a client
-// certificate ends up needing, under one name.
+// certificate ends up needing, under one name. The certificate file
+// carries the leaf followed by the issuing chain without its root
+// (clientChain), so a TLS client such as libpq presents the whole path
+// and a server needs only the roots: a rotation of the issuing CA then
+// asks nothing of the servers' client-CA bundles.
 func writeLeaf(base string, issued leaf) error {
-	if err := writeSecret(base+".crt", []byte(issued.Certificate+"\n")); err != nil {
+	if err := writeSecret(base+".crt", []byte(clientChain(issued.Certificate, issued.Authority))); err != nil {
 		return err
 	}
 	if err := writeSecret(base+".key", []byte(issued.Key+"\n")); err != nil {
@@ -252,4 +257,33 @@ func replaceFile(path string, body []byte, mode os.FileMode) error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
+}
+
+// clientChain is the leaf, then every certificate of the authority's
+// chain that is not self-signed, each once and in the order returned:
+// the intermediates a server needs to build the path to a root it
+// trusts. A chain that cannot be read leaves the leaf alone, as before.
+func clientChain(certificate, authority string) string {
+	out := strings.TrimSpace(certificate) + "\n"
+	seen := map[string]bool{}
+	rest := []byte(authority)
+	for {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			return out
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		parsed, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return strings.TrimSpace(certificate) + "\n"
+		}
+		if bytes.Equal(parsed.RawSubject, parsed.RawIssuer) || seen[string(block.Bytes)] {
+			continue
+		}
+		seen[string(block.Bytes)] = true
+		out += string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: block.Bytes}))
+	}
 }
