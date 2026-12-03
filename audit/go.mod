@@ -18,13 +18,13 @@ require (
 	github.com/aws/smithy-go v1.28.5
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
-	github.com/jackc/pgx/v5 v5.11.0
+	github.com/jackc/pgx/v5 v5.13.0
 	github.com/klauspost/compress v1.20.3
 	github.com/lestrrat-go/jwx/v4 v4.5.0
 	github.com/nats-io/nats-server/v2 v2.15.1
 	github.com/nats-io/nats.go v1.54.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	github.com/truvity/cnpg/v2 v2.43.1
+	github.com/truvity/cnpg/v2 v2.44.0
 	github.com/truvity/gateway-auth v0.7.1
 	github.com/truvity/gemaal v0.26.7
 	github.com/truvity/policy v1.57.1
@@ -74,7 +74,7 @@ require (
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.31.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/lestrrat-go/dsig v1.4.0 // indirect
 	github.com/lestrrat-go/option/v3 v3.0.0-alpha1 // indirect
 	github.com/minio/highwayhash v1.0.4 // indirect
