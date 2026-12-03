@@ -67,9 +67,11 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0004](0004-the-data-model.md) | Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer | core | Accepted |
 | [0005](0005-the-store.md) | store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration | core | Accepted |
 | [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted; partly superseded by 0062 |
+| [0064](0064-on-aws-a-data-key-is-wrapped-by-ecdh-to-a-kms-key-agreement-key.md) | On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key | core | Proposed |
 | [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted |
 | [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted |
 | [0058](0058-the-operators-tenant-is-its-own.md) | The operator's tenant is the boundary's default tenant and is never a customer's tenant | core | Accepted |
+| [0063](0063-on-dynamodb-a-store-role-reaches-only-its-boundarys-partitions.md) | On DynamoDB a store@ role reaches only its own boundary's partitions, so an L2 prefix is held by the engine, and tenants stay separated by the store's rules and their keys | core | Proposed |
 
 ### Identity, tokens and sessions
 
