@@ -71,7 +71,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted |
 | [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted |
 | [0058](0058-the-operators-tenant-is-its-own.md) | The operator's tenant is the boundary's default tenant and is never a customer's tenant | core | Accepted |
-| [0063](0063-on-dynamodb-a-store-role-reaches-only-its-boundarys-partitions.md) | On DynamoDB a store@ role reaches only its own boundary's partitions, so an L2 prefix is held by the engine, and tenants stay separated by the store's rules and their keys | core | Proposed |
+| [0063](0063-on-dynamodb-each-boundary-from-l2-has-a-table-of-its-own.md) | On DynamoDB each boundary from L2 has a table of its own, and its store@ role reaches only that table | core | Proposed |
 
 ### Identity, tokens and sessions
 
