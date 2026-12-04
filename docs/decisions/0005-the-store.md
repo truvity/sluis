@@ -1,6 +1,6 @@
 # 0005 — store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0063
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).

@@ -65,13 +65,13 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
 | [0004](0004-the-data-model.md) | Data is kinds that sluis declares in the state registry, each with an address, one storage class, a treatment, a profile and one writer | core | Accepted |
-| [0005](0005-the-store.md) | store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration | core | Accepted |
-| [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted; partly superseded by 0062 |
-| [0064](0064-on-aws-a-data-key-is-wrapped-by-ecdh-to-a-kms-key-agreement-key.md) | On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key | core | Proposed |
+| [0005](0005-the-store.md) | store@ is the thin host of atoom's state block: it holds every storage credential, selects the stores of each class, enforces sluis's rules and supplies signed configuration | core | Accepted; partly superseded by 0063 |
+| [0006](0006-keys-and-sealing.md) | key@ hosts atoom's seal block: it holds a boundary's keys, seals, opens and signs in place, with five data keys per tenant and one key per purpose and algorithm | core | Accepted; partly superseded by 0064 |
+| [0064](0064-on-aws-a-data-key-is-wrapped-by-ecdh-to-a-kms-key-agreement-key.md) | On AWS a data key is wrapped by ECDH to a KMS key-agreement key, as on a card, and a boundary has no symmetric KMS key | core | Accepted |
 | [0007](0007-policy-and-sealed-grants.md) | Policy is Cedar in a Rust actor over four layers, and every tenant-scoped write carries a grant that policy sealed | core | Accepted |
-| [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted |
+| [0008](0008-boundaries-and-tenants.md) | A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own | core | Accepted; partly superseded by 0063 |
 | [0058](0058-the-operators-tenant-is-its-own.md) | The operator's tenant is the boundary's default tenant and is never a customer's tenant | core | Accepted |
-| [0063](0063-on-dynamodb-each-boundary-from-l2-has-a-table-of-its-own.md) | On DynamoDB each boundary from L2 has a table of its own, and its store@ role reaches only that table | core | Proposed |
+| [0063](0063-on-dynamodb-each-boundary-from-l2-has-a-table-of-its-own.md) | On DynamoDB each boundary from L2 has a table of its own, and its store@ role reaches only that table | core | Accepted |
 
 ### Identity, tokens and sessions
 
@@ -100,7 +100,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | [0050](0050-the-exchanged-token-carries-the-context-realms-pairwise-subject.md) | The token of an infrastructure exchange carries the context realm's pairwise subject, and any subject of sluis's own is derived per boundary | core | Accepted |
 | [0051](0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what.md) | Exchange targets resource clients only, for every subject alike, and policy decides who gets what; only staff and operators sign in to sluis; the KV core is built now | core | Accepted; partly superseded by 0053 |
 | [0053](0053-the-limit-counter-is-keyed-by-customer-and-product-and-sluis-never-uses-the-organisation.md) | The limit counter is keyed by the customer and the product, or by the tenant and the client, and sluis never uses the organisation | core | Accepted |
-| [0032](0032-customer-identity-installations.md) | Customers sign in through the upstream identity provider, realms follow boundaries, and a customer-identity installation serves one boundary whose tenants each have their own data keys | customer identity | Accepted; partly superseded by 0051 |
+| [0032](0032-customer-identity-installations.md) | Customers sign in through the upstream identity provider, realms follow boundaries, and a customer-identity installation serves one boundary whose tenants each have their own data keys | customer identity | Accepted; partly superseded by 0064 |
 
 ### Integrations and the console
 
@@ -118,7 +118,7 @@ The records, grouped in reading order. The Layer column is the record's own `Lay
 | ADR | Decision | Layer | Status |
 |-----|----------|-------|--------|
 | [0009](0009-export.md) | exporter@ publishes the kinds marked exportable to destinations outside sluis, never to a secret source | core | Accepted |
-| [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted |
+| [0010](0010-backup-and-recovery.md) | A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery | core | Accepted; partly superseded by 0064 |
 | [0047](0047-kv-is-a-core-service-of-stores-that-no-tenant-owns.md) | KV is a core service of stores that no tenant owns: policy decides by path, each store has its own data key, and External Secrets reads it through a Vault KV v2 subset | core | Accepted; partly superseded by 0049 |
 | [0049](0049-ssm-stays-the-only-secret-store-for-now.md) | SSM stays the only secret store for now, and External Secrets reading sluis KV is a later option | core | Accepted; partly superseded by 0051 |
 | [0046](0046-limits-on-the-request-path-and-usage-in-audit.md) | Limits are checked on the request path, balances live in the product, and usage records go to audit | core | Accepted; partly superseded by 0053 |
