@@ -860,7 +860,7 @@ requirements:
   - id: REQ-PKI-060
     area: PKI
     statement: "The issuer's discovery document for the CLI MUST carry, as trust.roots, the PEM bundle of private roots that the installation setting names, with the SHA-256 fingerprint of the DER certificate and the subject of each root."
-    rationale: "A person's machine learns the roots that the installation's servers chain to from the issuer it already signs in to, and the fingerprints let an operator compare them with the deployment's committed roots (ADR 0063)."
+    rationale: "A person's machine learns the roots that the installation's servers chain to from the issuer it already signs in to, and the fingerprints let an operator compare them with the deployment's committed roots (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned
@@ -873,7 +873,7 @@ requirements:
   - id: REQ-PKI-061
     area: PKI
     statement: "The issuer MUST serve trust.roots only to a signed-in CLI, on the same terms as the rest of its discovery document for the CLI."
-    rationale: "The bundle is part of that document and needs no channel of its own, and its integrity rests on the authenticated document over the issuer's public TLS (ADR 0063)."
+    rationale: "The bundle is part of that document and needs no channel of its own, and its integrity rests on the authenticated document over the issuer's public TLS (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned
@@ -886,7 +886,7 @@ requirements:
   - id: REQ-PKI-062
     area: PKI
     statement: "The CLI MUST replace its saved bundle of private roots with the trust.roots of the issuer at every login."
-    rationale: "A login is when the CLI reads the document, so a root that enters the bundle reaches every machine within one session lifetime (ADR 0063)."
+    rationale: "A login is when the CLI reads the document, so a root that enters the bundle reaches every machine within one session lifetime (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned
@@ -899,7 +899,7 @@ requirements:
   - id: REQ-PKI-063
     area: PKI
     statement: "The CLI MUST use its saved bundle of private roots as the default trust for the OpenBao connection and for the certificate of a database server."
-    rationale: "A database server may chain to another private root than the client certificate, so the chain returned with the client certificate is not enough to verify it (ADR 0063)."
+    rationale: "A database server may chain to another private root than the client certificate, so the chain returned with the client certificate is not enough to verify it (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned
@@ -912,7 +912,7 @@ requirements:
   - id: REQ-PKI-064
     area: PKI
     statement: "An explicit flag, environment variable or libpq setting that names the trust for a connection MUST take precedence over the CLI's saved bundle of private roots."
-    rationale: "The saved bundle is a default, and a caller who names the trust for a connection has chosen it (ADR 0063)."
+    rationale: "The saved bundle is a default, and a caller who names the trust for a connection has chosen it (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned
@@ -925,7 +925,7 @@ requirements:
   - id: REQ-PKI-065
     area: PKI
     statement: "An operator MUST add a root to the bundle of private roots at least one full session lifetime before any server presents a certificate that chains to it."
-    rationale: "The CLI saves the bundle only at login, so a machine signed in just before the root entered learns it only at its next login, at most one session lifetime later (ADR 0063)."
+    rationale: "The CLI saves the bundle only at login, so a machine signed in just before the root entered learns it only at its next login, at most one session lifetime later (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned
@@ -939,7 +939,7 @@ requirements:
   - id: REQ-PKI-066
     area: PKI
     statement: "An operator MUST NOT remove a root from the bundle of private roots while any server presents a certificate that chains to it."
-    rationale: "A machine that saves a bundle without that root would refuse the server that still chains to it (ADR 0063)."
+    rationale: "A machine that saves a bundle without that root would refuse the server that still chains to it (ADR 0065)."
     level: MUST
     source: design-decision
     status: planned

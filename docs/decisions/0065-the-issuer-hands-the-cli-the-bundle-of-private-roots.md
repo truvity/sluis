@@ -1,4 +1,4 @@
-# 0063 — The issuer hands the CLI the bundle of private roots, and the CLI trusts it by default
+# 0065 — The issuer hands the CLI the bundle of private roots, and the CLI trusts it by default
 
 **Status:** Accepted
 **Date:** 2026-12-02
