@@ -19,8 +19,10 @@ import (
 // tokens Cloudflare lists. The on-demand caps are counted from the record, so
 // between two passes they are as good as the record: a token whose recording
 // failed, and whose deletion then failed too, is counted from the next one.
-// The time is kept in the record, so it holds across replicas and invocations;
-// the Lambda schedule's default 15 minutes reconciles at every pass.
+// The time is kept in the process, and in the record when a reconcile writes
+// it (only one that finds drift does), so a warm process reconciles once an
+// interval and a cold one at its first pass; the Lambda schedule's default
+// 15 minutes reconciles at every pass.
 const ReconcileEvery = 10 * time.Minute
 
 // reconcileGrace is how old a token Cloudflare lists must be, by its name, to
@@ -41,22 +43,52 @@ const (
 )
 
 // reconcileIfDue reconciles the record of a preset the policy grants to anyone
-// when it has not been for [ReconcileEvery]. A preset nobody may ask for has no
-// on-demand caps to count, so its pass still costs no call to Cloudflare while
-// its stored credential is fresh.
+// when it has not been for [ReconcileEvery], by the later of the time this
+// process keeps and the record's ReconciledAt (written by a reconcile that
+// changed the record, here or in another replica). A preset nobody may ask for
+// has no on-demand caps to count, so its pass still costs no call to
+// Cloudflare while its stored credential is fresh.
 func (m *Minter) reconcileIfDue(ctx context.Context, preset string, p config.CloudflarePreset) error {
 	if !m.granted(preset) {
 		return nil
 	}
 	now := m.now()
+	last := m.reconciledAt(preset)
+	if reconciledWithin(last, now) {
+		return nil
+	}
 	doc, err := m.recordDoc(ctx, preset)
 	if err != nil {
 		return err
 	}
-	if !doc.ReconciledAt.IsZero() && !now.Before(doc.ReconciledAt) && now.Sub(doc.ReconciledAt) < ReconcileEvery {
+	if doc.ReconciledAt.After(last) {
+		last = doc.ReconciledAt
+	}
+	if reconciledWithin(last, now) {
 		return nil
 	}
 	return m.reconcile(ctx, preset, p, now)
+}
+
+// reconciledWithin is whether a reconcile at the time at is less than
+// [ReconcileEvery] before now. A time after now (a clock that went back) is
+// not.
+func reconciledWithin(at, now time.Time) bool {
+	return !at.IsZero() && !now.Before(at) && now.Sub(at) < ReconcileEvery
+}
+
+// reconciledAt is when this process last reconciled the preset's record.
+func (m *Minter) reconciledAt(preset string) time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reconciled[preset]
+}
+
+// markReconciled keeps the time of the preset's reconcile in the process.
+func (m *Minter) markReconciled(preset string, at time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reconciled[preset] = at
 }
 
 // granted is whether any grant of the policy opens the preset.
@@ -79,7 +111,10 @@ func (m *Minter) granted(preset string) bool {
 //   - An entry an older release wrote, with no caller, gets its caller and mint
 //     time from the token's name.
 //
-// Each drift is logged and counted (sluis.cloudflare.record.drift).
+// The record is written, with ReconciledAt, only when one of these changes it;
+// a reconcile with no drift makes no write to the secrets store, and its time
+// is kept in the process. Each drift is logged and counted
+// (sluis.cloudflare.record.drift), written or not.
 func (m *Minter) reconcile(ctx context.Context, preset string, p config.CloudflarePreset, now time.Time) error {
 	api, err := m.api(ctx, p.Account)
 	if err != nil {
@@ -149,15 +184,21 @@ func (m *Minter) reconcile(ctx context.Context, preset string, p config.Cloudfla
 	sort.Slice(unrecorded, func(i, j int) bool { return unrecorded[i].ID < unrecorded[j].ID })
 
 	var added, full []string
-	uerr := m.updateRecord(ctx, preset, func(d *secretstore.CloudflareMinted) {
+	uerr := m.updateRecordIf(ctx, preset, func(d *secretstore.CloudflareMinted) bool {
 		added, full = nil, nil
-		// Set first, so the room counted below is the room the write has.
+		// Set first, so the room counted below is the room the write has. It
+		// is written only with a change below.
 		d.ReconciledAt = now.UTC()
+		held := len(d.Tokens)
 		d.Tokens = slices.DeleteFunc(d.Tokens, func(t secretstore.CloudflareMintedToken) bool { return slices.Contains(gone, t.ID) })
+		changed := len(d.Tokens) != held
 		for i, t := range d.Tokens {
 			if n, ok := names[t.ID]; ok && t.Caller == "" {
-				e := m.entryFor(preset, t.ID, n, t.ExpiresOn)
-				d.Tokens[i].Caller, d.Tokens[i].Minted = e.Caller, e.Minted
+				// A stored token's name carries no caller: nothing to fill in.
+				if e := m.entryFor(preset, t.ID, n, t.ExpiresOn); e.Caller != t.Caller || e.Minted != t.Minted {
+					d.Tokens[i].Caller, d.Tokens[i].Minted = e.Caller, e.Minted
+					changed = true
+				}
 			}
 		}
 		for _, u := range unrecorded {
@@ -170,11 +211,14 @@ func (m *Minter) reconcile(ctx context.Context, preset string, p config.Cloudfla
 			}
 			d.Tokens = append(d.Tokens, u)
 			added = append(added, u.ID)
+			changed = true
 		}
+		return changed
 	})
 	if uerr != nil {
 		return errors.Join(append(errs, fmt.Errorf("update the record: %w", uerr))...)
 	}
+	m.markReconciled(preset, now)
 	m.forget(preset, gone...)
 	meters.drift(ctx, preset, driftUnrecorded, len(added)+len(full))
 	meters.drift(ctx, preset, driftGone, len(gone))

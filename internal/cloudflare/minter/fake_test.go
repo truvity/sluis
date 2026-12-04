@@ -143,8 +143,12 @@ type env struct {
 	faults recordFaults
 }
 
-// recordFaults switch failures of the records of minted tokens on and off.
-type recordFaults struct{ get, put atomic.Bool }
+// recordFaults switch failures of the records of minted tokens on and off, and
+// count the writes that reached the store.
+type recordFaults struct {
+	get, put atomic.Bool
+	puts     atomic.Int64
+}
 
 var errRecordStore = errors.New("the store is down")
 
@@ -164,8 +168,11 @@ func (s faultStore) Get(ctx context.Context, key string) (state.Item, error) {
 }
 
 func (s faultStore) Put(ctx context.Context, key string, value []byte, ifRev state.Rev) (state.Rev, error) {
-	if isRecord(key) && s.f.put.Load() {
-		return "", errRecordStore
+	if isRecord(key) {
+		if s.f.put.Load() {
+			return "", errRecordStore
+		}
+		s.f.puts.Add(1)
 	}
 	return s.Store.Put(ctx, key, value, ifRev)
 }
@@ -184,6 +191,10 @@ func (e *env) replica() *minter.Minter {
 	}
 	return m
 }
+
+// recordPuts is how many writes of the records of minted tokens reached the
+// store.
+func (e *env) recordPuts() int64 { return e.faults.puts.Load() }
 
 // listCount is how many times the account's tokens were listed.
 func (e *env) listCount() int {

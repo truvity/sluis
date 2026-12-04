@@ -173,8 +173,8 @@ func TestThePassReconcilesExtraAndMissingTokens(t *testing.T) {
 	}
 }
 
-// The pass reconciles at most once every ReconcileEvery, whichever replica
-// runs it: the time is in the record.
+// A warm minter reconciles at most once every ReconcileEvery, though a pass
+// with no drift writes nothing to the record: the time is kept in the process.
 func TestThePassReconcilesOnceAnInterval(t *testing.T) {
 	e := onDemand(t)
 	e.m.TickPreset(ctx, "adhoc")
@@ -182,14 +182,17 @@ func TestThePassReconcilesOnceAnInterval(t *testing.T) {
 		t.Fatalf("the first pass listed %d times, want 1", n)
 	}
 	e.advance(minter.ReconcileEvery - time.Minute)
-	e.replica().TickPreset(ctx, "adhoc")
+	e.m.TickPreset(ctx, "adhoc")
 	if n := e.listCount(); n != 1 {
 		t.Fatalf("a pass inside the interval listed: %d", n)
 	}
 	e.advance(time.Minute)
-	e.replica().TickPreset(ctx, "adhoc")
+	e.m.TickPreset(ctx, "adhoc")
 	if n := e.listCount(); n != 2 {
 		t.Fatalf("a pass after the interval listed %d times in all, want 2", n)
+	}
+	if n := e.recordPuts(); n != 0 {
+		t.Fatalf("passes with no drift wrote the record %d times, want none", n)
 	}
 	// A list that fails is the pass's error, and the next pass tries again.
 	e.advance(minter.ReconcileEvery)
@@ -201,6 +204,109 @@ func TestThePassReconcilesOnceAnInterval(t *testing.T) {
 	e.m.TickPreset(ctx, "adhoc")
 	if n := e.listCount(); n != 4 {
 		t.Fatalf("the pass after a failed one listed %d times in all, want 4", n)
+	}
+}
+
+// A replica with nothing in memory (a cold Lambda invocation) reconciles at its
+// first pass when the last reconcile found no drift, since that one wrote no
+// time; it honours the record's ReconciledAt when a reconcile wrote one.
+func TestAReplicaHonoursTheRecordsReconcileTime(t *testing.T) {
+	e := onDemand(t)
+	e.m.TickPreset(ctx, "adhoc")
+	e.replica().TickPreset(ctx, "adhoc")
+	if n := e.listCount(); n != 2 {
+		t.Fatalf("a cold replica after a pass with no drift listed %d times in all, want 2", n)
+	}
+
+	e.advance(minter.ReconcileEvery)
+	e.api.put(cloudflare.Token{ID: "extra", Name: cloudflare.OnDemandName("example", "adhoc", "c@example.com", e.clock.Add(-2*time.Minute)), Status: cloudflare.StatusActive, ExpiresOn: e.clock.Add(time.Hour)})
+	if res := e.m.TickPreset(ctx, "adhoc"); res.Err != nil {
+		t.Fatalf("pass: %+v", res)
+	}
+	doc, _, err := e.v5.Cloudflare().Minted("adhoc").Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !doc.ReconciledAt.Equal(*e.clock) {
+		t.Fatalf("the record's ReconciledAt = %v after a reconcile that wrote it, want %v", doc.ReconciledAt, *e.clock)
+	}
+	e.advance(minter.ReconcileEvery - time.Minute)
+	e.replica().TickPreset(ctx, "adhoc")
+	if n := e.listCount(); n != 3 {
+		t.Fatalf("a restarted replica inside the record's interval listed: %d in all, want 3", n)
+	}
+	e.advance(time.Minute)
+	e.replica().TickPreset(ctx, "adhoc")
+	if n := e.listCount(); n != 4 {
+		t.Fatalf("a restarted replica after the record's interval listed %d times in all, want 4", n)
+	}
+}
+
+// A reconcile writes the record only when it changes it: no drift is no
+// write, and each kind of drift is exactly one, which carries the time.
+func TestAReconcileWritesTheRecordOnlyOnDrift(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		drift func(t *testing.T, e *env)
+		puts  int64
+	}{
+		{"no drift", func(t *testing.T, e *env) {
+			t.Helper()
+			if _, err := e.m.MintFor(ctx, "adhoc", asker("a@example.com"), 15*time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			// A stored token's entry has no caller, and its name gives none.
+			id, expires := "stored", e.clock.Add(time.Hour)
+			e.api.put(cloudflare.Token{ID: id, Name: cloudflare.StoredName("example", "adhoc", e.clock.Add(-time.Minute)), Status: cloudflare.StatusActive, ExpiresOn: expires})
+			if err := e.m.TestOnlyTrack(ctx, "adhoc", id, expires); err != nil {
+				t.Fatal(err)
+			}
+		}, 0},
+		{"unrecorded", func(t *testing.T, e *env) {
+			t.Helper()
+			e.api.put(cloudflare.Token{ID: "extra", Name: cloudflare.OnDemandName("example", "adhoc", "c@example.com", e.clock.Add(-90*time.Second)), Status: cloudflare.StatusActive, ExpiresOn: e.clock.Add(time.Hour)})
+		}, 1},
+		{"gone", func(t *testing.T, e *env) {
+			t.Helper()
+			tok, err := e.m.MintFor(ctx, "adhoc", asker("b@example.com"), 15*time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = e.api.DeleteToken(ctx, tok.TokenID); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+		{"caller filled in", func(t *testing.T, e *env) {
+			t.Helper()
+			expires := e.clock.Add(time.Hour)
+			e.api.put(cloudflare.Token{ID: "older", Name: cloudflare.OnDemandName("example", "adhoc", "a@example.com", e.clock.Add(-time.Minute)), Status: cloudflare.StatusActive, ExpiresOn: expires})
+			if _, err := e.v5.Cloudflare().Minted("adhoc").Put(ctx, secretstore.CloudflareMinted{Tokens: []secretstore.CloudflareMintedToken{{ID: "older", ExpiresOn: expires}}}, ""); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := limited(t, func(*config.CloudflarePreset) {})
+			tc.drift(t, e)
+			e.advance(2 * time.Minute)
+			before := e.recordPuts()
+			if res := e.m.TickPreset(ctx, "adhoc"); res.Err != nil {
+				t.Fatalf("pass: %+v", res)
+			}
+			if n := e.listCount(); n != 1 {
+				t.Fatalf("the pass listed %d times, want 1", n)
+			}
+			if n := e.recordPuts() - before; n != tc.puts {
+				t.Fatalf("the pass wrote the record %d times, want %d", n, tc.puts)
+			}
+			doc, _, err := e.v5.Cloudflare().Minted("adhoc").Get(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wrote := doc.ReconciledAt.Equal(*e.clock); wrote != (tc.puts > 0) {
+				t.Errorf("the record's ReconciledAt = %v at %v, want it set only by a write", doc.ReconciledAt, *e.clock)
+			}
+		})
 	}
 }
 

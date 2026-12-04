@@ -117,8 +117,18 @@ func recordFits(doc secretstore.CloudflareMinted, entry secretstore.CloudflareMi
 	return err == nil && len(b) <= recordMaxBytes
 }
 
-// update applies edit to the preset's record under a conditional write.
+// updateRecord applies edit to the preset's record under a conditional write.
 func (m *Minter) updateRecord(ctx context.Context, preset string, edit func(*secretstore.CloudflareMinted)) error {
+	return m.updateRecordIf(ctx, preset, func(d *secretstore.CloudflareMinted) bool {
+		edit(d)
+		return true
+	})
+}
+
+// updateRecordIf applies edit to the preset's record under a conditional
+// write, and writes only when edit reports that it changed the record. Each
+// retry reads the record again and asks edit again.
+func (m *Minter) updateRecordIf(ctx context.Context, preset string, edit func(*secretstore.CloudflareMinted) bool) error {
 	v := m.mintedDoc(preset)
 	var err error
 	for range recordRetries {
@@ -126,7 +136,9 @@ func (m *Minter) updateRecord(ctx context.Context, preset string, edit func(*sec
 		if gerr != nil && !errors.Is(gerr, state.ErrNotFound) {
 			return gerr
 		}
-		edit(&doc)
+		if !edit(&doc) {
+			return nil
+		}
 		if _, err = v.Put(ctx, doc, rev); err == nil {
 			return nil
 		}

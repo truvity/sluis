@@ -57,7 +57,9 @@ type CloudflareMintedToken struct {
 // not secrets.
 type CloudflareMinted struct {
 	Tokens []CloudflareMintedToken `json:"tokens"`
-	// ReconciledAt is when the pass last held the record against the tokens
-	// Cloudflare lists; zero before the first time.
+	// ReconciledAt is when a pass last held the record against the tokens
+	// Cloudflare lists and changed it; zero before the first such change. A
+	// pass that finds no drift does not write the record, so the last
+	// reconcile can be later than this.
 	ReconciledAt time.Time `json:"reconciled_at,omitzero"`
 }
