@@ -79,7 +79,7 @@ cloudflare:
 | Tokens per account | 500; a 1h `lifetime` with a 20m `rotation` keeps about three live per preset |
 | Token names | `sluis/<instance>/<preset>/<time>`; on demand `sluis/<instance>/<preset>/<caller>/<time>` |
 | Sweep | deletes only expired tokens it recorded, under its own preset's prefix; the pass and each on-demand mint sweep |
-| Reconcile | for a granted preset, the pass lists the account every `ReconcileEvery` (10m), records the preset's tokens the record lacks, and forgets entries for tokens Cloudflare no longer has; each is logged and counted in `sluis.cloudflare.record.drift` |
+| Reconcile | for a granted preset, the pass lists the account every `ReconcileEvery` (10m), records the preset's tokens the record lacks, and forgets entries for tokens Cloudflare no longer has; each is logged and counted in `sluis.cloudflare.record.drift`. The record is written only when the reconcile changes it, so a pass with no drift writes nothing to the secrets store; a warm process keeps the reconcile time in memory, and a cold Lambda invocation reconciles at its first pass |
 
 In the policy, grant a group per preset. Pin a CI job by `github` matchers, never by workflow name:
 

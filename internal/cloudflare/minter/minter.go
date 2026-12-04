@@ -149,6 +149,10 @@ type Minter struct {
 
 	mu     sync.Mutex
 	groups map[string]cachedGroups
+	// reconciled is when this process last reconciled each preset's record
+	// (see reconcileIfDue), guarded by mu. A reconcile with no drift writes
+	// nothing, so a warm process keeps the time here.
+	reconciled map[string]time.Time
 	// limitMu admits on-demand mints one at a time (see admit). It guards only
 	// this process's own accounting below: nothing is read or called under it.
 	limitMu sync.Mutex
@@ -183,7 +187,7 @@ func New(cfg Config) (*Minter, error) {
 	if err := cfg.Cloudflare.Validate(); err != nil {
 		return nil, err
 	}
-	m := &Minter{cfg: cfg, log: cfg.Log, now: cfg.Now, sleep: sleep, groups: map[string]cachedGroups{}, minting: map[string][]time.Time{}, reserved: map[string][]*reservation{}}
+	m := &Minter{cfg: cfg, log: cfg.Log, now: cfg.Now, sleep: sleep, groups: map[string]cachedGroups{}, reconciled: map[string]time.Time{}, minting: map[string][]time.Time{}, reserved: map[string][]*reservation{}}
 	if m.log == nil {
 		m.log = slog.Default()
 	}

@@ -1,3 +1,9 @@
+## Unreleased
+
+### Fixed
+
+- **The Cloudflare pass writes a preset's record of minted tokens only when reconciling changes it.** Each scheduled pass reconciles every preset the policy grants (`ReconcileEvery` is 10 minutes, under the 15-minute default tick), and every reconcile rewrote `internal/cloudflare/minted/<preset>` to move its `reconciled_at`, even with no drift. On SSM that was one SecureString write, and one KMS encrypt (or data key on the advanced tier), per granted preset per pass: an installation with 14 granted presets wrote about 1,350 times a day with nothing changed, which made the key's audit trail look like a steady burst of secret writes. Now the record is written only when the reconcile records a token it lacked, forgets one Cloudflare no longer has, or fills in an older entry's caller, and that write still carries `reconciled_at`. A pass with no drift writes nothing. A warm process keeps the reconcile time in memory and goes by the later of it and the record's; a cold Lambda invocation reconciles at its first pass, one list call per granted preset, as before. The `sluis.cloudflare.record.drift` counts and the drift logs are unchanged. Upgrade notes: none. Rolling back is safe: an older binary reconciles when the record's time is old, which it then is. Closes #2044.
+
 ## v1.89.0
 
 A minor release: the issuer hands a signed-in `sluisctl` the installation's bundle of private roots, which becomes its default trust for OpenBAO and for database servers (#2031), and `sluisctl pg`/`psql` present their certificate with its issuing chain (#2033).
