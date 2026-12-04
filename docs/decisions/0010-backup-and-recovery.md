@@ -1,6 +1,6 @@
 # 0010 — A backup is a logical archive of the authoritative kinds through the store; a regional outage is accepted and a drill measures recovery
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0064
 **Date:** 2026-11-21
 
 Proposal: [issue #1015](https://github.com/truvity/sluis/issues/1015).

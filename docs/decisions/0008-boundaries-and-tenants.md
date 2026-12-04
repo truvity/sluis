@@ -1,6 +1,6 @@
 # 0008 — A boundary is the unit of keys and policy on a cumulative ladder from L0 to L4, and a tenant is a scope with data keys of its own
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0063
 **Date:** 2026-11-21
 
 Proposal: [issue #909](https://github.com/truvity/sluis/issues/909).

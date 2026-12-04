@@ -1,7 +1,7 @@
 # 0063 — On DynamoDB each boundary from L2 has a table of its own, and its store@ role reaches only that table
 
-**Status:** Proposed
-**Date:** 2026-12-03
+**Status:** Accepted
+**Date:** 2026-12-04
 
 Proposal: [issue #2039](https://github.com/truvity/sluis/issues/2039).
 
@@ -55,4 +55,3 @@ This record partly supersedes 0005 and 0008. The parts it replaces, for the Dyna
 ## Follow-ups
 
 - The IAM policy of each store@ role and of the restore identity, one table each, generated from the boundary declarations, with the `dynamodb` driver of the Lambda installation: [#1792](https://github.com/truvity/sluis/issues/1792).
-- On acceptance: the status of [0005](/decisions/0005-the-store/) and of [0008](/decisions/0008-boundaries-and-tenants/) becomes "Accepted; partly superseded by 0063".
