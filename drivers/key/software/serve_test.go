@@ -164,7 +164,8 @@ func TestARefusedStateDirectoryExitsAsRefused(t *testing.T) {
 	cfg := rpc.ServerConfig{Actor: name, Socket: filepath.Join(base, "d.sock"), Mode: 0o600, Allow: rpc.OwnerOnly("key")}
 	cfg = rpc.WithNameResolver(cfg, asSelf("key"))
 	err := runDriver(context.Background(), "development", state, cfg)
-	if !errors.Is(err, cli.ErrRefused) || !strings.Contains(err.Error(), state) {
+	// Since atoom 0.15.0 (#145) a refusal names the reason and not the path; the path goes to the driver's log line.
+	if !errors.Is(err, cli.ErrRefused) || !strings.Contains(err.Error(), "mode 0755") || strings.Contains(err.Error(), state) {
 		t.Fatalf("0755 state directory: %v", err)
 	}
 	if _, err := os.Lstat(cfg.Socket); err == nil {
