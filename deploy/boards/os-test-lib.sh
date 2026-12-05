@@ -70,7 +70,7 @@ os_prepare_repo() {
 	hdr=$(printf '{"alg":"ES384","kind":"config"}' | base64 -w0 | tr '+/' '-_' | tr -d =)
 	printf '{"payload":"e30","signatures":[{"protected":"%s","signature":"AA"}]}\n' "$hdr" >"$work/seed/config/doc.jws"
 	printf 'boundary: dev\n' >"$work/seed/bootstrap.yaml"
-	for c in client-dev client-example-app upstream-workforce; do printf 'plain-%s-value' "$c" >"$work/seed/credentials/sluis-drv-store-credential/$c"; done
+	for c in installation-client-secret--dev installation-client-secret--example-app upstream-secret--workforce; do printf 'plain-%s-value' "$c" >"$work/seed/credentials/sluis-drv-store-credential/$c"; done
 	os_ssh_stub "$work/bin"
 }
 
@@ -116,18 +116,18 @@ os_check_real_credential_driver() {
 		bad "the credential driver refused the credentials directory systemd made for its unit"
 		tail -n 5 <<<"$journal" | sed 's/^/     /'
 	else ok "the real credential driver was not refused by the credentials directory of its unit"; fi
-	for c in client-dev client-example-app upstream-workforce; do args="$args -p LoadCredentialEncrypted=$c:/etc/sluis/credentials/dev/sluis-drv-store-credential/$c"; done
+	for c in installation-client-secret--dev installation-client-secret--example-app upstream-secret--workforce; do args="$args -p LoadCredentialEncrypted=$c:/etc/sluis/credentials/dev/sluis-drv-store-credential/$c"; done
 	out=$(x "systemd-run --wait --pipe --quiet -p User=sluis-drv-store-credential-dev -p RestrictSUIDSGID=yes -p UMask=0077 $args -- /usr/libexec/sluis/drivers/store/credential check" 2>&1) || true
 	if grep -qx 'credentials directory ok: 3 credentials readable' <<<"$out"; then ok "credential check, in a unit with the same user and credentials, opens the directory and reads the three credentials"; else bad "credential check refused: $out"; fi
 }
 
 # 2. The deploy, the credentials and the reflash.
 os_check_deploy() {
-	local cred=/etc/sluis/credentials/dev/sluis-drv-store-credential/client-dev u
+	local cred=/etc/sluis/credentials/dev/sluis-drv-store-credential/installation-client-secret--dev u
 	if os_deploy; then ok "the card variant deploys: the units verify and start"; else bad "the deploy failed"; sed 's/^/     /' "$work/deploy.log" | tail -40; fi
 	x 'systemctl list-units "sluis-*" --no-legend --plain' | sed 's/^/     /'
 	if x "test \"\$(stat -c %a $cred)\" = 400 && ! grep -q plain- $cred && test -s $cred"; then ok "the credential is on the board encrypted, 0400"; else bad "the credential file is not an encrypted 0400 file"; fi
-	if x "systemd-creds decrypt --name=client-dev $cred -" | grep -qx 'plain-client-dev-value'; then ok "it decrypts under the board's host key to what the seed held"; else bad "the credential does not decrypt"; fi
+	if x "systemd-creds decrypt --name=installation-client-secret--dev $cred -" | grep -qx 'plain-installation-client-secret--dev-value'; then ok "it decrypts under the board's host key to what the seed held"; else bad "the credential does not decrypt"; fi
 	# PID 1 loads the file the way systemd-creds decrypts it (above); the unit must receive it. A probe with a plain LoadCredential=
 	# says whether this system sets up credentials at all. Where it does not, that is a failure, except where the caller has said
 	# so with OS_CREDENTIALS_MAY_BE_MISSING=1 and the reason (Rocky 10's systemd in a Docker container: the virtual machine
@@ -136,7 +136,7 @@ os_check_deploy() {
 	if x "systemd-run --wait --pipe --quiet -p LoadCredential=probe:/etc/sluis-probe-credential -- /bin/sh -c 'cat \"\$CREDENTIALS_DIRECTORY/probe\"'" 2>/dev/null | grep -qx probe; then
 		if [ "$OS_REAL_DRIVER" = 1 ]; then
 			os_check_real_credential_driver
-		elif x "journalctl -u sluis-drv-store-credential@dev.service -o cat --no-pager" | grep -qx 'credential client-dev=plain-client-dev-value'; then ok "the unit received the credential through LoadCredentialEncrypted="; else bad "the unit did not receive the credential"; fi
+		elif x "journalctl -u sluis-drv-store-credential@dev.service -o cat --no-pager" | grep -qx 'credential installation-client-secret--dev=plain-installation-client-secret--dev-value'; then ok "the unit received the credential through LoadCredentialEncrypted="; else bad "the unit did not receive the credential"; fi
 	elif [ "${OS_CREDENTIALS_MAY_BE_MISSING:-0}" = 1 ]; then
 		echo "note this system does not set up credentials for any unit (a plain LoadCredential= fails too): $OS_CREDENTIALS_MISSING_REASON"
 	else
@@ -150,9 +150,9 @@ os_check_deploy() {
 	if x "journalctl -u sluis-drv-key-yubikey-piv@dev.service -o cat --no-pager" | grep -qx 'unit SCardEstablishContext: 0x00000000'; then ok "the card driver's unit reached pcscd from its own sandbox"; else bad "the card driver's unit did not reach pcscd"; x "journalctl -u sluis-drv-key-yubikey-piv@dev.service -o cat --no-pager | tail -5"; fi
 	# A reflash makes a new host key: the old file no longer opens, and the next deploy encrypts it again.
 	x 'rm -f /var/lib/systemd/credential.secret'
-	if x "systemd-creds decrypt --name=client-dev $cred - >/dev/null 2>&1"; then bad "the credential still opens after the host key was replaced"; else ok "after a reflash (a new host key) the old file does not open"; fi
+	if x "systemd-creds decrypt --name=installation-client-secret--dev $cred - >/dev/null 2>&1"; then bad "the credential still opens after the host key was replaced"; else ok "after a reflash (a new host key) the old file does not open"; fi
 	if os_deploy; then ok "the next deploy goes through"; else bad "the deploy after the reflash failed"; sed 's/^/     /' "$work/deploy.log" | tail -20; fi
-	if x "systemd-creds decrypt --name=client-dev $cred -" | grep -qx 'plain-client-dev-value'; then ok "and the credential opens again: it was encrypted again"; else bad "the credential does not open after the second deploy"; fi
+	if x "systemd-creds decrypt --name=installation-client-secret--dev $cred -" | grep -qx 'plain-installation-client-secret--dev-value'; then ok "and the credential opens again: it was encrypted again"; else bad "the credential does not open after the second deploy"; fi
 }
 
 # 3. The two locks against a real pcscd.

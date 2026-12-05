@@ -120,7 +120,7 @@ expect_type() { # description path type
 expect_type "an executable of the units" /usr/libexec/sluis/actors/key bin_t
 expect_type "a unit file" /etc/systemd/system/sluis-key@.service systemd_unit_file_t
 expect_type "the polkit rule" /etc/polkit-1/rules.d/49-sluis-pcsc.rules etc_t
-echo "     state directory: $(label /var/lib/sluis-state 2>/dev/null || echo none); credentials: $(label /etc/sluis/credentials/dev/sluis-drv-store-credential/client-dev)"
+echo "     state directory: $(label /var/lib/sluis-state 2>/dev/null || echo none); credentials: $(label /etc/sluis/credentials/dev/sluis-drv-store-credential/installation-client-secret--dev)"
 for u in sluis-key-dev sluis-drv-key-yubikey-piv-dev sluis-drv-store-credential-dev; do
 	d=$(x "ps -o label= -u $u | head -1" | tr -d ' ')
 	case "$d" in *:unconfined_service_t:*) ok "the processes of $u run as unconfined_service_t" ;; *) bad "$u runs as '$d'" ;; esac

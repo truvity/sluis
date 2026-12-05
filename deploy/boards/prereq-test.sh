@@ -139,15 +139,15 @@ FAKE_SYSTEMD='' refuse "an unreadable systemd version is refused" 'unknown; the 
 mv "$work/bin/systemd-creds" "$work/systemd-creds.off"
 refuse "no systemd-creds is refused" 'systemd-creds is missing' run require_credential_encryption
 mv "$work/systemd-creds.off" "$work/bin/systemd-creds"
-printf 'secret' >"$work/plain"
+printf 'plain-value-of-the-test' >"$work/plain"
 mkdir -p "$work/cred"
 # The run subshell has the fakes alone as PATH, and encrypt_credential needs mktemp, chown, chmod, mv and rm.
 for t in mktemp chown chmod mv rm; do ln -sf "$(command -v "$t")" "$work/bin/$t"; done
-accept "a credential is encrypted under the host key and named for the unit" run encrypt_credential client-dev "$work/plain" "$work/cred/client-dev"
-if grep -q 'name=client-dev key=host' "$work/cred/client-dev" && ! grep -q secret "$work/cred/client-dev"; then echo "ok   the file holds the blob and not the plain text"; else echo "FAIL the file: $(cat "$work/cred/client-dev")"; fail=1; fi
-if [ "$(stat -c %a "$work/cred/client-dev")" = 400 ]; then echo "ok   and it is 0400"; else echo "FAIL mode $(stat -c %a "$work/cred/client-dev")"; fail=1; fi
-rm "$work/cred/client-dev"
-FAKE_CREDS_FAIL=1 refuse "a failed encryption is refused and leaves no file" 'could not encrypt the credential client-dev' run encrypt_credential client-dev "$work/plain" "$work/cred/client-dev"
+accept "a credential is encrypted under the host key and named for the unit" run encrypt_credential installation-client-secret--dev "$work/plain" "$work/cred/installation-client-secret--dev"
+if grep -q 'name=installation-client-secret--dev key=host' "$work/cred/installation-client-secret--dev" && ! grep -q plain-value-of-the-test "$work/cred/installation-client-secret--dev"; then echo "ok   the file holds the blob and not the plain text"; else echo "FAIL the file: $(cat "$work/cred/installation-client-secret--dev")"; fail=1; fi
+if [ "$(stat -c %a "$work/cred/installation-client-secret--dev")" = 400 ]; then echo "ok   and it is 0400"; else echo "FAIL mode $(stat -c %a "$work/cred/installation-client-secret--dev")"; fail=1; fi
+rm "$work/cred/installation-client-secret--dev"
+FAKE_CREDS_FAIL=1 refuse "a failed encryption is refused and leaves no file" 'could not encrypt the credential installation-client-secret--dev' run encrypt_credential installation-client-secret--dev "$work/plain" "$work/cred/installation-client-secret--dev"
 if [ -z "$(ls -A "$work/cred")" ]; then echo "ok   nothing is left in the credentials directory"; else echo "FAIL left: $(ls -A "$work/cred")"; fail=1; fi
 
 # check_pinned_ids

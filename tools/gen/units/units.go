@@ -221,11 +221,12 @@ var drivers = map[string]driverSpec{
 	},
 	// drivers/store/credential: serve --socket [--dir] [--socket-gid]. The directory is $CREDENTIALS_DIRECTORY, which
 	// systemd makes for the LoadCredentialEncrypted= lines. The names are those of tests/installations/local/install.yaml, the
-	// credentials that the skeleton's config documents refer to.
+	// secrets of the items of the skeleton's config documents, under the names the source derives (ADR 0066: `<segment>--<id>` of
+	// the secret kind).
 	"driver-store-credential": {
 		Language: "Rust",
 		Units: []driverProc{{
-			Socket: "secret-source.sock", Credentials: []string{"client-dev", "client-example-app", "upstream-workforce"},
+			Socket: "secret-source.sock", Credentials: []string{"installation-client-secret--dev", "installation-client-secret--example-app", "upstream-secret--workforce"},
 		}},
 	},
 }

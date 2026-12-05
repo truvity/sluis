@@ -407,7 +407,7 @@ func TestUnitsAreTheSameForEveryBoundary(t *testing.T) {
 }
 
 // A unit names no boundary: its boundary is %i. What a unit still holds that belongs to the installation and not to the package is
-// the credential names of the skeleton installation (LoadCredentialEncrypted=client-dev:...), which come with the seed of the
+// the credential names of the skeleton installation (LoadCredentialEncrypted=installation-client-secret--dev:...), which come with the seed of the
 // credential driver, and --environment development of the software key driver; both wait for `sluis node apply`.
 func TestUnitsNameNoBoundary(t *testing.T) {
 	name := regexp.MustCompile(`(^|[^a-z/-])dev([^a-z/]|$)`)
