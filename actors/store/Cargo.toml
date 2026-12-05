@@ -62,6 +62,10 @@ atoom-store-conformance.workspace = true
 atoom-store-memory.workspace = true
 atoom-store-rqlite.workspace = true
 sluis-kit = { path = "../../kits/rust/sluis-kit", features = ["test-identities"] }
+# atoom's state block and the socket client it is called through in process: the test that starts the block with the declarations
+# of sluis and audit (tests/declaration.rs; ADR 0066, step S2). store@ hosts the block from step S3.
+atoom-blocks-state.workspace = true
+atoom-socket.workspace = true
 tempfile = "3"
 # Reads the journal line of a refused reload (REQ-DATA-084).
 tracing-subscriber = "0.3"

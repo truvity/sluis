@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -461,5 +462,144 @@ func TestMapToken(t *testing.T) {
 		if got := mapToken(in, exe); got != want {
 			t.Errorf("mapToken(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// declaredOf finds a kind in the declarations, and the name of the declaration that holds it.
+func declaredOf(decls []declaration, name string) (declaredKind, string, bool) {
+	for _, d := range decls {
+		for _, k := range d.Kinds {
+			if k.Name == name {
+				return k, d.Name, true
+			}
+		}
+	}
+	return declaredKind{}, "", false
+}
+
+// The declarations of atoom's state block from the fixture (ADR 0066): the class, scope, treatment, TTL, indexes, watch and
+// self-scope of each row, a config kind's payload form and its message when the descriptor set has one, a kind of either scope,
+// a temp kind whose default is prose, and a kind of another owner in that owner's declaration.
+func TestDeclarationsFromTheFixture(t *testing.T) {
+	in := fixture(t)
+	in.kinds.Kinds = append(in.kinds.Kinds,
+		kindDoc{Name: "Doc", Scope: "boundary", Class: "config", Treatment: "plain", Profile: "-", Writer: "pipeline", Readers: []string{"entry"}, Exportable: "no", BackedUp: "no"},
+		kindDoc{Name: "Typed", Scope: "boundary", Class: "config", Treatment: "plain", Profile: "-", Writer: "IaC", Readers: []string{"entry"}, Exportable: "no", BackedUp: "no"},
+		kindDoc{Name: "Theirs", OwnedBy: "audit", Scope: "boundary", Class: "config", Treatment: "plain", Profile: "-", Writer: "IaC", Readers: []string{"entry"}, Exportable: "no", BackedUp: "no"},
+		kindDoc{Name: "Bucket", Scope: "boundary+tenant", Class: "temp", Treatment: "plain", Profile: "-", Writer: "entry", Readers: []string{"entry"}, TTL: &ttlDoc{Default: "the window", Max: "1h"}, Indexes: []string{"by_x"}, Exportable: "no", BackedUp: "no"},
+	)
+	m, err := build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := lists{either: map[string]string{"Bucket": "a test"}, opaque: map[string]string{"Doc": "a test"}}
+	messages := map[string]bool{configPackage + ".Typed": true, configPackage + ".Doc": true, configPackage + ".Cfg": false}
+	decls, err := declarations(m, messages, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decls) != 2 || decls[0].Name != "sluis" || decls[1].Name != "audit" {
+		t.Fatalf("declarations %v", decls)
+	}
+	if len(decls[1].Kinds) != 1 || decls[1].Kinds[0].Name != "Theirs" {
+		t.Errorf("audit declares %v", decls[1].Kinds)
+	}
+	for _, c := range []struct {
+		name string
+		want declaredKind
+	}{
+		{"Cfg", declaredKind{Name: "Cfg", Segment: "cfg", Class: "CLASS_CONFIG", Scope: "SCOPE_SCOPE", Treatment: "TREATMENT_PLAIN", Watchable: true, Payload: "PAYLOAD_FORM_ITEMS"}},
+		{"Tmp", declaredKind{Name: "Tmp", Segment: "tmp", Class: "CLASS_TEMP", Scope: "SCOPE_SCOPE", Treatment: "TREATMENT_SEALED", TTLDefault: "300s", TTLMax: "3600s", Watchable: true}},
+		{"Mine", declaredKind{Name: "Mine", Segment: "mine", Class: "CLASS_TEMP", Scope: "SCOPE_SCOPE", Treatment: "TREATMENT_PLAIN", TTLDefault: "60s", TTLMax: "120s", SelfScoped: true}},
+		// exportable: exporter@ watches it
+		{"Fact", declaredKind{Name: "Fact", Segment: "fact", Class: "CLASS_DURABLE", Scope: "SCOPE_TENANT", Treatment: "TREATMENT_SEALED", Watchable: true}},
+		// opaque: no message, though the set has one of its name
+		{"Doc", declaredKind{Name: "Doc", Segment: "doc", Class: "CLASS_CONFIG", Scope: "SCOPE_SCOPE", Treatment: "TREATMENT_PLAIN", Watchable: true, Payload: "PAYLOAD_FORM_OPAQUE"}},
+		{"Typed", declaredKind{Name: "Typed", Segment: "typed", Class: "CLASS_CONFIG", Scope: "SCOPE_SCOPE", Treatment: "TREATMENT_PLAIN", Watchable: true, Payload: "PAYLOAD_FORM_ITEMS", Message: configPackage + ".Typed"}},
+		// a default that is prose is left out; the maximum stays
+		{"Bucket", declaredKind{Name: "Bucket", Segment: "bucket", Class: "CLASS_TEMP", Scope: "SCOPE_EITHER", Treatment: "TREATMENT_PLAIN", TTLMax: "3600s", Indexes: []string{"by_x"}}},
+	} {
+		got, _, ok := declaredOf(decls, c.name)
+		if !ok {
+			t.Errorf("%s is not declared", c.name)
+			continue
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s:\n got  %+v\n want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+// A list of the declaration that names a kind the registry does not have, a kind of either scope that is not tenant-scoped, and
+// an opaque kind that is not config are refused, so that a list cannot go stale unseen.
+func TestDeclarationsRefuseAStaleList(t *testing.T) {
+	m, err := build(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []lists{
+		{either: map[string]string{"Gone": "x"}},
+		{opaque: map[string]string{"Gone": "x"}},
+		{either: map[string]string{"Tmp": "a boundary kind"}},
+		{opaque: map[string]string{"Tmp": "a temp kind"}},
+	} {
+		if _, err := declarations(m, nil, l); err == nil {
+			t.Errorf("%+v: no error", l)
+		}
+	}
+}
+
+// The declarations of the real registry: 110 kinds, the four of `owned_by: audit` in audit's declaration and every other in
+// sluis's, the three kinds of either scope, the three opaque config kinds, and no default for a temp kind whose default is prose.
+func TestRealDeclarations(t *testing.T) {
+	in, err := load("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := map[string]bool{configPackage + ".Boundary": true, configPackage + ".Policy": true}
+	decls, err := declarations(m, messages, realLists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decls) != 2 || decls[0].Name != "sluis" || decls[1].Name != "audit" {
+		t.Fatalf("%d declarations", len(decls))
+	}
+	if n := len(decls[0].Kinds) + len(decls[1].Kinds); n != 110 {
+		t.Errorf("%d kinds declared", n)
+	}
+	var audit []string
+	for _, k := range decls[1].Kinds {
+		audit = append(audit, k.Name)
+	}
+	if want := []string{"Meter", "AuditLog", "AuditWitnesses", "AuditCatalogue"}; !reflect.DeepEqual(audit, want) {
+		t.Errorf("audit declares %v, want %v", audit, want)
+	}
+	for name, want := range map[string]string{"DataKeyWrap": "SCOPE_EITHER", "KeyRevocation": "SCOPE_EITHER", "RateWindow": "SCOPE_EITHER", "Tenant": "SCOPE_TENANT", "Lease": "SCOPE_SCOPE"} {
+		if k, _, _ := declaredOf(decls, name); k.Scope != want {
+			t.Errorf("%s: scope %s, want %s", name, k.Scope, want)
+		}
+	}
+	for name, want := range map[string]string{"Policy": "PAYLOAD_FORM_OPAQUE", "RegulatedPartyPolicy": "PAYLOAD_FORM_OPAQUE", "GrantVocabulary": "PAYLOAD_FORM_OPAQUE", "Boundary": "PAYLOAD_FORM_ITEMS", "UpstreamSecret": ""} {
+		if k, _, _ := declaredOf(decls, name); k.Payload != want {
+			t.Errorf("%s: payload %q, want %q", name, k.Payload, want)
+		}
+	}
+	if k, _, _ := declaredOf(decls, "Boundary"); k.Message != configPackage+".Boundary" {
+		t.Errorf("Boundary: message %q", k.Message)
+	}
+	if k, _, _ := declaredOf(decls, "Policy"); k.Message != "" {
+		t.Errorf("Policy is opaque and names the message %q", k.Message)
+	}
+	for _, name := range []string{"SessionChain", "UpstreamSession", "UpstreamMetadata", "VerifierKeyCache", "ReplayGuard", "RateWindow"} {
+		if k, _, _ := declaredOf(decls, name); k.TTLDefault != "" || k.TTLMax == "" {
+			t.Errorf("%s: default %q, max %q; want the maximum only", name, k.TTLDefault, k.TTLMax)
+		}
+	}
+	if k, _, _ := declaredOf(decls, "EnrolmentToken"); k.TTLDefault != "" || k.TTLMax != "" {
+		t.Errorf("EnrolmentToken: its expiry is a field of the value, and it declares a TTL %+v", k)
 	}
 }

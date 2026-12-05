@@ -37,7 +37,12 @@ type kind struct {
 	SelfScoped, Personal, Exportable, BackedUp     bool
 	Watched                                        bool
 	TTLDefault, TTLMax                             time.Duration
-	Indexes                                        []string
+	// TTLDefaultStated: the registry row gives the default as a duration and nothing else ("5m"). A default taken from
+	// prose ("human chain 24h absolute; ...") is in TTLDefault for the tables, and the declaration leaves it out.
+	TTLDefaultStated bool
+	// OwnedBy is the product that owns the kind: "" for sluis, or "audit" (kinds.yaml, `owned_by`).
+	OwnedBy string
+	Indexes []string
 }
 
 type actor struct {
@@ -238,6 +243,8 @@ var (
 	scopes     = []string{"boundary", "boundary+tenant"}
 	treatments = []string{"hashed", "sealed", "plain"}
 	profiles   = []string{"Fixed", "Operable", "Tenant-adjustable", "-"}
+	// owners: the products other than sluis that own a kind of the registry (kinds.yaml, `owned_by`).
+	owners = []string{"audit"}
 )
 
 func (b *builder) kinds(m *model) {
@@ -279,6 +286,9 @@ func (b *builder) kinds(m *model) {
 		if !slices.Contains(profiles, k.Profile) {
 			b.errorf("%s: profile %q", k.Name, k.Profile)
 		}
+		if k.OwnedBy != "" && !slices.Contains(owners, k.OwnedBy) {
+			b.errorf("%s: owned_by %q", k.Name, k.OwnedBy)
+		}
 		// A tenant never appears in config or secret (ADR 0004): those classes are boundary-scoped.
 		if (k.Class == "config" || k.Class == "secret") && k.Scope != "boundary" {
 			b.errorf("%s: a %s kind has no tenant scope, got %q", k.Name, k.Class, k.Scope)
@@ -289,6 +299,7 @@ func (b *builder) kinds(m *model) {
 			SelfScoped: k.SelfScoped, Personal: k.Personal,
 			Exportable: k.Exportable == "yes", BackedUp: k.BackedUp == "yes",
 			Indexes: slices.Clone(k.Indexes),
+			OwnedBy: k.OwnedBy,
 		}
 
 		// lifetime
@@ -296,6 +307,7 @@ func (b *builder) kinds(m *model) {
 			d, dok, dwhole := parseDuration(k.TTL.Default)
 			x, xok, xwhole := parseDuration(k.TTL.Max)
 			row.TTLDefault, row.TTLMax = d, x
+			row.TTLDefaultStated = dok && dwhole
 			if dok && !dwhole {
 				notes[k.Name] += fmt.Sprintf("default %s taken from %q; ", shortDur(d), k.TTL.Default)
 			}

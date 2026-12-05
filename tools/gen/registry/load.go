@@ -55,6 +55,7 @@ type ttlDoc struct {
 
 type kindDoc struct {
 	Name       string   `yaml:"name"`
+	OwnedBy    string   `yaml:"owned_by"`
 	Scope      string   `yaml:"scope"`
 	Class      string   `yaml:"class"`
 	Treatment  string   `yaml:"treatment"`

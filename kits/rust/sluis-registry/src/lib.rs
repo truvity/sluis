@@ -16,6 +16,21 @@ use core::time::Duration;
 #[rustfmt::skip]
 mod generated;
 
+/// The declarations of atoom's state block that `tools/gen/registry` writes from `docs/architecture/kinds.yaml` (ADR 0066,
+/// "sluis declares its kinds as data"), as the files hold them: each an `atoom.state.v1alpha1.Declaration` in the Protobuf JSON
+/// mapping, and the descriptor set of the config messages that a typed config kind names in `message`. A host sets that set as the
+/// `message_descriptors` of each kind that names a message before it starts the block; the files carry it once, not once per kind.
+pub mod declaration {
+    /// sluis's own kinds, declared under the name `sluis`.
+    pub const SLUIS: &str = include_str!("../declarations/sluis.json");
+    /// The kinds of `owned_by: audit`, declared under audit's name until audit's release carries its own declaration (ADR 0066,
+    /// Q4 A; step S11 removes it).
+    pub const AUDIT: &str = include_str!("../declarations/audit.json");
+    /// The `google.protobuf.FileDescriptorSet` of `proto/sluis/config/v2alpha1/config.proto` and every file it imports, as
+    /// `buf build --as-file-descriptor-set --exclude-source-info` writes it.
+    pub const CONFIG_DESCRIPTORS: &[u8] = include_bytes!("../declarations/config.binpb");
+}
+
 use generated::{
     ACTOR_INDEX, ACTORS, CALLEES, CALLERS, DRIVER_OWNERS, KEY_RULES, KIND_BY_NAME, KIND_BY_SEGMENT,
     KINDS, STORE_RULES, UID_BASE, UID_BLOCK_STRIDE, UID_NAMES,
