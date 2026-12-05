@@ -310,7 +310,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 		t.Fatalf("exit %d: %s", got, ta.err)
 	}
-	if !strings.Contains(ta.err.String(), "workforce.issuer: must not hold user information before the host") || strings.Contains(ta.err.String(), marker) {
+	if !strings.Contains(ta.err.String(), "workforce: issuer: must not hold user information before the host") || strings.Contains(ta.err.String(), marker) {
 		t.Errorf("stderr = %s", ta.err)
 	}
 
@@ -325,7 +325,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 		if got != cli.ExitRefused {
 			t.Fatalf("%s: exit %d: %s", output, got, all)
 		}
-		if !strings.Contains(all, "default.access_token") || strings.Contains(all, marker) || strings.Contains(all, "development") {
+		if !strings.Contains(all, "TokenLifetime") || !strings.Contains(all, "is not the kind's message") || strings.Contains(all, marker) || strings.Contains(all, "development") {
 			t.Errorf("%s: %s", output, all)
 		}
 	}

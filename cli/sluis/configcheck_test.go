@@ -304,9 +304,9 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 		t.Fatalf("the local set: exit %d: %s %s", got, ta.out, ta.err)
 	}
 	checks := ta.object(t)["checks"].([]any)
-	// The bootstrap file, the installation check that did not run for want of a runtime, the Boundary document, the
-	// nine kinds it declares, the lock mode of the audit log and the set.
-	if len(checks) != 16 {
+	// The bootstrap file, the installation check that did not run for want of a runtime, a document of each of the 33
+	// config kinds (the state block loads every config kind, ADR 0066), the lock mode of the audit log and the set.
+	if len(checks) != 37 {
 		t.Fatalf("checks = %v", checks)
 	}
 	if c := checks[1].(map[string]any); c["name"] != "installation" || c["result"] != "not-run" {
@@ -328,10 +328,12 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 		if got != cli.ExitRefused {
 			t.Fatalf("%s: exit %d: %s", output, got, all)
 		}
+		// A field of the wrong type, or one the message does not have, is refused by the item: the block parses the
+		// item into the kind's message and does not say where (ADR 0066).
 		for _, want := range []string{
-			"TokenLifetime", "default.access_token",
-			"Upstream", "workforce.secret: retired key",
-			"KeyPlan", "default.cache_ttl: above the built-in maximum of one hour",
+			"TokenLifetime", "is not the kind's message",
+			"Upstream", "workforce",
+			"KeyPlan", "default: cache_ttl: above the built-in maximum of one hour",
 		} {
 			if !strings.Contains(all, want) {
 				t.Errorf("%s: %q is not named: %s", output, want, all)
@@ -349,7 +351,7 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 		t.Fatalf("exit %d: %s", got, ta.err)
 	}
-	if !strings.Contains(ta.err.String(), "fail set: Boundary: declared_kinds: must declare GrantVocabulary") {
+	if !strings.Contains(ta.err.String(), "fail set: Boundary default: declared_kinds: must declare GrantVocabulary") {
 		t.Errorf("stderr = %s", ta.err)
 	}
 }
@@ -427,7 +429,7 @@ func TestConfigCheckRefusesAUidBlockPastTheUidSpace(t *testing.T) {
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
 		t.Fatalf("exit %d: %s", got, ta.err)
 	}
-	if !strings.Contains(ta.err.String(), "fail document Boundary: step 6: default.uid_block: the block gives a pinned name no uid") {
+	if !strings.Contains(ta.err.String(), "fail document Boundary: default: uid_block: the block gives a pinned name no uid") {
 		t.Errorf("stderr = %s", ta.err)
 	}
 	if strings.Contains(ta.err.String(), "4294967295") {
@@ -471,8 +473,8 @@ func TestConfigCheckKnowsTheTokenCertificateSwitch(t *testing.T) {
 		{"off by an explicit false, no intermediate", "    \"token_certificate\": false,\n", "", cli.ExitOK, ""},
 		{"off, with the intermediate in the plan", "", intermediate, cli.ExitOK, ""},
 		{"on, with the intermediate in the plan", "    \"token_certificate\": true,\n", intermediate, cli.ExitOK, ""},
-		{"on, with no intermediate in the plan", "    \"token_certificate\": true,\n", "", cli.ExitRefused, "fail set: KeyPlan: default.purposes: the Boundary turns the token certificate on"},
-		{"not a boolean", "    \"token_certificate\": \"yes\",\n", "", cli.ExitRefused, "default.token_certificate"},
+		{"on, with no intermediate in the plan", "    \"token_certificate\": true,\n", "", cli.ExitRefused, "fail set: KeyPlan default: purposes: the Boundary turns the token certificate on"},
+		{"not a boolean", "    \"token_certificate\": \"yes\",\n", "", cli.ExitRefused, "fail document Boundary: item \"default\" is not the kind's message"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, stderr := run(t, c.boundary, c.plan)
@@ -548,7 +550,7 @@ func TestConfigCheckRefusesASubjectClaimThatChangesForAPerson(t *testing.T) {
 		if got != cli.ExitRefused {
 			t.Fatalf("%s: exit %d: %s", claim, got, all)
 		}
-		if !strings.Contains(all, "Upstream") || !strings.Contains(all, "workforce.subject_claim: is a claim that changes for a person") {
+		if !strings.Contains(all, "Upstream") || !strings.Contains(all, "workforce: subject_claim: is a claim that changes for a person") {
 			t.Errorf("%s: the refusal does not name the kind and the field: %s", claim, all)
 		}
 	}

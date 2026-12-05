@@ -92,7 +92,7 @@ message TokenLifetime {
 
 // InstallationClient is the kind InstallationClient; id is the client id.
 message InstallationClient {
-  string id = 1;                              // the client id: the id of the item, or left out
+  string id = 1;                              // the client id: the id of the item
   // "public", "confidential" or "exchange"
   string kind = 2 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["public", "confidential", "exchange"]}];
   // the allowed redirect URIs: https, or http on a loopback address
@@ -130,7 +130,7 @@ message InstallationClientSecret {
 
 // Upstream is the kind Upstream; id is the upstream's name. It names no tenant (kinds.yaml).
 message Upstream {
-  string name = 1;                 // the upstream's name: the id of the item, or left out
+  string name = 1;                 // the upstream's name: the id of the item
   // the kind of upstream: "oidc"
   string kind = 2 [(buf.validate.field).required = true, (buf.validate.field).string = {in: ["oidc"]}];
   // the upstream's issuer URL: http or https

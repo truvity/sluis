@@ -2,10 +2,11 @@
 //! (ADR 0005, "Configuration loading"; signed-config.md "The snapshot"; REQ-DATA-090).
 //!
 //! It reads each signed document from a directory with the `file` driver's own reader, then gives the directory to the
-//! state block's own offline check ([`atoom_blocks_state::config::check_dir`]; ADR 0066): one document at a time, so that every
-//! document is reported, and then the whole set with store@'s rules of a set ([`super::rules::SetRules`]), the hook the block
-//! runs at a start and at a reload. The check and store@ cannot disagree, because both are the block's code with the same
-//! hook. Nothing is in force offline, so step 5 takes any `seq`, as at a cold start.
+//! state block's own offline check ([`atoom_blocks_state::config::check_dir`]; ADR 0066): one document at a time, each with
+//! store@'s rules of one item ([`super::rules::KindRules`]), so that every document is reported, and then the whole set
+//! with store@'s rules of a set ([`super::rules::SetRules`]), the hook the block runs at a start and at a reload. The check
+//! and store@ cannot disagree, because both are the block's code with the same hooks. Nothing is in force offline, so
+//! step 5 takes any `seq`, as at a cold start.
 //!
 //! The check reports every document: one line per check, with the kind and the rule, never a value.
 
@@ -16,8 +17,11 @@ use atoom_blocks_state::config::check_dir as block_check_dir;
 use atoom_signed::Publisher;
 use sluis_registry::{Class, Kind};
 
-use super::rules::SetRules;
+use super::rules::{KindRules, SetRules};
 use crate::bootstrap::Bootstrap;
+
+/// The words the block puts before a refusal of the host's hook of a config set.
+const SET_REFUSED: &str = "the host's config set check refused: ";
 
 /// The name of the check that reports the lock mode of the audit log's blob.
 pub const LOCK_MODE: &str = "lock-mode";
@@ -172,7 +176,7 @@ pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docu
         Err(e) => {
             let rule = e
                 .reason
-                .strip_prefix("the host's config set check refused: ")
+                .strip_prefix(SET_REFUSED)
                 .unwrap_or(&e.reason)
                 .to_owned();
             out.push(Check::fail(
@@ -206,7 +210,8 @@ fn lock_mode(docs: &[Document]) -> Option<Check> {
 /// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same
 /// `openat2(RESOLVE_BENEATH)` resolution, the same refusal of a link out of the directory and of anything that is not a regular
 /// file, and the same bound; a document the driver would not serve, the check does not read either), then checked by the block
-/// alone: verified, its items typed and checked by the kind's message. The rule broken, never a value.
+/// alone: verified, its items typed and checked by the kind's message and by store@'s rules of one item
+/// ([`KindRules`]). The rule broken, never a value.
 fn accept(
     dir: &atoom_source_file::Dir,
     path: &Path,
@@ -241,7 +246,17 @@ fn accept(
             })
         })
         .collect();
-    block_check_dir(&b.boundary, &one, publishers, path, None).map_err(|e| e.reason)?;
+    // The rules of one item run here as well as in the set, so that a fault is reported against its document.
+    let rules = KindRules(kind.name);
+    block_check_dir(&b.boundary, &one, publishers, path, Some(&rules)).map_err(|e| {
+        let reason = e.reason.strip_prefix(SET_REFUSED).unwrap_or(&e.reason);
+        // The line names the kind already: "<id>: <path>: <rule>".
+        reason
+            .strip_prefix(kind.name)
+            .and_then(|r| r.strip_prefix(' '))
+            .unwrap_or(reason)
+            .to_owned()
+    })?;
     let v = atoom_signed::verify(&data, kind.name, publishers).map_err(|e| e.to_string())?;
     Ok(Document {
         kind,

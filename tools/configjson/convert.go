@@ -30,6 +30,10 @@ const messagePackage = "sluis.config.v2alpha1"
 // kinds as data"): Cedar text and policy's vocabulary file. They are not converted.
 var opaque = []string{"Policy", "RegulatedPartyPolicy", "GrantVocabulary"}
 
+// idField is the field of a keyed kind's message that carries the item's id. store@ of v2.0.0-alpha.1 filled it from the id
+// when it read a source; the state block serves an item as it was signed (ADR 0066), so the converted item states it.
+var idField = map[string]string{"Upstream": "name", "InstallationClient": "id"}
+
 // ConvertFile converts the source at path, whose name is `<segment>.yaml`.
 func ConvertFile(path string) ([]byte, error) {
 	base := filepath.Base(path)
@@ -84,6 +88,9 @@ func Convert(kind string, src []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := withID(item, kind, id); err != nil {
+			return nil, err
+		}
 		if mt != nil {
 			if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(jsondoc.Marshal(item), mt.New().Interface()); err != nil {
 				return nil, fmt.Errorf("%s: the converted item is not a %s in the Protobuf JSON mapping", id, kind)
@@ -95,6 +102,26 @@ func Convert(kind string, src []byte) ([]byte, error) {
 }
 
 func at(path, key string) string { return path + "." + key }
+
+// withID puts the item's id first in an item of a keyed kind that leaves it out, and refuses one that names another.
+func withID(item jsondoc.Value, kind, id string) error {
+	f, ok := idField[kind]
+	if !ok {
+		return nil
+	}
+	o, ok := item.(*jsondoc.Object)
+	if !ok {
+		return nil // the check of the mapping below refuses it
+	}
+	if v, has := o.Get(f); has {
+		if s, _ := v.(string); s != id {
+			return fmt.Errorf("%s: is not the id of the item", at(id, f))
+		}
+		return nil
+	}
+	o.Members = append([]jsondoc.Member{{Key: f, Value: id}}, o.Members...)
+	return nil
+}
 
 // typedMessage converts a mapping into the message md, by its fields.
 func typedMessage(n *yaml.Node, md protoreflect.MessageDescriptor, path string) (*jsondoc.Object, error) {

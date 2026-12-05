@@ -503,7 +503,7 @@ func (x *TokenLifetime) GetRefreshIdle() *durationpb.Duration {
 // InstallationClient is the kind InstallationClient; id is the client id.
 type InstallationClient struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // the client id: the id of the item, or left out
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // the client id: the id of the item
 	// "public", "confidential" or "exchange"
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// the allowed redirect URIs: https, or http on a loopback address
@@ -687,7 +687,7 @@ func (x *InstallationClientSecret) GetSecret() []byte {
 // Upstream is the kind Upstream; id is the upstream's name. It names no tenant (kinds.yaml).
 type Upstream struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // the upstream's name: the id of the item, or left out
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"` // the upstream's name: the id of the item
 	// the kind of upstream: "oidc"
 	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
 	// the upstream's issuer URL: http or https
