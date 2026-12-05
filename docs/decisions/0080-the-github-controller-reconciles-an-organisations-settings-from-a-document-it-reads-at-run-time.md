@@ -4,7 +4,7 @@
 (a company access fragment is owned rows, checked against a ceiling and by effect) and
 [0079](0079-a-company-fragment-carries-its-app-grants-and-its-gates.md) (a company fragment carries its App grants and
 its gates). Amended by [0082](0082-the-github-controller-adopts-an-organisation-setting-it-did-not-create-on-a-match.md)
-(proposed): D8 adopts a setting it did not create, on a match or an explicit overwrite.
+(accepted): D8 adopts a setting it did not create, on a match or an explicit overwrite.
 **Date:** 2026-11-18
 **Amended (2026-11-20):** an attachment may state `default_for_new_repos` (`all`, `public`, `private_and_internal` or
 `none`), which the controller sets with `PUT /orgs/{org}/code-security/configurations/{id}/defaults`; absent, it leaves
