@@ -91,6 +91,19 @@ type Repository struct {
 	ID       int64
 	Name     string
 	Archived bool
+	// StaleName is the name the endpoints that list a setting's selected
+	// repositories still return after a [Org.Rename]: a reader that compares
+	// names there sees the old one, and one that compares ids is not fooled.
+	StaleName string
+}
+
+// shown is the name a setting's repository listing returns.
+func (r Repository) shown() string {
+	if r.StaleName != "" {
+		return r.StaleName
+	}
+
+	return r.Name
 }
 
 type settingsState struct {
@@ -98,6 +111,10 @@ type settingsState struct {
 	Variables    map[string]*Variable
 	Secrets      map[string]*Secret
 	Configs      map[int64]*SecurityConfiguration
+
+	// failRepositoryReads makes the reads of a setting's selected repositories
+	// and of a configuration's attached repositories fail.
+	failRepositoryReads bool
 
 	secretsKeyID string
 	secretsPub   *[32]byte
@@ -139,13 +156,24 @@ func (o *Org) Archive(name string) {
 	}
 }
 
-// Rename gives a repository another name and keeps its id, as GitHub does.
+// FailRepositoryReads makes the reads of a setting's selected repositories and
+// of a configuration's attached repositories fail with a server error.
+func (o *Org) FailRepositoryReads(fail bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.settings.failRepositoryReads = fail
+}
+
+// Rename gives a repository another name and keeps its id, as GitHub does. The
+// listings of a setting's selected repositories go on returning the old name.
 func (o *Org) Rename(name, to string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
 	for i := range o.settings.Repositories {
 		if o.settings.Repositories[i].Name == name {
+			o.settings.Repositories[i].StaleName = name
 			o.settings.Repositories[i].Name = to
 		}
 	}
@@ -395,7 +423,7 @@ func (o *Org) repoRows(ids []int64) []map[string]any {
 	for _, id := range ids {
 		for _, r := range o.settings.Repositories {
 			if r.ID == id {
-				rows = append(rows, map[string]any{"id": r.ID, "name": r.Name})
+				rows = append(rows, map[string]any{"id": r.ID, "name": r.shown()})
 			}
 		}
 	}
@@ -547,6 +575,12 @@ func (o *Org) variableRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if o.settings.failRepositoryReads {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "the repositories could not be read"})
+
+		return
+	}
+
 	v, exists := o.settings.Variables[strings.ToUpper(r.PathValue("name"))]
 	if !exists {
 		notFound(w)
@@ -663,6 +697,12 @@ func (o *Org) secretRepos(w http.ResponseWriter, r *http.Request) {
 	defer o.mu.Unlock()
 
 	if !o.authorised(w, r) {
+		return
+	}
+
+	if o.settings.failRepositoryReads {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "the repositories could not be read"})
+
 		return
 	}
 
@@ -969,6 +1009,12 @@ func (o *Org) configRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if o.settings.failRepositoryReads {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "the repositories could not be read"})
+
+		return
+	}
+
 	c := o.configByID(w, r)
 	if c == nil {
 		return
@@ -978,7 +1024,7 @@ func (o *Org) configRepos(w http.ResponseWriter, r *http.Request) {
 
 	for _, repo := range o.settings.Repositories {
 		if state, attached := c.Attached[repo.ID]; attached {
-			rows = append(rows, map[string]any{"status": state, "repository": map[string]any{"id": repo.ID, "name": repo.Name}})
+			rows = append(rows, map[string]any{"status": state, "repository": map[string]any{"id": repo.ID, "name": repo.shown()}})
 		}
 	}
 

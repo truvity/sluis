@@ -143,7 +143,7 @@ func Reconcile(ctx context.Context, in Input) (Result, error) {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
 	})
 
-	held := 0
+	held := r.alsoHeld
 
 	for _, row := range r.rows {
 		switch row.State {
@@ -214,6 +214,9 @@ type run struct {
 	managed status.Managed
 	changes []status.SettingChange
 	rows    []status.SettingRow
+	// alsoHeld counts the settings whose row shows a write and not the change
+	// held beside it.
+	alsoHeld int
 	// wrote are the variables and configurations of the record.
 	wrote struct{ vars, cfgs map[string]bool }
 
@@ -346,12 +349,15 @@ func (r *run) row(kind, name, state, reason string, stale bool) {
 }
 
 // rowFrom puts the row of a setting from the changes the pass recorded for it
-// since mark: a failed write, a held one, a create, a removal or an update, and
-// `in sync` when it recorded none. A configuration's attachments and default
-// are rows of the configuration.
+// since mark: a failed write, a create, a removal or an update, a held change
+// and `in sync` when it recorded none. A configuration's attachments and
+// default are rows of the configuration. A change that is held does not hide a
+// write made in the same pass: the row says `update`, and keeps the held
+// reason when it has no reason of its own. The held change still counts in the
+// pass's held count.
 func (r *run) rowFrom(kind, name string, mark int, stale bool) {
-	state, reason := status.RowInSync, ""
-	rank := map[string]int{status.RowInSync: 0, status.RowUpdate: 1, status.RowRemove: 2, status.RowCreate: 3, status.RowHeld: 4, status.RowFailed: 5}
+	state, reason, held := status.RowInSync, "", ""
+	rank := map[string]int{status.RowInSync: 0, status.RowHeld: 1, status.RowUpdate: 2, status.RowRemove: 3, status.RowCreate: 4, status.RowFailed: 5}
 
 	for _, c := range r.changes[mark:] {
 		if c.Kind != kind || (c.Name != name && c.Name != name+defaultSuffix) {
@@ -364,7 +370,7 @@ func (r *run) rowFrom(kind, name string, mark int, stale bool) {
 		case c.State == status.SettingFailed:
 			next = status.RowFailed
 		case c.State == status.SettingHeld:
-			next = status.RowHeld
+			next, held = status.RowHeld, c.Reason
 		case c.Action == status.SettingCreate:
 			next = status.RowCreate
 		case c.Action == status.SettingDelete:
@@ -373,6 +379,14 @@ func (r *run) rowFrom(kind, name string, mark int, stale bool) {
 
 		if rank[next] > rank[state] {
 			state, reason = next, c.Reason
+		}
+	}
+
+	if held != "" && state != status.RowHeld {
+		r.alsoHeld++
+
+		if reason == "" {
+			reason = held
 		}
 	}
 
@@ -530,7 +544,11 @@ func (r *run) variableDiffs(ctx context.Context, got githubapp.Variable, want te
 
 	if want.Visibility == tenant.VisibilitySelected && got.Visibility == tenant.VisibilitySelected {
 		have, err := r.org().VariableRepositories(ctx, r.tok(), got.Name)
-		if err != nil || !slices.Equal(idsOf(have), ids) {
+
+		switch {
+		case err != nil:
+			fields = append(fields, "repositories (not readable)")
+		case !slices.Equal(idsOf(have), ids):
 			fields = append(fields, "repositories")
 		}
 	}
@@ -751,7 +769,11 @@ func (r *run) configurationDiffs(ctx context.Context, got githubapp.SecurityConf
 	fields := configurationFieldDiffs(got, want)
 
 	missingIDs, extra, _, err := r.attachmentDiff(ctx, got.ID, true, want, ids)
-	if err != nil || len(missingIDs) > 0 || len(extra) > 0 {
+
+	switch {
+	case err != nil:
+		fields = append(fields, "attach (not readable)")
+	case len(missingIDs) > 0 || len(extra) > 0:
 		fields = append(fields, "attach")
 	}
 

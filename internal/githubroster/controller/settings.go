@@ -84,12 +84,12 @@ func settingsEvents(org string, out status.Settings, previous *status.Settings) 
 
 	if previous != nil && previous.Document.Outcome == status.DocumentApplied {
 		for _, change := range previous.Changes {
-			standing[change] = true
+			standing[standingKey(change)] = true
 		}
 	}
 
 	for _, change := range out.Changes {
-		if change.State != status.SettingApplied && standing[change] {
+		if change.State != status.SettingApplied && standing[standingKey(change)] {
 			continue
 		}
 
@@ -110,6 +110,18 @@ func settingsEvents(org string, out status.Settings, previous *status.Settings) 
 	}
 
 	return events
+}
+
+// standingKey is what makes two passes' changes the same difference. A held
+// adoption is the same while it stands whatever words its reason has: the words
+// name the fields that differ, and a standing conflict recorded before adoption
+// has the older text. Any other change is the same only with the same reason.
+func standingKey(change status.SettingChange) status.SettingChange {
+	if change.State == status.SettingConflict {
+		change.Reason = ""
+	}
+
+	return change
 }
 
 func reasonOf(text string) string {
