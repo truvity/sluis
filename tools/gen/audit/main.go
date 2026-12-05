@@ -22,7 +22,7 @@ const (
 	rustOut    = "kits/rust/sluis-audit/src/generated.rs"
 	// catalogueOut is the AuditCatalogue document of the local installation: the table and its schemas as one item, signed
 	// and served by the harness (REQ-AUDIT-147). A release pipeline makes the document of a release with -catalogue.
-	catalogueOut = "tests/installations/local/config/audit-catalogue.yaml"
+	catalogueOut = "tests/installations/local/config/audit-catalogue.json"
 	// localRelease is the release the local installation's document names: no release of sluis is below it.
 	localRelease = "0.0.0"
 )

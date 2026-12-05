@@ -1,0 +1,13 @@
+{
+  "workforce": {
+    "kind": "oidc",
+    "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+    "client_id": "sluis-local",
+    "subject_claim": "sub",
+    "scopes": [
+      "openid",
+      "profile",
+      "email"
+    ]
+  }
+}
