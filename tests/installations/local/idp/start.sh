@@ -14,7 +14,7 @@
 #
 # Environment:
 #   SLUIS_IDP_NAME   the container's name (default sluis-idp); an old container of that name is removed first
-#   SLUIS_IDP_PORT   the host port (default 8180), which upstream.yaml names in the issuer http://127.0.0.1:8180/realms/sluis-test
+#   SLUIS_IDP_PORT   the host port (default 8180), which upstream.json names in the issuer http://127.0.0.1:8180/realms/sluis-test
 # The port is published on every address of the host, because the adapter's forwarder reaches it from the Compose network
 # through the network's gateway: use this on a runner or a workstation you trust, not on a shared host.
 set -euo pipefail

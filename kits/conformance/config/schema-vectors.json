@@ -2810,7 +2810,6 @@
   },
   {
    "schema": "upstream/v1/upstream.schema.json",
-   "kind": "Upstream",
    "base": {
     "workforce": {
      "kind": "oidc",
@@ -3336,8 +3335,478 @@
    ]
   },
   {
+   "schema": "upstream/v2/upstream.schema.json",
+   "kind": "Upstream",
+   "base": {
+    "workforce": {
+     "kind": "oidc",
+     "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+     "client_id": "sluis-local",
+     "subject_claim": "sub",
+     "scopes": [
+      "openid",
+      "profile",
+      "email"
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "the local example, as the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "only the required keys",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce/scopes"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "the optional keys are null",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/scopes",
+       "value": null
+      },
+      {
+       "op": "set",
+       "path": "/workforce/org_claim",
+       "value": null
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a name that is the id",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/name",
+       "value": "workforce"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "two upstreams",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/company-idp",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "ids that begin and end with - _ and .",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/-a_b.c",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      },
+      {
+       "op": "set",
+       "path": "/_x",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      },
+      {
+       "op": "set",
+       "path": "/.y",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "an id of 128 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "no upstream",
+     "ops": [
+      {
+       "op": "replace",
+       "value": {}
+      }
+     ],
+     "want": "too few keys"
+    },
+    {
+     "name": "an id with upper case",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/Workforce",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "an id with a tilde in it",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/a~1b",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "an id of 129 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "an item that is a list",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce",
+       "value": []
+      }
+     ],
+     "want": "workforce: must be a mapping"
+    },
+    {
+     "name": "kind missing",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce/kind"
+      }
+     ],
+     "want": "workforce.kind: required"
+    },
+    {
+     "name": "issuer missing",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce/issuer"
+      }
+     ],
+     "want": "workforce.issuer: required"
+    },
+    {
+     "name": "client_id missing",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce/client_id"
+      }
+     ],
+     "want": "workforce.client_id: required"
+    },
+    {
+     "name": "subject_claim missing",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce/subject_claim"
+      }
+     ],
+     "want": "workforce.subject_claim: required"
+    },
+    {
+     "name": "a kind that is not oidc",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/kind",
+       "value": "saml"
+      }
+     ],
+     "want": "workforce.kind: not one of the values the schema allows"
+    },
+    {
+     "name": "an issuer that is ftp",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/issuer",
+       "value": "ftp://x"
+      }
+     ],
+     "want": "workforce.issuer: not in the form the schema requires"
+    },
+    {
+     "name": "a scope that is empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/scopes/1",
+       "value": ""
+      }
+     ],
+     "want": "workforce.scopes[1]: too short"
+    },
+    {
+     "name": "an unknown key",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/extra",
+       "value": 1
+      }
+     ],
+     "want": "workforce.<key>: unknown key"
+    },
+    {
+     "name": "a bad id with a second fault under it is not shown",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "saml",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token"
+     ]
+    },
+    {
+     "name": "a bad id with an unknown key under it is not shown",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ],
+        "extra": 1
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token"
+     ]
+    },
+    {
+     "name": "a bad id with a fault in a nested value is not shown",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         ""
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token"
+     ]
+    },
+    {
+     "name": "two bad ids are both hidden",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/workforce"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "oidc",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      },
+      {
+       "op": "set",
+       "path": "/+t0k3n",
+       "value": {
+        "kind": "saml",
+        "issuer": "http://127.0.0.1:8180/realms/sluis-test",
+        "client_id": "sluis-local",
+        "subject_claim": "sub",
+        "scopes": [
+         "openid",
+         "profile",
+         "email"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token",
+      "t0k3n"
+     ]
+    },
+    {
+     "name": "a secret name is retired",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/secret",
+       "value": "a-name"
+      }
+     ],
+     "want": "workforce.secret: retired key"
+    },
+    {
+     "name": "a null secret is retired too",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/workforce/secret",
+       "value": null
+      }
+     ],
+     "want": "workforce.secret: retired key"
+    }
+   ]
+  },
+  {
    "schema": "installation-client/v1/installation-client.schema.json",
-   "kind": "InstallationClient",
    "base": {
     "example-app": {
      "kind": "confidential",
@@ -4734,6 +5203,1399 @@
       }
      ],
      "want": "example-app.pkce: not in the form the schema requires"
+    }
+   ]
+  },
+  {
+   "schema": "installation-client/v2/installation-client.schema.json",
+   "kind": "InstallationClient",
+   "base": {
+    "example-app": {
+     "kind": "confidential",
+     "redirects": [
+      "https://app.local.test/callback"
+     ],
+     "profile": "web",
+     "requires": [
+      "dev:example-app:user"
+     ]
+    }
+   },
+   "cases": [
+    {
+     "name": "the local example, as the base",
+     "ops": [],
+     "want": null
+    },
+    {
+     "name": "a public client",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/kind",
+       "value": "public"
+      },
+      {
+       "op": "set",
+       "path": "/example-app/redirects",
+       "value": [
+        "http://127.0.0.1/callback",
+        "http://[::1]:8080/cb"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "an exchange client",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/kind",
+       "value": "exchange"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "only the kind",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/example-app/redirects"
+      },
+      {
+       "op": "remove",
+       "path": "/example-app/profile"
+      },
+      {
+       "op": "remove",
+       "path": "/example-app/requires"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "the optional keys are null",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/redirects",
+       "value": null
+      },
+      {
+       "op": "set",
+       "path": "/example-app/profile",
+       "value": null
+      },
+      {
+       "op": "set",
+       "path": "/example-app/requires",
+       "value": null
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a cap on the token lifetime",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/ttl_cap",
+       "value": "10m"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "an id that is the item",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/id",
+       "value": "example-app"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "two grant names",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires",
+       "value": [
+        "dev:example-app:user",
+        "acme:example-app:user"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "grant name parts of 64 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires",
+       "value": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "grant name parts with - and _",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires",
+       "value": [
+        "-a_:-b_:_-c"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a grant name of five segments beside one of three",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires",
+       "value": [
+        "dev:example-app:user",
+        "devel:shared:keycloak:example-a:act-as"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "five grant name parts of 64 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires",
+       "value": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a kind missing",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/example-app/kind"
+      }
+     ],
+     "want": "example-app.kind: required"
+    },
+    {
+     "name": "a kind that is not one",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/kind",
+       "value": "service"
+      }
+     ],
+     "want": "example-app.kind: not one of the values the schema allows"
+    },
+    {
+     "name": "a redirect that is ftp",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/redirects/0",
+       "value": "ftp://x"
+      }
+     ],
+     "want": "example-app.redirects[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a redirect that is empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/redirects/0",
+       "value": ""
+      }
+     ],
+     "want": "example-app.redirects[0]: not in the form the schema requires"
+    },
+    {
+     "name": "redirects that is a string",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/redirects",
+       "value": "https://x"
+      }
+     ],
+     "want": "example-app.redirects: must be a list"
+    },
+    {
+     "name": "a grant name with two parts",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a:b"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with four parts",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a:b:c:d"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with six parts",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a:b:c:d:e:f"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name of five parts with an empty part",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "devel:shared::example-a:act-as"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name of five parts with a wildcard",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "devel:shared:*:example-a:act-as"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with a wildcard",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "*:x:y"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with a wildcard in the middle",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "dev:*:user"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with a space",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a b:c:d"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with a part of 65 characters",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a:b:ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with an empty part",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a::c"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with a letter outside the set",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "é:b:c"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a grant name with a newline",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/requires/0",
+       "value": "a:b:c\n"
+      }
+     ],
+     "want": "example-app.requires[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a cap in ISO form",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/ttl_cap",
+       "value": "PT10M"
+      }
+     ],
+     "want": "example-app.ttl_cap: not in the form the schema requires"
+    },
+    {
+     "name": "a cap that is null",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/ttl_cap",
+       "value": null
+      }
+     ],
+     "want": "example-app.ttl_cap: must be a string"
+    },
+    {
+     "name": "an unknown key",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/extra",
+       "value": 1
+      }
+     ],
+     "want": "example-app.<key>: unknown key"
+    },
+    {
+     "name": "an id with upper case",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/Example",
+       "value": {
+        "kind": "confidential",
+        "redirects": [
+         "https://app.local.test/callback"
+        ],
+        "profile": "web",
+        "requires": [
+         "dev:example-app:user"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id"
+    },
+    {
+     "name": "no client",
+     "ops": [
+      {
+       "op": "replace",
+       "value": {}
+      }
+     ],
+     "want": "too few keys"
+    },
+    {
+     "name": "a bad id with a second fault under it is not shown",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/example-app"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "service",
+        "redirects": [
+         "https://app.local.test/callback"
+        ],
+        "profile": "web",
+        "requires": [
+         "dev:example-app:user"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token"
+     ]
+    },
+    {
+     "name": "a bad id with an unknown key under it is not shown",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/example-app"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "confidential",
+        "redirects": [
+         "https://app.local.test/callback"
+        ],
+        "profile": "web",
+        "requires": [
+         "dev:example-app:user"
+        ],
+        "extra": 1
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token"
+     ]
+    },
+    {
+     "name": "a bad id with a fault in a nested value is not shown",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/example-app"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "confidential",
+        "redirects": [
+         "https://app.local.test/callback"
+        ],
+        "profile": "web",
+        "requires": [
+         "a:b"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token"
+     ]
+    },
+    {
+     "name": "two bad ids are both hidden",
+     "ops": [
+      {
+       "op": "remove",
+       "path": "/example-app"
+      },
+      {
+       "op": "set",
+       "path": "/*s3cr3t-token",
+       "value": {
+        "kind": "confidential",
+        "redirects": [
+         "https://app.local.test/callback"
+        ],
+        "profile": "web",
+        "requires": [
+         "dev:example-app:user"
+        ]
+       }
+      },
+      {
+       "op": "set",
+       "path": "/+t0k3n",
+       "value": {
+        "kind": "service",
+        "redirects": [
+         "https://app.local.test/callback"
+        ],
+        "profile": "web",
+        "requires": [
+         "dev:example-app:user"
+        ]
+       }
+      }
+     ],
+     "want": "<id>: not a valid id",
+     "hidden": [
+      "s3cr3t-token",
+      "t0k3n"
+     ]
+    },
+    {
+     "name": "an RS256 client that takes the nonce instead of PKCE",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": "RS256"
+      },
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": "nonce"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "the defaults, named",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": "ES384"
+      },
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": "required"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "the defaults, empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": ""
+      },
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": ""
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a signing algorithm that is not one",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": "PS256"
+      }
+     ],
+     "want": "example-app.signing_alg: not in the form the schema requires"
+    },
+    {
+     "name": "a signing algorithm in lower case",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": "rs256"
+      }
+     ],
+     "want": "example-app.signing_alg: not in the form the schema requires"
+    },
+    {
+     "name": "a pkce option that is not one",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": "none"
+      }
+     ],
+     "want": "example-app.pkce: not in the form the schema requires"
+    },
+    {
+     "name": "a pkce option that is plain",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": "plain"
+      }
+     ],
+     "want": "example-app.pkce: not in the form the schema requires"
+    },
+    {
+     "name": "the algorithm and the PKCE option are null",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": null
+      },
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": null
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups override of two things",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        "example-wiki",
+        "example-ci"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups override that is empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": []
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups override that is null",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": null
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups override that names a thing of three words",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        "example-wiki",
+        "shared:keycloak:example-a"
+       ]
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups override that names a thing of two words",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        "shared:keycloak"
+       ]
+      }
+     ],
+     "want": "example-app.groups[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a groups override that names a thing of four words",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        "shared:keycloak:example-a:x"
+       ]
+      }
+     ],
+     "want": "example-app.groups[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a groups override that names a grant name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        "dev:shared:keycloak:example-a:viewer"
+       ]
+      }
+     ],
+     "want": "example-app.groups[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a groups override that names a wildcard",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        "*"
+       ]
+      }
+     ],
+     "want": "example-app.groups[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a groups override that names nothing",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": [
+        ""
+       ]
+      }
+     ],
+     "want": "example-app.groups[0]: not in the form the schema requires"
+    },
+    {
+     "name": "a groups override that is the word all",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups",
+       "value": "all"
+      }
+     ],
+     "want": "example-app.groups: must be a list"
+    },
+    {
+     "name": "a groups delimiter of \".\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "."
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"/\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "/"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"|\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "|"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"~\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "~"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"#\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "#"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"@\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "@"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"!\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "!"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"..\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ".."
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"~~\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "~~"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"+\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "+"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"=\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "="
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"%\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "%"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \";\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ";"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"^\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "^"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"`\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "`"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"[\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "["
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"{\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "{"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"<\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "<"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"\\\\\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "\\"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"'\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "'"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"$\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "$"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"&\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "&"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"*\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "*"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"(\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "("
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \")\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ")"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"?\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "?"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \".|.\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ".|."
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \"........\"",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "........"
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter that is empty",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ""
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter that is null",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": null
+      }
+     ],
+     "want": null
+    },
+    {
+     "name": "a groups delimiter of \":\", the separator it replaces",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ":"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"::\", holds the separator",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "::"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \".:.\", holds the separator",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ".:."
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"a\", a letter of a name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "a"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"Z\", a letter of a name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "Z"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"0\", a digit of a name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "0"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"-\", a character of a name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "-"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"_\", a character of a name",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "_"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \".a\", holds a letter",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ".a"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"._.\", holds an underscore",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "._."
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \" \", whitespace",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": " "
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \". .\", holds whitespace",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ". ."
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"\\t\", a control character",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "\t"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"\\u007f\", a control character",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ""
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \",\", a comma",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ","
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"\\\"\", a double quote",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "\""
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \"\\u00e9\", not ASCII",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "é"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \".\\u00e9\", holds a character that is not ASCII",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": ".é"
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "a groups delimiter of \".........\", nine characters, one more than the limit",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/groups_delimiter",
+       "value": "........."
+      }
+     ],
+     "want": "example-app.groups_delimiter: not in the form the schema requires"
+    },
+    {
+     "name": "signing_alg with a trailing newline: ES384",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": "ES384\n"
+      }
+     ],
+     "want": "example-app.signing_alg: not in the form the schema requires"
+    },
+    {
+     "name": "signing_alg with a trailing newline: RS256",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/signing_alg",
+       "value": "RS256\n"
+      }
+     ],
+     "want": "example-app.signing_alg: not in the form the schema requires"
+    },
+    {
+     "name": "pkce with a trailing newline: nonce",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": "nonce\n"
+      }
+     ],
+     "want": "example-app.pkce: not in the form the schema requires"
+    },
+    {
+     "name": "pkce with a trailing newline: required",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/pkce",
+       "value": "required\n"
+      }
+     ],
+     "want": "example-app.pkce: not in the form the schema requires"
+    },
+    {
+     "name": "a secret name is retired",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/secret",
+       "value": "a-name"
+      }
+     ],
+     "want": "example-app.secret: retired key"
+    },
+    {
+     "name": "a null secret is retired too",
+     "ops": [
+      {
+       "op": "set",
+       "path": "/example-app/secret",
+       "value": null
+      }
+     ],
+     "want": "example-app.secret: retired key"
     }
    ]
   },

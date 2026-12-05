@@ -3,7 +3,6 @@ package signedconfig
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -25,24 +24,27 @@ func kindOf(file string) string {
 //
 // The documents the local installation signs, and the boards with them, satisfy the schema of their kind: the example config
 // is the first file that the schemas must not refuse (the files of the boards are made from it by tools/harness/sign-config).
+// They are JSON in the Protobuf JSON mapping (ADR 0066), which the strict YAML profile reads as flow YAML; a kind that has no
+// schema is one the installation does not configure, and its document is the empty one.
 func TestTheLocalConfigSatisfiesTheSchemaOfEachKind(t *testing.T) {
-	files, err := filepath.Glob("../../../tests/installations/local/config/*.yaml")
-	if err != nil || len(files) < 8 {
+	files, err := filepath.Glob("../../../tests/installations/local/config/*.json")
+	if err != nil || len(files) < 30 {
 		t.Fatalf("the local config: %v (%d files)", err, len(files))
 	}
 	checked := 0
-	var exempt []string
 	for _, f := range files {
-		kind := kindOf(strings.TrimSuffix(filepath.Base(f), ".yaml"))
-		if _, ok, err := configschema.PayloadID(kind); err != nil {
-			t.Fatal(err)
-		} else if !ok {
-			exempt = append(exempt, kind) // GrantVocabulary: policy's document, with a schema of its own
-			continue
-		}
+		kind := kindOf(strings.TrimSuffix(filepath.Base(f), ".json"))
 		raw, err := os.ReadFile(f) //nolint:gosec // a file of the repository
 		if err != nil {
 			t.Fatal(err)
+		}
+		if _, ok, err := configschema.PayloadID(kind); err != nil {
+			t.Fatal(err)
+		} else if !ok {
+			if string(raw) != "{}\n" {
+				t.Errorf("%s: a kind without a schema holds more than the empty document", f)
+			}
+			continue
 		}
 		root, err := StrictYAML(raw)
 		if err != nil {
@@ -53,17 +55,18 @@ func TestTheLocalConfigSatisfiesTheSchemaOfEachKind(t *testing.T) {
 		}
 		checked++
 	}
-	if checked != 10 {
-		t.Fatalf("%d documents checked, want the 10 kinds that have a schema", checked)
+	if checked != 11 {
+		t.Fatalf("%d documents checked, want the 11 kinds that have a schema", checked)
 	}
-	// A kind with no schema is a kind whose document nothing checks before it decodes it. Of the YAML kinds the exempt one is
-	// GrantVocabulary, and Policy is Cedar text and has no YAML file; a new kind without a schema fails here and in store@'s
-	// test of the same list (actors/store/tests/schema_vectors.rs).
-	if !slices.Equal(exempt, []string{"GrantVocabulary"}) {
-		t.Fatalf("kinds of the local config with no schema: %v, want only GrantVocabulary", exempt)
+	// The opaque kinds have none: GrantVocabulary is policy's YAML document, with a schema of its own, and Policy is Cedar text;
+	// a new kind of items without a schema fails here and in store@'s test of the same list (actors/store/tests/schema_vectors.rs).
+	for _, k := range []string{"GrantVocabulary", "Policy"} {
+		if _, ok, err := configschema.PayloadID(k); err != nil || ok {
+			t.Fatalf("%s: %v, %v; its payload is opaque and has no schema", k, ok, err)
+		}
 	}
-	if _, ok, err := configschema.PayloadID("Policy"); err != nil || ok {
-		t.Fatalf("Policy: %v, %v; its payload is Cedar text and has no schema", ok, err)
+	if _, err := os.Stat("../../../tests/installations/local/config/grant-vocabulary.yaml"); err != nil {
+		t.Fatal(err)
 	}
 }
 

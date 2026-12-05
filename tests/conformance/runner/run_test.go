@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // The aliases of the plans in the table are the redirect URIs that the suite's clients are registered with: a plan whose
@@ -22,14 +20,14 @@ func TestEveryAliasOfTheTableIsARegisteredRedirectOfBothClients(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile("../../installations/local/config/installation-client.yaml")
+	b, err := os.ReadFile("../../installations/local/config/installation-client.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var clients map[string]struct {
-		Redirects []string `yaml:"redirects"`
+		Redirects []string `json:"redirects"`
 	}
-	if err := yaml.Unmarshal(b, &clients); err != nil {
+	if err := json.Unmarshal(b, &clients); err != nil {
 		t.Fatal(err)
 	}
 	for _, client := range []string{clientID, client2ID} {

@@ -87,9 +87,10 @@ func compileAll() (map[string]*jsonschema.Schema, error) {
 	return compiled, compileEr
 }
 
-// PayloadID returns the identifier of the schema of the payload of a signed config document of the kind, and whether the
-// kind has one: the kind name in lower-case words joined by hyphens, below its version (KeyPlan is
-// key-plan/v1/key-plan.schema.json). Kinds whose payload is not a mapping of items, Policy and GrantVocabulary, have none.
+// PayloadID returns the identifier of the newest schema of the payload of a signed config document of the kind, and whether
+// the kind has one: the kind name in lower-case words joined by hyphens, below its version (KeyPlan is
+// key-plan/v1/key-plan.schema.json, Upstream is upstream/v2/upstream.schema.json), as the Rust crate sluis-schema picks it.
+// Kinds whose payload is not a mapping of items, Policy and GrantVocabulary, have none.
 // A set of schemas that cannot be compiled is an error and not "no schema": a caller must never read a broken build as a kind
 // that is exempt.
 func PayloadID(kindName string) (string, bool, error) {
@@ -104,13 +105,17 @@ func PayloadID(kindName string) (string, bool, error) {
 		b.WriteRune(r)
 	}
 	name := b.String()
-	id := name + "/v1/" + name + ".schema.json"
 	all, err := compileAll()
 	if err != nil {
 		return "", false, err
 	}
-	_, ok := all[id]
-	return id, ok, nil
+	for _, v := range []string{"v2", "v1"} {
+		id := name + "/" + v + "/" + name + ".schema.json"
+		if _, ok := all[id]; ok {
+			return id, true, nil
+		}
+	}
+	return name + "/v1/" + name + ".schema.json", false, nil
 }
 
 // Validate checks a document, read as plain data (map[string]any, []any, string, float64, bool, nil), against the schema of
