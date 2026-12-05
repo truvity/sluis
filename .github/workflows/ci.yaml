@@ -217,6 +217,30 @@ jobs:
            "test": "E2E_KMS=1 devbox run -- just audit-e2e-smoke"}
         ]
 
+  # The context `integration`, under a name of its own for the same reason: the
+  # reusable workflow reports as "e2e / audit" and "e2e / audit-kms". It passes
+  # when the e2e job passed. e2e is planned only for a change that can reach
+  # audit, so a pull request that has no e2e to run gets `skipped` there and is
+  # green; planned and not success (failed, cancelled, skipped) is red. The job
+  # has no `name:`, so the check is called by the job id. `check` is unchanged:
+  # it already judges e2e, and does not need this job.
+  integration:
+    needs: [plan, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          E2E: ${{ needs.e2e.result }}
+          WANT_E2E: ${{ needs.plan.outputs.audit == 'true' && 'success' || 'skipped' }}
+        run: |
+          fail=0
+          verdict() { echo "$1: $2 (wanted $3)"; [ "$2" = "$3" ] || fail=1; }
+          verdict plan "$PLAN" success
+          verdict e2e "$E2E" "$WANT_E2E"
+          exit "$fail"
+
   # The required context, under a name of its own: a matrix or a reusable
   # workflow reports as "group / ..." or "e2e / ...", which a ruleset naming
   # `check` never sees. Every job the plan picked must succeed; one it did not
