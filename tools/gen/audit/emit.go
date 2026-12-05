@@ -2,11 +2,10 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"go/format"
 	"strings"
-
-	"go.yaml.in/yaml/v3"
 
 	"github.com/truvity/sluis/v2/kits/go/audit"
 )
@@ -82,16 +81,24 @@ func emitRust(t *tableFile, texts map[string]string) ([]byte, error) {
 // emitCatalogue makes the AuditCatalogue document of a release: one item, `default`, with the action names and the
 // schema documents as JSON text. Within a major version of sluis the table only grows (REQ-AUDIT-119), so the newest
 // document holds for the records of every older release of the same major version.
+//
+// The document is JSON in the Protobuf JSON mapping (ADR 0066), the payload form of a signed config document, so it carries
+// no comment: what the YAML document's header said is here. It is generated from docs/architecture/audit-actions.yaml by
+// this tool (`just audit-gen`) and is not edited by hand. It is the AuditCatalogue of ADR 0030 ("The catalogue is the table
+// with its schemas"): the action table of the newest release with the JSON Schema of every action's records, as one item. The
+// file of the local installation, tests/installations/local/config/audit-catalogue.json, names release 0.0.0, and the harness
+// signs it; a release ships its own, made by `go run ./tools/gen/audit -catalogue FILE -release VERSION`. The members are in
+// a fixed order, indented by two spaces, without HTML escapes and with a newline at the end.
 func emitCatalogue(t *tableFile, texts map[string]string, release string) ([]byte, error) {
 	type schema struct {
-		Name string `yaml:"name"`
-		JSON string `yaml:"json"`
+		Name string `json:"name"`
+		JSON string `json:"json"`
 	}
 	type item struct {
-		Release string   `yaml:"release"`
-		Actions []string `yaml:"actions"`
-		Policy  int      `yaml:"policy"`
-		Schemas []schema `yaml:"schemas"`
+		Release string   `json:"release"`
+		Actions []string `json:"actions"`
+		Policy  int      `json:"policy"`
+		Schemas []schema `json:"schemas"`
 	}
 	it := item{Release: release, Policy: audit.PolicyVersion}
 	for _, a := range t.Actions {
@@ -101,17 +108,13 @@ func emitCatalogue(t *tableFile, texts map[string]string, release string) ([]byt
 		it.Schemas = append(it.Schemas, schema{Name: n, JSON: strings.TrimSpace(texts[n])})
 	}
 	var body bytes.Buffer
-	enc := yaml.NewEncoder(&body)
-	enc.SetIndent(2)
-	if err := enc.Encode(map[string]item{"default": it}); err != nil {
+	enc := json.NewEncoder(&body)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(struct {
+		Default item `json:"default"`
+	}{it}); err != nil {
 		return nil, err
 	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	head := "# Generated from docs/architecture/audit-actions.yaml by tools/gen/audit (`just audit-gen`). Do not edit.\n" +
-		"# The AuditCatalogue (ADR 0030, \"The catalogue is the table with its schemas\"): the action table of the newest release with\n" +
-		"# the JSON Schema of every action's records, as one item. This file is the one of the local installation, release 0.0.0, which\n" +
-		"# the harness signs; a release ships its own, made by `go run ./tools/gen/audit -catalogue FILE -release VERSION`.\n"
-	return append([]byte(head), body.Bytes()...), nil
+	return body.Bytes(), nil
 }

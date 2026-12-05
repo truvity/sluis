@@ -1,0 +1,9 @@
+{
+  "default": {
+    "rp_id": "local.test",
+    "rp_name": "sluis local",
+    "origins": [
+      "https://sluis.dev.local.test"
+    ]
+  }
+}

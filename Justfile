@@ -353,7 +353,7 @@ go-lint:
 
 # The two AuditLog documents of the local installation from their one source (issue #2000, "two kinds, one source"):
 # tests/installations/local/audit/audit-log.yaml, in the shape of audit's kind (audit.config.v1alpha1, audit record 0023), renders
-# audit-log.json beside it, the payload audit's writer reads, and tests/installations/local/config/audit-log.yaml, sluis's own kind,
+# audit-log.json beside it, the payload audit's writer reads, and tests/installations/local/config/audit-log.json, sluis's own kind,
 # which sluis's writer, indexer, reader and policy read until audit's reader replaces them (audit plan step 3). Run it after the
 # source changes. tools/auditlog is a module of its own, so audit's loader and the atoom release it is built on are in no other build.
 auditlog-gen:

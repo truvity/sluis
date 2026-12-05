@@ -1,0 +1,28 @@
+{
+  "default": {
+    "name": "dev",
+    "kind": "environment",
+    "level": "L2",
+    "environment": "development",
+    "issuer": "https://sluis.dev.local.test",
+    "uid_block": 0,
+    "default_tenant": "operator",
+    "acr_values_supported": [
+      "urn:example:acr:mfa",
+      "urn:sluis:acr:passkey"
+    ],
+    "declared_kinds": [
+      "KeyPlan",
+      "TokenLifetime",
+      "GrantVocabulary",
+      "Policy",
+      "AuditLog",
+      "AuditCatalogue",
+      "Upstream",
+      "InstallationClient",
+      "ExchangeTrust",
+      "FrontHost",
+      "SignInMethods"
+    ]
+  }
+}

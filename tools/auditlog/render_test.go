@@ -195,8 +195,9 @@ func sign(t *testing.T, key *ecdsa.PrivateKey, kind string, payload []byte) []by
 	return doc
 }
 
-// loadSluis reads a payload of sluis's kind as store@ does before it decodes it: strict YAML, then sluis's schema of the
-// kind, then the message.
+// loadSluis reads a payload of sluis's kind as atoom's state block, hosted by store@, does (ADR 0066): JSON in the Protobuf
+// JSON mapping, one item `default` read into the message with unknown fields refused; and sluis's schema of the kind, which
+// key@'s readers still apply.
 func loadSluis(t *testing.T, payload []byte) *configv2alpha1.AuditLog {
 	t.Helper()
 	root, err := signedconfig.StrictYAML(payload)
@@ -206,16 +207,15 @@ func loadSluis(t *testing.T, payload []byte) *configv2alpha1.AuditLog {
 	if err := signedconfig.ValidatePayload("AuditLog", root); err != nil {
 		t.Fatalf("sluis's schema of AuditLog refuses the document: %v", err)
 	}
-	data, err := signedconfig.PlainData(root)
-	if err != nil {
-		t.Fatal(err)
+	var items map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &items); err != nil {
+		t.Fatalf("not JSON: %v", err)
 	}
-	item, err := json.Marshal(data.(map[string]any)[defaultItem])
-	if err != nil {
-		t.Fatal(err)
+	if len(items) != 1 || items[defaultItem] == nil {
+		t.Fatal("the document has not exactly the one item default")
 	}
 	sl := &configv2alpha1.AuditLog{}
-	if err := protojson.Unmarshal(item, sl); err != nil {
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(items[defaultItem], sl); err != nil {
 		t.Fatal(err)
 	}
 	return sl
@@ -224,15 +224,13 @@ func loadSluis(t *testing.T, payload []byte) *configv2alpha1.AuditLog {
 // boundaryName is the name of the local installation's boundary, which is its audit scope.
 func boundaryName(t *testing.T) string {
 	t.Helper()
-	root, err := signedconfig.StrictYAML(read(t, "tests/installations/local/config/boundary.yaml"))
-	if err != nil {
+	var doc map[string]struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(read(t, "tests/installations/local/config/boundary.json"), &doc); err != nil {
 		t.Fatal(err)
 	}
-	data, err := signedconfig.PlainData(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name, _ := data.(map[string]any)[defaultItem].(map[string]any)["name"].(string)
+	name := doc[defaultItem].Name
 	if name == "" {
 		t.Fatal("the boundary has no name")
 	}

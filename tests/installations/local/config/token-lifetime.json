@@ -1,0 +1,8 @@
+{
+  "default": {
+    "id_token": "600s",
+    "access_token": "600s",
+    "human_session_absolute": "43200s",
+    "refresh_idle": "28800s"
+  }
+}
