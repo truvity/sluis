@@ -80,11 +80,18 @@
 #                               SLUIS_BOARDS_NO_DATA_KEYS=1 only for a first deploy where no actor has made a data key yet;
 #                               it is not taken on trust: the deploy asks the rqlite node of each switching board (read
 #                               only) and refuses when it holds a DataKeyWrap item.
-#   SLUIS_BOARD_CARD_SERIALS    with the card driver, the serial of each board's card: space-separated board=serial pairs
-#                               (the board named as in SLUIS_BOARDS). Required for every board of the run: the driver is
-#                               bound to that card and adopts no other, so a genuine YubiKey that is not the board's is
-#                               refused. The serial is written to /etc/sluis/yubikey-piv-dev.env on the board and is in
-#                               no file of the repository.
+#   SLUIS_BOARD_CARD_SERIALS    the serial of each board's card: space-separated board=serial pairs (the board named as in
+#                               SLUIS_BOARDS; a serial is 1 to 10 digits). Required for every deploy that reaches a board
+#                               that runs the card driver, whether or not the run names SLUIS_BOARDS_KEY_DRIVER: with the
+#                               key driver unset, a board that already runs the card driver keeps it, and its deploy needs
+#                               its serial as a switch to the card driver does. A board that gets the software driver needs
+#                               none. The run is refused (status 2) before it writes anything to a board (before the
+#                               preflight, the pending mark and the deploy) when a board that gets the card driver has no
+#                               serial. Only `deploy` reads it (with SLUIS_BOARDS_DRY_RUN=1 too, but only for a run that
+#                               names the card driver, as that run reads no board); the other modes (undeploy, status,
+#                               recipients, check, unlock, avc) and the smoke do not. The driver is bound to that card and adopts no other, so a
+#                               genuine YubiKey that is not the board's is refused. The serial is written to
+#                               /etc/sluis/yubikey-piv-dev.env on the board and is in no file of the repository.
 #   SLUIS_BOARDS_DRY_RUN=1      stage and print the plan; no ssh, no board touched
 #   SLUIS_PURGE_STATE=1         undeploy also removes the state of the units (their keys)
 #
