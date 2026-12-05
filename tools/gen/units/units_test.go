@@ -698,7 +698,7 @@ func TestStoreDrivers(t *testing.T) {
 	}
 	cred := files["sluis-drv-store-credential@.service"]
 	if !strings.Contains(cred, "--socket /run/sluis/store/%i/secret-source.sock --socket-gid ${SLUIS_UID_DRIVER_STORE_CREDENTIAL}\n") ||
-		!strings.Contains(cred, "\nLoadCredentialEncrypted=client-dev:/etc/sluis/credentials/%i/sluis-drv-store-credential/client-dev\n") {
+		!strings.Contains(cred, "\nLoadCredentialEncrypted=installation-client-secret--dev:/etc/sluis/credentials/%i/sluis-drv-store-credential/installation-client-secret--dev\n") {
 		t.Errorf("the credential driver is wrong:\n%s", cred)
 	}
 	if !strings.Contains(files["sluis-store.tmpfiles"], "d /run/sluis/store/dev 1770 sluis-store-dev sluis-store-drv-dev -\n") {
