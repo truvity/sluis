@@ -61,6 +61,8 @@ tracing = "0.1"
 store = { path = ".", features = ["test-audit-timeout"] }
 # The secret source driver (atoom's, pinned by release), served in the tests over its real contract.
 atoom-source-credential.workspace = true
+# The source contract, which the tests' secret source serves (tests/common).
+atoom-source.workspace = true
 # atoom's item drivers (the rqlite driver, the memory driver), its conformance kit and the client of its socket, pinned by release
 # (third_party/atoom/README.md): served in the tests behind sluis's own guarded server, over their real contract: Watch end to end.
 atoom-store.workspace = true
