@@ -35,7 +35,7 @@ import (
 
 const (
 	searchPath    = "/sluis.reader.v2alpha1.ReaderService/Search"
-	defaultTenant = "operator" // boundary.yaml, default_tenant of the local installation: the operator's own tenant (ADR 0058)
+	defaultTenant = "operator" // boundary.json, default_tenant of the local installation: the operator's own tenant (ADR 0058)
 )
 
 // request is the JSON of a SearchRequest (proto names; the front reads either spelling).
