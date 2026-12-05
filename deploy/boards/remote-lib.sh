@@ -173,9 +173,15 @@ retire_legacy_bin_dir() {
 # the manifest's lines for it, until undeploy. A staged owner directory with no file in it holds nothing, so it removes nothing
 # (the deploy would stop at the empty directory, and must not stop with the credentials gone).
 prune_stale_credentials() {
-	local dir=$1 staged=${2%/} old name
+	local dir=$1 staged=${2%/} old name held=0
 	[ -d "$dir" ] && [ ! -L "$dir" ] || return 0
-	compgen -G "$staged/*" >/dev/null || return 0
+	for old in "$staged"/*; do # (no compgen: a bash built without completion has none)
+		if [ -e "$old" ]; then
+			held=1
+			break
+		fi
+	done
+	[ "$held" = 1 ] || return 0
 	for old in "$dir"/*; do
 		[ -f "$old" ] && [ ! -L "$old" ] || continue
 		name=$(basename "$old")
