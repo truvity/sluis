@@ -1,6 +1,6 @@
 # 0066 — store@ moves onto atoom's state block: it links the block in process, serves its contract, declares sluis's kinds as data and keeps its rules in the hooks, and no stored item moves
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-05
 
 Proposal: [issue #1203](https://github.com/truvity/sluis/issues/1203).
@@ -69,10 +69,10 @@ This part supersedes, once the record is accepted, the parts of earlier records 
 | Leases | A self-scoped temp kind with a fencing token | As 0028 keeps it: no lease call | None |
 | Driver selection | Bindings per installation, a missing or weaker driver refused at start | The block checks durability, `counter` and `tail_log` at start | Go registry: [#96](https://github.com/truvity/atoom/issues/96) (0037), useful to key@ and the Go actors, not needed by store@. A Rust registry: not asked (store@ binds the sockets its bootstrap file names) |
 
-Two atoom issues follow, proposed here and filed by the maintainer:
+Two atoom issues follow, filed on 2026-12-05:
 
-- **"blocks/state: a watch loop in the Go client, for a Go host of the block"** (record 0036, Rule 4). key@ is the Go host that asks: [0006](/decisions/0006-keys-and-sealing/#the-cache) says it watches `DataKeyWrap`; with no Go watch client, it sees a deleted wrap only at its next rewrap pass, and it polls `PinRelease` and `PinReleaseRequest` with `List`.
-- **"blocks/state: layered reads with provenance, and the direction rule on write"** (the later slice of record 0028). sluis's layered groups and combine rules are in `kinds.yaml`; the direction rule needs the config layer in the values hook, which sees only the item today.
+- **[atoom #149](https://github.com/truvity/atoom/issues/149), "blocks/state: a watch loop in the Go client, for a Go host of the block"** (record 0036, Rule 4). key@ is the Go host that asks: [0006](/decisions/0006-keys-and-sealing/#the-cache) says it watches `DataKeyWrap`; with no Go watch client, it sees a deleted wrap only at its next rewrap pass, and it polls `PinRelease` and `PinReleaseRequest` with `List`.
+- **[atoom #150](https://github.com/truvity/atoom/issues/150), "blocks/state: layered reads with provenance, and the direction rule on write"** (the later slice of record 0028). sluis's layered groups and combine rules are in `kinds.yaml`; the direction rule needs the config layer in the values hook, which sees only the item today.
 
 ### The order of the pull requests
 
@@ -86,8 +86,8 @@ Each step is one pull request. atoom's steps come first where a sluis step needs
 | S3 | sluis | store@ hosts the block: the four bindings from the bootstrap file, the hooks, the strict check of the temp binding, the config documents converted to JSON (Q2), the secrets renamed, `Upstream.secret` and `InstallationClient.secret` removed; store@'s own mechanics and their tests deleted | S2 | S4 and S5 |
 | S4 | sluis | The Rust actors (`entry`, `policy`, `exporter`, `indexer`, `reader`, `signer`) on atoom's `State<K>` | S3 | S6 |
 | S5 | sluis | The Go actors (`key`, `session`, `exchange`, `writer`, `ca`, `adapter-upstream-oidc`) on atoom's `state.Client[T]` through `kits/go/store` | S3 | S6 |
-| S6 | sluis | `sluis.store.v2alpha1` retired: its proto, its generated code and, if Q1 B, the bridge; the pages follow ([Store API](/reference/store-api/), [Signed config](/reference/signed-config/), [Kinds](/reference/kinds/)) and 0005's built mark changes | S4, S5 | The quota, Lambda and Kubernetes steps below |
-| A2 | atoom | The two new issues above; #94's change log on `dynamodb` after #144 | Nothing in sluis | S7 and S9 |
+| S6 | sluis | `sluis.store.v2alpha1` retired: its proto, its generated code and the bridge (Q1 B); the pages follow ([Store API](/reference/store-api/), [Signed config](/reference/signed-config/), [Kinds](/reference/kinds/)) and 0005's built mark changes | S4, S5 | The quota, Lambda and Kubernetes steps below |
+| A2 | atoom | The two new issues above ([#149](https://github.com/truvity/atoom/issues/149), [#150](https://github.com/truvity/atoom/issues/150)); #94's change log on `dynamodb` after #144 | Nothing in sluis | S7 and S9 |
 | S7 | sluis | key@ watches `DataKeyWrap`, `KeyRevocation`, `PinRelease` and `PinReleaseRequest` with the Go watch loop, in place of its rewrap pass bound and its polling | A2's Go watch loop, S5 | 0006's cache rule as written |
 | S8 | sluis | The limit counter: a counter kind keyed as 0053 says, counted by `entry` through `Count` (the quota milestone) | S6 | The limit check of 0046 |
 | S9 | sluis | Lambda: the `dynamodb` binding, one table per boundary from L2 (0063), its role with `dynamodb:UpdateItem` for `Add`; watchable kinds only once #94's log ships ([#1792](https://github.com/truvity/sluis/issues/1792)) | S6, A2's change log | The Lambda installation |
@@ -103,35 +103,35 @@ S7 to S11 are independent of each other. Layered reads follow the new atoom issu
 - **A driver's own schema step is the driver's.** `store/rqlite` added its `counter` column itself at its first `serve` of 0.13.0, and sluis already runs that release.
 - **This holds while no v2 installation keeps data.** If one does by S3, its operator rebuilds it from its deploy; a migration tool would be built only for a release after `v2.0.0` ([0001](/decisions/0001-v1-and-v2-lines/#n-and-n-1-inside-a-major-version)).
 
-### Questions for the maintainer
+### The maintainer's answers
 
-The principles settle these points, and they are not asked: sluis takes atoom's contract, names and formats rather than keeping its own beside them (principles 6 and 17); a Rust driver registry, `store/follow` and the thin main are not taken now, because store@ has no use for them (principle 8); the Go watch loop is asked for, because key@ is its consumer (principle 8); the steps are the same on every installation and only the bindings differ (principles 11 and 19).
+The maintainer decided on 2026-12-05: Q1 B, Q2 A, Q3 A, Q4 A. The principles settle these points, and they were not asked: sluis takes atoom's contract, names and formats rather than keeping its own beside them (principles 6 and 17); a Rust driver registry, `store/follow` and the thin main are not taken now, because store@ has no use for them (principle 8); the Go watch loop is asked for, because key@ is its consumer (principle 8); the steps are the same on every installation and only the bindings differ (principles 11 and 19).
 
 **Q1. How the wire changes over.**
 
 - **A. One pull request:** store@ hosts the block and every actor moves to atoom's clients at once (S3, S4 and S5 merged into one). Pros: no bridge, no window with two contracts. Cons: a pull request across store@, the twelve actors that call it and two kits, hard to review and to bisect.
 - **B. A bridge in store@ for S3 to S6:** store@ serves `atoom.state.v1alpha1` and, beside it, `sluis.store.v2alpha1` mapped onto the same block, until S6 deletes the bridge. Pros: S3, S4 and S5 are small and land apart; every step passes the smoke tests. Cons: a mapping layer that lives for a few pull requests, which atoom 0028 Q5 B declined as a lasting shape.
-- **Recommendation: B,** with the bridge deleted in S6 and no release tagged while it exists.
+- **Decided: B,** with the bridge deleted in S6 and no release tagged while it exists.
 
 **Q2. When the config documents become JSON.**
 
 - **A. In S3, by a conversion tool committed with its output.** Pros: store@'s YAML loader is deleted, not taught a second format; the tool is reviewed once and its output is the reviewed file. Cons: S3 grows by every fixture and the signed-config vectors.
 - **B. Before S3:** store@'s own loader learns the Protobuf JSON mapping, the documents convert, then S3 swaps the loader. Pros: S3 stays smaller. Cons: a parser written to be deleted one pull request later.
 - **C. The sources stay strict YAML, and the publishing pipeline signs JSON rendered from them.** Pros: people keep `15m` and YAML. Cons: the signed payload is no longer the reviewed file, so an audit fact's SHA-384 no longer matches `sha384sum` of the file at the commit ([Signed config](/reference/signed-config/#the-payload)), unless the rendered JSON is committed too.
-- **Recommendation: A.**
+- **Decided: A.**
 
 **Q3. When the host change runs.**
 
 - **A. Now, before the Lambda and Kubernetes installations and before the boards rehearsals.** Pros: the `dynamodb` and `postgres` bindings are built once, on the block; no installation holds data yet; the block's mechanics get their first real host. Cons: the core milestone carries the change; the boards smoke test is run again after S3.
 - **B. After the core milestone.** Pros: the core is closed on store@'s own code. Cons: S9 and S10 would be built twice, and the boards installation may hold data by then.
-- **Recommendation: A.**
+- **Decided: A.**
 
 **Q4. Audit's four kinds while audit ships no declaration.**
 
 - **A. sluis generates an `audit` declaration from its `owned_by: audit` rows until audit's release carries one** (S2, then S11). Pros: `Describe` names the right owner from the first day; the switch in S11 changes where the declaration comes from and nothing stored, because a kind's address does not carry its declarer. Cons: sluis keeps a copy of audit's kinds for a while.
 - **B. They stay in sluis's own declaration until audit ships its own.** Pros: one declaration. Cons: `Describe` says sluis declares audit's kinds, and S11 moves four kinds between declarations.
 - **C. S3 waits for audit's declaration.** Pros: no copy at all. Cons: sluis's host change waits on another product's release.
-- **Recommendation: A.**
+- **Decided: A.**
 
 ## Consequences
 
@@ -157,7 +157,6 @@ The principles settle these points, and they are not asked: sluis takes atoom's 
 
 ## Follow-ups
 
-- The two atoom issues proposed above, filed by the maintainer in atoom.
+- The two atoom issues above: [#149](https://github.com/truvity/atoom/issues/149) (the Go watch loop, for S7) and [#150](https://github.com/truvity/atoom/issues/150) (layered reads, after S6).
 - audit's declaration of its four kinds, planned in audit's [config kinds](https://github.com/truvity/audit/blob/master/docs/reference/config-kinds.md) page.
 - The Lambda binding and its watch: [#1792](https://github.com/truvity/sluis/issues/1792). The Kubernetes binding: [#1238](https://github.com/truvity/sluis/issues/1238), [#1833](https://github.com/truvity/sluis/issues/1833). The sealed helper of the Go kit: [#1330](https://github.com/truvity/sluis/issues/1330).
-- Open: Q1 to Q4 above.
