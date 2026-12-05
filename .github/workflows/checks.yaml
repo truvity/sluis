@@ -672,6 +672,24 @@ jobs:
       # The licence rule for Rust (REQ-SUPPLY-045), over the same lock file: cargo deny check licenses, about a second.
       - run: devbox run -- just check-licenses
 
+  # The check named `integration`: it passes when the jobs that run the local installation pass (the smokes, the preset's
+  # smokes and the deny matrix). The job has no `name:`, so the check is called by the job id. `checks` still needs the
+  # three jobs itself and does not need this one, so no result is counted twice. A job that was skipped or cancelled is not a pass.
+  integration:
+    needs: [smokes, smokes-certificate, deny]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every integration job succeeded
+        env:
+          RESULTS: ${{ needs.smokes.result }} ${{ needs.smokes-certificate.result }} ${{ needs.deny.result }}
+        run: |
+          echo "smokes smokes-certificate deny: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || { echo "::error::an integration job did not succeed"; exit 1; }
+          done
+
   # One name to require. A job that was skipped or cancelled is not a pass.
   checks:
     needs: [site, v1, workers, workflows, rules, code, arm64, native-arm64, os-containers, deny, smokes, smokes-certificate, advisories, release, candidate]
