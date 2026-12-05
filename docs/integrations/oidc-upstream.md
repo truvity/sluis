@@ -77,13 +77,13 @@ See [the generic OIDC pattern](/integrations/connecting/#generic-oidc-upstream);
 Commit the `Upstream` and put the secret in the secret source:
 
 ```yaml
-# Upstream, a config kind (example); its secret is an UpstreamSecret in the secret source
+# Upstream, a config kind (example); its secret is the UpstreamSecret upstream-secret--partner
+# in the secret source, a name derived from the kind and the id
 upstreams:
   - id: partner
     issuer: https://idp.example.org
     client_id: sluis-partner
     subject_claim: sub
-    secret: upstream-partner         # the name of the client secret in the secret source; store@ serves it as UpstreamSecret
     domains: [partner.example]       # the e-mail domains this upstream serves, declared by the operator
     trust: partner                   # what this sign-in may reach
     assurance:                       # how strong this sign-in counts

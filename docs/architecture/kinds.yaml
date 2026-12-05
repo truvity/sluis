@@ -413,7 +413,7 @@ kinds:
     readers: [policy]
     exportable: no
     backed_up: no
-    notes: "A regulated party's own policy in its boundary; the document needs the party's signature as well as the publisher's: the signed document carries several JWS signatures (general JSON serialisation), the publisher's and the party's."
+    notes: "A regulated party's own policy in its boundary; the document needs the party's signature as well as the publisher's: the signed document carries several JWS signatures (general JSON serialisation), the publisher's and the party's. Its payload is Cedar text. The state block loads a document of every config kind (ADR 0066), so a boundary with no regulated party publishes one that forbids everything, as the local installation does."
 
   - name: GrantVocabulary
     serves: work
@@ -600,7 +600,7 @@ kinds:
     readers: [adapter-upstream-oidc]
     exportable: no
     backed_up: no
-    notes: "adapter-upstream-oidc exchanges the code at the upstream and returns the verified assertion to signin, so signin reads no upstream secret."
+    notes: "The id is the upstream's id, and the secret source holds the value under the name derived from the kind and the id, `upstream-secret--<id>` (ADR 0066); no config field names it. adapter-upstream-oidc exchanges the code at the upstream and returns the verified assertion to signin, so signin reads no upstream secret."
 
   - name: IntegrationSecret
     serves: work
@@ -625,7 +625,7 @@ kinds:
     readers: [signin, exchange]
     exportable: no
     backed_up: no
-    notes: "A client secret provided by IaC (the generated kind is ClientSecret). The id is the client id, and the value is the secret exactly as the secret source holds it. The InstallationClient of that id names the credential in its `secret` field, which is where the config names the secret. Only store@ reads the source; signin and exchange get the value through store@ and compare it in constant time."
+    notes: "A client secret provided by IaC (the generated kind is ClientSecret). The id is the client id, and the value is the secret exactly as the secret source holds it, under the name derived from the kind and the id, `installation-client-secret--<client id>` (ADR 0066); no config field names it. Only store@ reads the source; signin and exchange get the value through store@ and compare it in constant time."
 
   - name: SlackAppSecret
     serves: work
