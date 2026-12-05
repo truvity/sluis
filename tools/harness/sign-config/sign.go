@@ -22,6 +22,7 @@ import (
 
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/tools/internal/jsondoc"
 )
 
 // Options say what to sign and where to put it.
@@ -34,8 +35,8 @@ type Options struct {
 	KID               string
 	Seq               uint64
 	// Recipients are the thumbprints put into the KeyPlan's list of wrap recipients (ADR 0006, "Who may receive a
-	// wrap"). The source key-plan.yaml holds the empty list on the line `  recipients: []`; with recipients, that
-	// line is replaced, and a source without it is an error.
+	// wrap"). The source key-plan.json holds the empty list `recipients` in its item `default`; with recipients, that
+	// list is filled, and a source without it is an error.
 	Recipients []string
 	// Subjects are the values of the upstream's subject claim of the test users, by user name. A source names a test
 	// user's account by the placeholder {{sub:<user>}}, because the identity provider makes the value when it imports
@@ -43,8 +44,8 @@ type Options struct {
 	// user's value; a placeholder with no value, and a value that no placeholder names, are errors.
 	Subjects map[string]string
 	// SlotMap is the slot map of the KeyPlan (ADR 0006, "The slot plan"; D20b): one entry per node, each the JSON object
-	// that the node's key@ check prints after "slot map: ". The source holds the empty map on the line
-	// `  slot_map: []`; with entries, that line is replaced, and a source without it is an error.
+	// that the node's key@ check prints after "slot map: ". The source holds the empty list `slot_map` in its item
+	// `default`; with entries, that list is filled, and a source without it is an error.
 	SlotMap []string
 }
 
@@ -54,8 +55,26 @@ const maxSeq = 1<<53 - 1
 // kidPattern is the shape of a kid in the bootstrap file: lower-case kebab-case, 1 to 32 characters.
 var kidPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-// sources are the extensions of an unsigned config source: YAML and JSON for the data kinds, Cedar text for a policy.
-var sources = []string{".yaml", ".json", ".cedar"}
+// sources are the extensions of an unsigned config source: JSON in the Protobuf JSON mapping for the kinds of items (ADR
+// 0066), Cedar text for a policy, and YAML for policy's grant vocabulary, which is an opaque document of its own format.
+var sources = []string{".json", ".cedar", ".yaml"}
+
+// formatOf says whether a source of the kind may have the extension: a kind of items is JSON, and the opaque kinds keep
+// their own formats. A YAML source of a kind of items is the format before ADR 0066 and is refused, so that it is converted
+// (tools/configjson) and not signed as it is.
+func formatOf(kind, ext string) error {
+	want := ".json"
+	switch kind {
+	case "Policy", "RegulatedPartyPolicy":
+		want = ".cedar"
+	case "GrantVocabulary":
+		want = ".yaml"
+	}
+	if ext != want {
+		return fmt.Errorf("a source of %s is %s, not %s (ADR 0066; convert a YAML source with tools/configjson)", kind, want, ext)
+	}
+	return nil
+}
 
 // Run signs every source of the config directory and writes the bootstrap file. It returns the names of the documents.
 func Run(o Options) ([]string, error) {
@@ -97,18 +116,16 @@ func Run(o Options) ([]string, error) {
 		if !ok || k.Class != "config" {
 			return nil, fmt.Errorf("%s: %q is not the segment of a config kind", e.Name(), kind)
 		}
-		if kind == "key-plan" && len(o.Recipients) > 0 {
-			if payload, err = WithRecipients(payload, o.Recipients); err != nil {
-				return nil, fmt.Errorf("%s: %w", e.Name(), err)
-			}
-		}
-		if payload, err = WithSubjects(payload, o.Subjects, used); err != nil {
+		if err := formatOf(k.Name, ext); err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
-		if kind == "key-plan" && len(o.SlotMap) > 0 {
-			if payload, err = WithSlotMap(payload, o.SlotMap); err != nil {
-				return nil, fmt.Errorf("%s: %w", e.Name(), err)
-			}
+		if ext == ".json" {
+			payload, err = fillJSON(payload, kind, o, used)
+		} else {
+			payload, err = WithSubjects(payload, o.Subjects, used)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		doc, err := Sign(key, o.KID, o.Seq, k.Name, payload)
 		if err != nil {
@@ -145,52 +162,124 @@ func Run(o Options) ([]string, error) {
 	return names, nil
 }
 
-// recipientsLine is the line of the KeyPlan source that the recipients replace.
-const recipientsLine = "  recipients: []"
+// fillJSON fills a JSON source structurally: the recipients and the slot map of the KeyPlan, and the subjects of the test
+// users in every string. A source that nothing changes is signed as it is, byte for byte; a changed one is written again in
+// the layout of the committed sources (tools/internal/jsondoc).
+func fillJSON(source []byte, segment string, o Options, used map[string]bool) ([]byte, error) {
+	doc, err := jsondoc.Parse(source)
+	if err != nil {
+		return nil, err
+	}
+	changed := false
+	if segment == "key-plan" && len(o.Recipients) > 0 {
+		if err := withRecipients(doc, o.Recipients); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	if segment == "key-plan" && len(o.SlotMap) > 0 {
+		if err := withSlotMap(doc, o.SlotMap); err != nil {
+			return nil, err
+		}
+		changed = true
+	}
+	filled, n, err := subjectsIn(doc, o.Subjects, used)
+	if err != nil {
+		return nil, err
+	}
+	if !changed && n == 0 {
+		return source, nil
+	}
+	return jsondoc.Marshal(filled), nil
+}
+
+// defaultItem returns the item `default` of a document of a singleton kind.
+func defaultItem(doc jsondoc.Value) (*jsondoc.Object, error) {
+	top, ok := doc.(*jsondoc.Object)
+	if !ok {
+		return nil, errors.New("the source is not an object of items")
+	}
+	v, _ := top.Get("default")
+	item, ok := v.(*jsondoc.Object)
+	if !ok {
+		return nil, errors.New("the source has no item default")
+	}
+	return item, nil
+}
+
+// emptyList returns the item `default` of the source, which must hold the member key as an empty list: the harness fills
+// that list, and the source and the harness must not drift apart unseen.
+func emptyList(doc jsondoc.Value, key string) (*jsondoc.Object, error) {
+	item, err := defaultItem(doc)
+	if err != nil {
+		return nil, err
+	}
+	v, ok := item.Get(key)
+	if l, isList := v.(jsondoc.Array); !ok || !isList || len(l) != 0 {
+		return nil, fmt.Errorf("the source has no empty list %q in its item default", key)
+	}
+	return item, nil
+}
 
 // thumbprintPattern is an RFC 7638 thumbprint of SHA-256: 43 characters of unpadded base64url.
 var thumbprintPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
-// WithRecipients returns the KeyPlan source with its empty list of wrap recipients replaced by ids. It is an error
-// when an id is not a thumbprint, when one is listed twice, or when the source has no empty list to replace: the
-// harness and the source must not drift apart unseen.
+// WithRecipients returns the KeyPlan source with its empty list of wrap recipients filled with ids. It is an error when an
+// id is not a thumbprint, when one is listed twice, or when the source has no empty list to fill.
 func WithRecipients(source []byte, ids []string) ([]byte, error) {
+	doc, err := jsondoc.Parse(source)
+	if err != nil {
+		return nil, err
+	}
+	if err := withRecipients(doc, ids); err != nil {
+		return nil, err
+	}
+	return jsondoc.Marshal(doc), nil
+}
+
+func withRecipients(doc jsondoc.Value, ids []string) error {
 	seen := map[string]bool{}
+	list := jsondoc.Array{}
 	for _, id := range ids {
 		if !thumbprintPattern.MatchString(id) {
-			return nil, errors.New("a recipient is not an RFC 7638 thumbprint")
+			return errors.New("a recipient is not an RFC 7638 thumbprint")
 		}
 		if seen[id] {
-			return nil, errors.New("a recipient is listed twice")
+			return errors.New("a recipient is listed twice")
 		}
 		seen[id] = true
+		list = append(list, id)
 	}
-	lines := strings.Split(string(source), "\n")
-	at := slices.Index(lines, recipientsLine)
-	if at < 0 {
-		return nil, fmt.Errorf("the source has no %q line", recipientsLine)
+	item, err := emptyList(doc, "recipients")
+	if err != nil {
+		return err
 	}
-	repl := []string{"  recipients:"}
-	for _, id := range ids {
-		repl = append(repl, "    - "+id)
-	}
-	return []byte(strings.Join(slices.Concat(lines[:at], repl, lines[at+1:]), "\n")), nil
+	item.Set("recipients", list)
+	return nil
 }
 
 // subjectPlaceholder is a test user's account in a source: {{sub:<user>}}, the user name as the identity provider has it.
 var subjectPlaceholder = regexp.MustCompile(`\{\{sub:([a-z][a-z0-9_-]{0,63})\}\}`)
 
 // subjectPattern is the value a placeholder may become: at most 255 characters (the bound of a subject value, ADR 0019)
-// from a set that needs no escaping in a Cedar string literal or a YAML scalar. Keycloak's `sub` is a UUID.
+// from a set that needs no escaping in a Cedar string literal or a JSON string. Keycloak's `sub` is a UUID.
 var subjectPattern = regexp.MustCompile(`^[A-Za-z0-9._~:@-]{1,255}$`)
 
-// WithSubjects returns source with every {{sub:<user>}} replaced by subjects[user], and marks each user it replaced in
-// used. A placeholder whose user has no value, and a value outside subjectPattern, are errors: an unfilled binding must
-// not be signed, and a value must not be able to change the text around it.
+// WithSubjects returns the text of a source (a Cedar policy) with every {{sub:<user>}} replaced by subjects[user], and marks
+// each user it replaced in used. A placeholder whose user has no value, and a value outside subjectPattern, are errors: an
+// unfilled binding must not be signed, and a value must not be able to change the text around it. A JSON source is filled
+// by its strings instead (fillJSON).
 func WithSubjects(source []byte, subjects map[string]string, used map[string]bool) ([]byte, error) {
+	out, _, err := fillSubjects(string(source), subjects, used)
+	return []byte(out), err
+}
+
+// fillSubjects replaces the placeholders of one text and says how many it replaced.
+func fillSubjects(text string, subjects map[string]string, used map[string]bool) (string, int, error) {
 	var bad error
-	out := subjectPlaceholder.ReplaceAllFunc(source, func(m []byte) []byte {
-		user := string(subjectPlaceholder.FindSubmatch(m)[1])
+	n := 0
+	out := subjectPlaceholder.ReplaceAllStringFunc(text, func(m string) string {
+		user := subjectPlaceholder.FindStringSubmatch(m)[1]
 		v, ok := subjects[user]
 		switch {
 		case bad != nil:
@@ -200,53 +289,93 @@ func WithSubjects(source []byte, subjects map[string]string, used map[string]boo
 			bad = fmt.Errorf("the subject of %q is not 1 to 255 characters of [A-Za-z0-9._~:@-]", user)
 		default:
 			used[user] = true
-			return []byte(v)
+			n++
+			return v
 		}
 		return m
 	})
 	if bad != nil {
-		return nil, bad
+		return "", 0, bad
 	}
-	if strings.Contains(string(out), "{{sub:") {
-		return nil, errors.New("a {{sub:...}} placeholder is not of the form {{sub:<user>}}")
+	if strings.Contains(out, "{{sub:") {
+		return "", 0, errors.New("a {{sub:...}} placeholder is not of the form {{sub:<user>}}")
 	}
-	return out, nil
+	return out, n, nil
 }
 
-// slotMapLine is the line of the KeyPlan source that the slot map replaces.
-const slotMapLine = "  slot_map: []"
+// subjectsIn fills the placeholders of every string of a JSON source, keys left alone, and says how many it replaced.
+func subjectsIn(v jsondoc.Value, subjects map[string]string, used map[string]bool) (jsondoc.Value, int, error) {
+	switch t := v.(type) {
+	case string:
+		return fillSubjects(t, subjects, used)
+	case *jsondoc.Object:
+		total := 0
+		for i := range t.Members {
+			nv, n, err := subjectsIn(t.Members[i].Value, subjects, used)
+			if err != nil {
+				return nil, 0, err
+			}
+			t.Members[i].Value, total = nv, total+n
+		}
+		return t, total, nil
+	case jsondoc.Array:
+		total := 0
+		for i := range t {
+			nv, n, err := subjectsIn(t[i], subjects, used)
+			if err != nil {
+				return nil, 0, err
+			}
+			t[i], total = nv, total+n
+		}
+		return t, total, nil
+	}
+	return v, 0, nil
+}
 
-// WithSlotMap returns the KeyPlan source with its empty slot map replaced by the entries, each one line of flow YAML
-// (JSON is YAML). An entry must be a JSON object with a node and a list of slots, and a node is listed once; what the
+// WithSlotMap returns the KeyPlan source with its empty slot map filled with the entries, each a JSON object of one line as
+// key@'s check prints it. An entry must be an object with a node and a list of slots, and a node is listed once; what the
 // slots say is checked by store@ and key@ when they read the KeyPlan.
 func WithSlotMap(source []byte, entries []string) ([]byte, error) {
+	doc, err := jsondoc.Parse(source)
+	if err != nil {
+		return nil, err
+	}
+	if err := withSlotMap(doc, entries); err != nil {
+		return nil, err
+	}
+	return jsondoc.Marshal(doc), nil
+}
+
+func withSlotMap(doc jsondoc.Value, entries []string) error {
 	seen := map[string]bool{}
+	list := jsondoc.Array{}
 	for i, e := range entries {
-		var v struct {
-			Node  string            `json:"node"`
-			Slots []json.RawMessage `json:"slots"`
-		}
-		if err := json.Unmarshal([]byte(e), &v); err != nil || v.Node == "" || v.Slots == nil {
-			return nil, fmt.Errorf("slot map entry %d is not an object with a node and its slots", i)
-		}
-		if seen[v.Node] {
-			return nil, fmt.Errorf("slot map entry %d: the node is listed twice", i)
-		}
-		seen[v.Node] = true
 		if strings.ContainsAny(e, "\n\r") {
-			return nil, fmt.Errorf("slot map entry %d is not one line", i)
+			return fmt.Errorf("slot map entry %d is not one line", i)
 		}
+		v, err := jsondoc.Parse([]byte(e))
+		o, isObject := v.(*jsondoc.Object)
+		if err != nil || !isObject {
+			return fmt.Errorf("slot map entry %d is not an object with a node and its slots", i)
+		}
+		node, _ := o.Get("node")
+		slots, hasSlots := o.Get("slots")
+		name, _ := node.(string)
+		if _, isList := slots.(jsondoc.Array); name == "" || !hasSlots || !isList {
+			return fmt.Errorf("slot map entry %d is not an object with a node and its slots", i)
+		}
+		if seen[name] {
+			return fmt.Errorf("slot map entry %d: the node is listed twice", i)
+		}
+		seen[name] = true
+		list = append(list, o)
 	}
-	lines := strings.Split(string(source), "\n")
-	at := slices.Index(lines, slotMapLine)
-	if at < 0 {
-		return nil, fmt.Errorf("the source has no %q line", slotMapLine)
+	item, err := emptyList(doc, "slot_map")
+	if err != nil {
+		return err
 	}
-	repl := []string{"  slot_map:"}
-	for _, e := range entries {
-		repl = append(repl, "    - "+e)
-	}
-	return []byte(strings.Join(slices.Concat(lines[:at], repl, lines[at+1:]), "\n")), nil
+	item.Set("slot_map", list)
+	return nil
 }
 
 // Sign returns the signed config document of payload: a JWS in the general JSON serialisation (RFC 7515, section

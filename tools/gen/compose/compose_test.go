@@ -604,7 +604,7 @@ func releaseConfig(t *testing.T, env ...string) (string, string, bool) {
 		}
 		fns.Write(m)
 	}
-	dest := filepath.Join(t.TempDir(), "audit-catalogue.yaml")
+	dest := filepath.Join(t.TempDir(), "audit-catalogue.json")
 	cmd := exec.Command("bash", "-c", fns.String()+"\nrelease_catalogue "+dest+"\n") //nolint:gosec // functions of this repository's own script
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), env...)
@@ -627,7 +627,7 @@ func TestTheConfigSourceTakesTheReleaseCatalogueOnlyInAReleaseRun(t *testing.T) 
 		t.Fatal("no function config_source")
 	}
 	fn := string(m)
-	if !strings.Contains(fn, `if [ "$images_mode" = release ]; then`) || !strings.Contains(fn, `release_catalogue "$state/config/audit-catalogue.yaml"`) {
+	if !strings.Contains(fn, `if [ "$images_mode" = release ]; then`) || !strings.Contains(fn, `release_catalogue "$state/config/audit-catalogue.json"`) {
 		t.Error("config_source does not put the release's catalogue in the copy in a release run")
 	}
 	if strings.Index(fn, "release_catalogue") < strings.Index(fn, "cp tests/installations/local/config/*") {
@@ -646,15 +646,15 @@ func TestAReleaseRunSignsTheCataloguePublishedWithTheRelease(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, release string) string {
 		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("default:\n  release: "+release+"\n  actions:\n    - key.start\n"), 0o600); err != nil {
+		if err := os.WriteFile(p, []byte("{\n  \"default\": {\n    \"release\": \""+release+"\",\n    \"actions\": [\n      \"key.start\"\n    ]\n  }\n}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	good := write("good.yaml", "2.0.0-alpha.1")
-	old := write("old.yaml", "0.0.0")
+	good := write("good.json", "2.0.0-alpha.1")
+	old := write("old.json", "0.0.0")
 	out, body, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+good, "SLUIS_LOCAL_VERSION=2.0.0-alpha.1")
-	if !ok || !strings.Contains(body, "release: 2.0.0-alpha.1") {
+	if !ok || !strings.Contains(body, `"release": "2.0.0-alpha.1"`) {
 		t.Fatalf("the release's catalogue was refused or not put at its path: %s", out)
 	}
 	if out, _, ok := releaseConfig(t, "SLUIS_LOCAL_VERSION=2.0.0-alpha.1"); ok || !strings.Contains(out, "needs SLUIS_RELEASE_CATALOGUE") {
@@ -663,8 +663,16 @@ func TestAReleaseRunSignsTheCataloguePublishedWithTheRelease(t *testing.T) {
 	if out, _, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+old, "SLUIS_LOCAL_VERSION=2.0.0-alpha.1"); ok || !strings.Contains(out, "is for the release '0.0.0'") {
 		t.Fatalf("the catalogue of another release was accepted: %v %s", ok, out)
 	}
-	if out, _, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+filepath.Join(dir, "none.yaml"), "SLUIS_LOCAL_VERSION=2.0.0-alpha.1"); ok {
+	if out, _, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+filepath.Join(dir, "none.json"), "SLUIS_LOCAL_VERSION=2.0.0-alpha.1"); ok {
 		t.Fatalf("a missing catalogue was accepted: %s", out)
+	}
+	// The YAML catalogue of a release before ADR 0066 is not the JSON payload the state block reads.
+	yamlCat := filepath.Join(dir, "old-format.yaml")
+	if err := os.WriteFile(yamlCat, []byte("default:\n  release: 2.0.0-alpha.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+yamlCat, "SLUIS_LOCAL_VERSION=2.0.0-alpha.1"); ok || !strings.Contains(out, "not the JSON document") {
+		t.Fatalf("a YAML catalogue was accepted: %v %s", ok, out)
 	}
 	if out, _, ok := releaseConfig(t, "SLUIS_RELEASE_CATALOGUE="+good); ok || !strings.Contains(out, "set SLUIS_LOCAL_VERSION") {
 		t.Fatalf("an unknown version was accepted: %v %s", ok, out)

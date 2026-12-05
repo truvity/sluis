@@ -113,12 +113,13 @@ if contains "$plan" "accept-unanchored-list"; then bad "plan: an unanchored root
 mkdir -p "$work/prep"
 run_prepare() { SLUIS_BOARDS_STATE=$work/prep "$@" deploy/boards/prepare.sh >"$work/prep.out" 2>&1 || { cat "$work/prep.out"; return 1; }; }
 run_prepare env || bad "prepare"
-grep -q 'x509-intermediate' "$work/prep/config/key-plan.yaml" && bad "prepare: the plan lists the intermediate by default" || ok "prepare: the plan does not list the intermediate by default"
-grep -q 'token_certificate' "$work/prep/config/boundary.yaml" && bad "prepare: the token certificate is named by default" || ok "prepare: the token certificate is off by default, as in the core"
+purposes() { jq -c '[.default.purposes[].purpose]' "$1"; }
+[ "$(purposes "$work/prep/config/key-plan.json")" = '["wrapping","token-signing","audit-log","pin-release","data"]' ] && ok "prepare: the plan does not list the intermediate by default" || bad "prepare: the plan by default: $(purposes "$work/prep/config/key-plan.json")"
+jq -e '.default | has("token_certificate")' "$work/prep/config/boundary.json" >/dev/null && bad "prepare: the token certificate is named by default" || ok "prepare: the token certificate is off by default, as in the core"
 run_prepare env SLUIS_BOARDS_X509_INTERMEDIATE=1 || bad "prepare with the switch"
-grep -qF '{ purpose: x509-intermediate, algorithm: ES384, slot: 9c }' "$work/prep/config/key-plan.yaml" && ok "prepare: the switch adds the key at slot 9c" || bad "prepare: the switch did not add the key"
-grep -qxF '  token_certificate: true' "$work/prep/config/boundary.yaml" && ok "prepare: the switch turns the token certificate on" || bad "prepare: the switch left the token certificate off"
-grep -c 'purpose: pin-release' "$work/prep/config/key-plan.yaml" | grep -qx 1 && ok "prepare: the rest of the plan is as it was" || bad "prepare: the plan changed otherwise"
-grep -q 'x509-intermediate' tests/installations/local/config/key-plan.yaml && bad "the committed plan lists the intermediate" || ok "the committed plan does not list the intermediate"
+jq -e '.default.purposes | any(. == {"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"})' "$work/prep/config/key-plan.json" >/dev/null && ok "prepare: the switch adds the key at slot 9c" || bad "prepare: the switch did not add the key"
+jq -e '.default.token_certificate == true' "$work/prep/config/boundary.json" >/dev/null && ok "prepare: the switch turns the token certificate on" || bad "prepare: the switch left the token certificate off"
+[ "$(purposes "$work/prep/config/key-plan.json")" = '["wrapping","token-signing","audit-log","pin-release","x509-intermediate","data"]' ] && ok "prepare: the rest of the plan is as it was" || bad "prepare: the plan changed otherwise: $(purposes "$work/prep/config/key-plan.json")"
+grep -q 'x509-intermediate' tests/installations/local/config/key-plan.json && bad "the committed plan lists the intermediate" || ok "the committed plan does not list the intermediate"
 
 [ "$fail" = 0 ] && echo "handoff-test: all passed" || { echo "handoff-test: FAILED"; exit 1; }

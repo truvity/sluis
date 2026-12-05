@@ -9,7 +9,7 @@
 //
 // The users are the ones the sources name as {{sub:<user>}}. With -secrets, the tool signs in to the realm's admin API
 // as the bootstrap administrator of the secrets file (KC_BOOTSTRAP_ADMIN_USERNAME and KC_BOOTSTRAP_ADMIN_PASSWORD) and
-// asks for each user by its exact user name; the realm and its address are those of the issuer in upstream.yaml. With
+// asks for each user by its exact user name; the realm and its address are those of the issuer in upstream.json. With
 // -unbound, for a run where nobody signs in (the deny matrix, whose realm is empty), each user gets a random UUID that
 // no account of the realm has, so the bindings bind nobody. No secret and no token is printed.
 package main
@@ -34,9 +34,6 @@ import (
 
 // placeholder is a test user's account in a source; tools/harness/sign-config fills it.
 var placeholder = regexp.MustCompile(`\{\{sub:([a-z][a-z0-9_-]{0,63})\}\}`)
-
-// issuerLine is the issuer of the upstream in upstream.yaml: a Keycloak realm, <base>/realms/<realm>.
-var issuerLine = regexp.MustCompile(`(?m)^[ \t]+issuer:[ \t]*(\S+)[ \t]*$`)
 
 func main() {
 	configDir := flag.String("config", "tests/installations/local/config", "the directory of the unsigned config sources")
@@ -129,23 +126,33 @@ func Users(dir string) ([]string, error) {
 	return slices.Compact(users), nil
 }
 
-// Realm returns the base URL of the identity provider and the name of the realm, from the issuer of upstream.yaml.
+// Realm returns the base URL of the identity provider and the name of the realm, from the issuer of the one upstream of
+// upstream.json (JSON in the Protobuf JSON mapping, ADR 0066): a Keycloak realm, <base>/realms/<realm>.
 func Realm(dir string) (base, realm string, err error) {
-	b, err := os.ReadFile(filepath.Join(dir, "upstream.yaml")) //nolint:gosec // a source of the config directory the recipe names
+	b, err := os.ReadFile(filepath.Join(dir, "upstream.json")) //nolint:gosec // a source of the config directory the recipe names
 	if err != nil {
 		return "", "", err
 	}
-	m := issuerLine.FindAllSubmatch(b, -1)
-	if len(m) != 1 {
-		return "", "", errors.New("upstream.yaml must name exactly one issuer")
+	var items map[string]struct {
+		Issuer string `json:"issuer"`
 	}
-	u, err := url.Parse(string(m[0][1]))
-	if err != nil {
-		return "", "", errors.New("upstream.yaml: the issuer is not a URL")
+	if err := json.Unmarshal(b, &items); err != nil {
+		return "", "", errors.New("upstream.json is not an object of items")
+	}
+	if len(items) != 1 {
+		return "", "", errors.New("upstream.json must name exactly one upstream")
+	}
+	var issuer string
+	for _, it := range items {
+		issuer = it.Issuer
+	}
+	u, err := url.Parse(issuer)
+	if err != nil || issuer == "" {
+		return "", "", errors.New("upstream.json: the issuer is not a URL")
 	}
 	before, name, ok := strings.Cut(u.Path, "/realms/")
 	if !ok || name == "" || strings.Contains(name, "/") {
-		return "", "", errors.New("upstream.yaml: the issuer is not a Keycloak realm, <base>/realms/<realm>")
+		return "", "", errors.New("upstream.json: the issuer is not a Keycloak realm, <base>/realms/<realm>")
 	}
 	return u.Scheme + "://" + u.Host + before, name, nil
 }

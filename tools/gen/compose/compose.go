@@ -58,7 +58,7 @@ const (
 	// publicDir is where the directory driver of exporter@ keeps the documents it publishes, and where the forwarder reads
 	// them (read-only).
 	publicDir = "/srv/public"
-	// auditLogID is the id of the audit log of tests/installations/local/config/audit-log.yaml.
+	// auditLogID is the id of the audit log of tests/installations/local/config/audit-log.json.
 	auditLogID = "main"
 )
 

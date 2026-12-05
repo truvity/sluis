@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Make the seed that `boards.sh deploy` puts on the boards: the signed config, the bootstrap file that pins the
-# boards' own publisher key, and the credentials the config documents name. `just boards-prepare`.
+# boards' own publisher key, and the credentials of the config documents' items. `just boards-prepare`.
 #
 # The state is below .cache/boards and is never committed: the publisher key (P-384, made at the first run and kept,
 # so that a second run signs a newer seq with the same pin), the credentials, and the seed itself. Nothing is echoed.
@@ -16,7 +16,7 @@
 #
 # Input, from the environment and never from the repository:
 #   SLUIS_BOARDS_X509_INTERMEDIATE  1 adds the key of the boundary's X.509 intermediate (slot 9c) to the KeyPlan and turns the
-#                                  token certificate on in the Boundary (`token_certificate: true`), which is what the
+#                                  token certificate on in the Boundary (`"token_certificate": true`), which is what the
 #                                  intermediate is for until the PKI add-on; unset, the plan does not list it and the
 #                                  certificate stays off, as in the core, and the deploy leaves ca out (boards.sh, stage)
 #   SLUIS_UPSTREAM_CLIENT_BOARDS   the OpenID Connect client of the boards' upstream (the run.env of the build;
@@ -45,31 +45,24 @@ replace() {
 	cat "$t" >"$f"
 	rm -f "$t"
 }
-replace boundary.yaml "https://sluis.dev.local.test" "https://$host"
-replace front-host.yaml "https://sluis.dev.local.test" "https://$host"
-replace front-host.yaml "rp_id: local.test" "rp_id: $host"
-replace audit-log.yaml "sluis.local.test/" "sluis.boards.test/"
-replace upstream.yaml "client_id: sluis-local" "client_id: $client"
+replace boundary.json "https://sluis.dev.local.test" "https://$host"
+replace front-host.json "https://sluis.dev.local.test" "https://$host"
+replace front-host.json '"rp_id": "local.test"' "\"rp_id\": \"$host\""
+replace audit-log.json "sluis.local.test/" "sluis.boards.test/"
+replace upstream.json '"client_id": "sluis-local"' "\"client_id\": \"$client\""
 
-# insert_before FILE LINE NEW: NEW goes in as a line of its own before the one line that equals LINE, which must exist.
-insert_before() {
-	local f=$state/config/$1 t
-	[ "$(grep -cxF -- "$2" "$f")" = 1 ] || { echo "prepare: $1 does not hold the line '$2' once; update deploy/boards/prepare.sh" >&2; exit 1; }
-	t=$(mktemp)
-	AT=$2 NEW=$3 awk '$0 == ENVIRON["AT"] { print ENVIRON["NEW"] } { print }' "$f" >"$t"
-	cat "$t" >"$f"
-	rm -f "$t"
-}
-insert_before key-plan.yaml "    - { purpose: data, algorithm: AES-256-GCM }" '    - { purpose: pin-release, algorithm: ES384, slot: "87" }'
-# The key of the boundary's X.509 intermediate (ADR 0024, "The hand-off"), at slot 9c, is added only when asked: key@ makes a key
-# on the card at its next start for every purpose the KeyPlan lists, so the board run adds it deliberately (deploy/boards/handoff.sh,
+# The boards' KeyPlan names the pin-release purpose (slot 87), which the local installation's does not. The key of the boundary's
+# X.509 intermediate (ADR 0024, "The hand-off"), at slot 9c, is added only when asked: key@ makes a key on the card at its next
+# start for every purpose the KeyPlan lists, so the board run adds it deliberately (deploy/boards/handoff.sh,
 # docs/runtimes/local.md, "A board's intermediate"). The local installation's own source does not list it. The same switch turns
 # the token certificate on, which the core leaves off (decision X1 A; ADR 0006, "The token certificate"): the check of the set
-# refuses the switch without the intermediate, and an intermediate without the switch certifies nothing.
+# refuses the switch without the intermediate, and an intermediate without the switch certifies nothing. The copy is changed
+# structurally (sign-config -edit): a purpose that is already listed, or a source of another shape, fails.
+edit=(-purpose '{"purpose": "pin-release", "algorithm": "ES384", "slot": "87"}')
 if [ "${SLUIS_BOARDS_X509_INTERMEDIATE:-}" = 1 ]; then
-	insert_before key-plan.yaml "    - { purpose: data, algorithm: AES-256-GCM }" '    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }'
-	insert_before boundary.yaml "  default_tenant: operator" '  token_certificate: true'
+	edit+=(-purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate)
 fi
+go run ./tools/harness/sign-config -edit -config "$state/config" "${edit[@]}"
 
 recipients=()
 [ ! -s "$state/recipients" ] || recipients=(-recipients "$state/recipients")
@@ -80,15 +73,17 @@ go run ./tools/harness/upstream-subjects -config "$state/config" -unbound -out "
 go run ./tools/harness/sign-config -config "$state/config" -bootstrap tests/installations/local/bootstrap.yaml \
 	-key-dir "$state/publisher" -out "$seed/config" -bootstrap-out "$seed/bootstrap.yaml" -subjects "$state/subjects" "${recipients[@]}"
 
-# The credentials the config documents name (the store's credential driver serves them). The two client secrets are
-# random and kept across runs. The upstream's client secret is a random placeholder: M1 needs no upstream, and the
-# real secret goes in by the person who wires the upstream (M2), not through this script.
+# The credentials of the items of the config documents (the store's credential driver serves them), under the names the
+# source derives (ADR 0066: `<segment>--<id>` of the secret kind). The two client secrets are random and kept across runs in
+# $state/client-<id>. The upstream's client secret is a random placeholder: M1 needs no upstream, and the real secret goes in
+# by the person who wires the upstream (M2), not through this script.
 (
 	umask 077
 	mkdir -p "$seed/credentials/sluis-drv-store-credential"
-	for c in client-dev client-example-app upstream-workforce; do
-		[ -s "$state/$c" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/$c"
-		cp "$state/$c" "$seed/credentials/sluis-drv-store-credential/$c"
+	for c in installation-client-secret--dev:client-dev installation-client-secret--example-app:client-example-app upstream-secret--workforce:upstream-workforce; do
+		name=${c%%:*} kept=$state/${c#*:}
+		[ -s "$kept" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$kept"
+		cp "$kept" "$seed/credentials/sluis-drv-store-credential/$name"
 	done
 )
 echo "prepare: the KeyPlan lists $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/recipients" 2>/dev/null || echo 0) wrap recipients and $(awk '/^[^#[:space:]]/ { n++ } END { print n + 0 }' "$state/slot-map" 2>/dev/null || echo 0) slot map entries"
