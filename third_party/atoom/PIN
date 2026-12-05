@@ -1,5 +1,5 @@
 source: truvity/atoom
-version: 0.14.0
-tag: v0.14.0
-commit: 8fb3894d4a4d028f94911ecb13fd8e174fe3a97f
+version: 0.15.0
+tag: v0.15.0
+commit: c4fce67f25467bdbfdc1ef44f47ebd3b98aceb0c
 sha256: e2a10fe7195707d679d6568b082a63a7deb994a67a7c663a3532a5bdaca5efb3
