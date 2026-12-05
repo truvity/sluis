@@ -747,7 +747,7 @@ release-build skip="announce,publish,validate": rust-toolchain
     # the release's emitters send without a catalogue for their version (REQ-AUDIT-146). It is made here, in the job that holds no
     # credential and already runs the third-party code of the build, and not in the job that publishes: that job checks it
     # against the tagged tree with no third-party code (tools/release check-catalogue).
-    go run ./tools/gen/audit -catalogue dist/release/audit-catalogue.yaml -release "$(jq -r .version dist/release/metadata.json)"
+    go run ./tools/gen/audit -catalogue dist/release/audit-catalogue.json -release "$(jq -r .version dist/release/metadata.json)"
 
 # The packages of the release (ADR 0013, REQ-DEPLOY-002): tools/release/packages builds a .deb and an .rpm of every package for amd64
 # and arm64 with the nfpm library, from the executables of the archives in dist/release, into dist/packages (emptied first), and
@@ -993,7 +993,7 @@ release-publish stage="all": rqlite-fetch
         cp "$evidence" "$dist/evidence.json"
         candidate_sums=(SHA256SUMS.packages evidence.json)
     fi
-    go run ./tools/release sums-add -dist "$dist" release-images.txt audit-catalogue.yaml "${sboms[@]}" ${candidate_sums[@]+"${candidate_sums[@]}"}
+    go run ./tools/release sums-add -dist "$dist" release-images.txt audit-catalogue.json "${sboms[@]}" ${candidate_sums[@]+"${candidate_sums[@]}"}
     if [ -z "$fresh" ]; then
         go run ./tools/release check-sums -dist "$dist" -candidate
     else
@@ -1007,7 +1007,7 @@ release-publish stage="all": rqlite-fetch
         grep -q '[^[:space:]]' "$notes" || { echo "release-publish: CHANGELOG.md has no section '## $version' with text: rename '## Unreleased' in the pull request that merges before the tag" >&2; exit 1; }
         # Every file of the release: the archives with their checksums and SBOMs, SHA256SUMS, the list of images, the image SBOMs, the
         # audit catalogue, the sums of the packages and the evidence, and the packages themselves.
-        assets=("$dist"/*.tar.gz "$dist"/*.tar.gz.sha256 "$dist"/*.sbom.spdx.json "$dist"/SHA256SUMS "$dist"/release-images.txt "$dist"/audit-catalogue.yaml \
+        assets=("$dist"/*.tar.gz "$dist"/*.tar.gz.sha256 "$dist"/*.sbom.spdx.json "$dist"/SHA256SUMS "$dist"/release-images.txt "$dist"/audit-catalogue.json \
             "$dist"/SHA256SUMS.packages "$dist"/evidence.json "$pkgdir"/*.deb "$pkgdir"/*.rpm)
         prerelease=false
         pre=()
@@ -1151,7 +1151,7 @@ release-rehearsal: rqlite-fetch
     # .github/workflows/release.yaml, which a test holds equal to this one) in a directory of their own, nothing else.
     rm -rf dist/handoff
     mkdir -p dist/handoff
-    cp dist/release/*.tar.gz dist/release/*.tar.gz.sha256 dist/release/*.tar.gz.sbom.spdx.json dist/release/SHA256SUMS dist/release/metadata.json dist/release/audit-catalogue.yaml dist/handoff/
+    cp dist/release/*.tar.gz dist/release/*.tar.gz.sha256 dist/release/*.tar.gz.sbom.spdx.json dist/release/SHA256SUMS dist/release/metadata.json dist/release/audit-catalogue.json dist/handoff/
     SLUIS_DIST=dist/handoff SLUIS_PUBLISH_PREFIX="localhost:$port/sluis" SLUIS_PUBLISH_FRESH=1 just release-publish
     # With SLUIS_REHEARSAL_LOCAL set, the last proof: the local installation starts under Compose from these images, pinned by the
     # digests of release-images.txt and pulled from the throwaway registry, with nothing built, and both smokes pass against
@@ -1159,7 +1159,7 @@ release-rehearsal: rqlite-fetch
     # upstream the smokes need (SLUIS_UPSTREAM_TARGET and SLUIS_KEYCLOAK_SECRETS, as the job smokes of checks.yaml makes them).
     if [ -n "${SLUIS_REHEARSAL_LOCAL:-}" ]; then
         # The preset `certificate`, so that the release's ca image and its command-line tool run the hand-off too.
-        export SLUIS_LOCAL_IMAGES=release SLUIS_RELEASE_IMAGES="$PWD/dist/handoff/release-images.txt" SLUIS_RELEASE_CATALOGUE="$PWD/dist/handoff/audit-catalogue.yaml" SLUIS_LOCAL_PRESET=certificate
+        export SLUIS_LOCAL_IMAGES=release SLUIS_RELEASE_IMAGES="$PWD/dist/handoff/release-images.txt" SLUIS_RELEASE_CATALOGUE="$PWD/dist/handoff/audit-catalogue.json" SLUIS_LOCAL_PRESET=certificate
         project_up=1
         # The smokes mount their executable into any image of the project: the release's signer image, by digest.
         SLUIS_SMOKE_IMAGE=$(grep -m1 '/actor-signer:' dist/handoff/release-images.txt)

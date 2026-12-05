@@ -17,7 +17,7 @@
 # candidate's evidence, and check-packages holds the packages to the plan of the tagged tree. The write token is in the steps of the
 # job `release` and in no other job. No checkout in any job persists a credential (a test holds that too).
 #
-# The audit catalogue (audit-catalogue.yaml, REQ-AUDIT-147) is made in the candidate's build, because making it runs the generator's
+# The audit catalogue (audit-catalogue.json, REQ-AUDIT-147) is made in the candidate's build, because making it runs the generator's
 # modules, and `release` does not trust the file: tools/release check-catalogue requires it to name the version, to list exactly the
 # actions of the action table of the tagged tree and to hold, as JSON, exactly the committed schemas of the tagged tree. The
 # committed schemas are what the job `code` of the gate's green run holds equal to the generator's output (just audit-check). That

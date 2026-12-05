@@ -16,49 +16,41 @@ import (
 )
 
 // CatalogueFile is the AuditCatalogue document of a release, as the release ships it (written by tools/gen/audit).
-const CatalogueFile = "audit-catalogue.yaml"
+const CatalogueFile = "audit-catalogue.json"
 
 const (
 	schemaDir = "kits/conformance/audit/schema"
 	tablePath = "docs/architecture/audit-actions.yaml"
 	// localCataloguePath is the catalogue of the local installation, release 0.0.0, which `just audit-check` holds equal to what
 	// the generator makes from the table. A release's catalogue is that item with only the release replaced.
-	localCataloguePath = "tests/installations/local/config/audit-catalogue.yaml"
+	localCataloguePath = "tests/installations/local/config/audit-catalogue.json"
 )
 
 type catSchema struct {
-	Name string `yaml:"name"`
-	JSON string `yaml:"json"`
+	Name string `json:"name"`
+	JSON string `json:"json"`
 }
 
 type catItem struct {
-	Release string      `yaml:"release"`
-	Actions []string    `yaml:"actions"`
-	Policy  *int        `yaml:"policy"`
-	Schemas []catSchema `yaml:"schemas"`
+	Release string      `json:"release"`
+	Actions []string    `json:"actions"`
+	Policy  *int        `json:"policy"`
+	Schemas []catSchema `json:"schemas"`
 }
 
-// loadCatalogue reads a catalogue document as strictly as it can be read with yaml/v3 alone: one YAML document; no alias, anchor,
-// explicit tag or merge key anywhere in it; no field the item does not declare; and the one item `default`. The writer reads the
-// document as config and refuses what it does not understand at its start, which would be an audit outage after the operator
-// publishes it, so what this reads and what the writer reads must not differ.
+// loadCatalogue reads a catalogue document as strictly as encoding/json can: one JSON value (the payload of a signed config
+// document is JSON in the Protobuf JSON mapping, ADR 0066), no key twice in an object and nothing after the value (parseJSON),
+// no field the item does not declare, and the one item `default`. The writer reads the document as config and refuses what it
+// does not understand at its start, which would be an audit outage after the operator publishes it, so what this reads and what
+// the writer reads must not differ.
 func loadCatalogue(raw []byte) (catItem, error) {
 	var zero catItem
-	var node yaml.Node
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	if err := dec.Decode(&node); err != nil {
-		return zero, err
-	}
-	var extra yaml.Node
-	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return zero, fmt.Errorf("the file holds a second YAML document (or garbage after the first)")
-	}
-	if err := walkPlain(&node); err != nil {
+	if _, err := parseJSON(string(raw)); err != nil {
 		return zero, err
 	}
 	var doc map[string]catItem
-	typed := yaml.NewDecoder(bytes.NewReader(raw))
-	typed.KnownFields(true)
+	typed := json.NewDecoder(bytes.NewReader(raw))
+	typed.DisallowUnknownFields()
 	if err := typed.Decode(&doc); err != nil {
 		return zero, err
 	}
@@ -70,30 +62,6 @@ func loadCatalogue(raw []byte) (catItem, error) {
 		return zero, fmt.Errorf("the file has no item `default`")
 	}
 	return it, nil
-}
-
-// walkPlain refuses the YAML features that let two readers see two documents: aliases, anchors, explicit tags and merge keys.
-func walkPlain(n *yaml.Node) error {
-	switch {
-	case n.Kind == yaml.AliasNode:
-		return fmt.Errorf("line %d: an alias", n.Line)
-	case n.Anchor != "":
-		return fmt.Errorf("line %d: an anchor", n.Line)
-	case n.Style&yaml.TaggedStyle != 0:
-		return fmt.Errorf("line %d: an explicit tag %s", n.Line, n.Tag)
-	case n.Kind == yaml.MappingNode:
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			if k := n.Content[i]; k.Value == "<<" || k.Tag == "!!merge" {
-				return fmt.Errorf("line %d: a merge key", k.Line)
-			}
-		}
-	}
-	for _, c := range n.Content {
-		if err := walkPlain(c); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // parseJSON reads one JSON value with numbers kept as text (so 9007199254740991.4 stays what it says, not the float it rounds to),
@@ -158,7 +126,7 @@ func parseJSONValue(dec *json.Decoder) (any, error) {
 // without its catalogue would have every record of its own emitters quarantined: the catalogue is a part of the release.
 //
 // The catalogue is made by tools/gen/audit in the build job, which runs third-party code and holds no credential; this check
-// runs in the job that holds the tokens and runs no third-party code but yaml/v3. So it does not trust the file. It is read
+// runs in the job that holds the tokens and runs no third-party code but yaml/v3 (for the action table). So it does not trust the file. It is read
 // strictly (loadCatalogue), it names the release, and it is the item of the local installation's catalogue, which `just
 // audit-check` holds equal to the generator's output, with only the release replaced: the same policy version, the same actions
 // and the same schemas, byte for byte. The actions are also those of the action table of the tree and every schema is, as JSON,
