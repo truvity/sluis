@@ -3,7 +3,7 @@
  "cases": [
   {
    "name": "the local Boundary source",
-   "payload": "# The Boundary document of the local installation (ADR 0005, \"The snapshot\"): the boundary `dev`\n# and the config kinds it declares. The harness signs this file as boundary.jws into the\n# directory of the `file` driver; the payload is this file, byte for byte.\n# One mapping from item id to item; a singleton kind has the one item `default` (decision D-17).\ndefault:\n  name: dev\n  kind: environment\n  level: L2\n  environment: development\n  issuer: https://sluis.dev.local.test\n  uid_block: 0\n  default_tenant: operator\n  declared_kinds:\n    - KeyPlan\n    - TokenLifetime\n    - GrantVocabulary\n    - Policy\n    - AuditLog\n    - AuditCatalogue\n    - Upstream\n    - InstallationClient\n    - ExchangeTrust\n",
+   "payload": "{\n  \"default\": {\n    \"name\": \"dev\",\n    \"kind\": \"environment\",\n    \"level\": \"L2\",\n    \"environment\": \"development\",\n    \"issuer\": \"https://sluis.dev.local.test\",\n    \"uid_block\": 0,\n    \"default_tenant\": \"operator\",\n    \"acr_values_supported\": [\n      \"urn:example:acr:mfa\",\n      \"urn:sluis:acr:passkey\"\n    ],\n    \"declared_kinds\": [\n      \"KeyPlan\",\n      \"TokenLifetime\",\n      \"GrantVocabulary\",\n      \"Policy\",\n      \"AuditLog\",\n      \"AuditCatalogue\",\n      \"Upstream\",\n      \"InstallationClient\",\n      \"ExchangeTrust\",\n      \"FrontHost\",\n      \"SignInMethods\"\n    ]\n  }\n}\n",
    "read": {
     "name": "dev",
     "kind": "environment",
@@ -21,7 +21,13 @@
      "AuditCatalogue",
      "Upstream",
      "InstallationClient",
-     "ExchangeTrust"
+     "ExchangeTrust",
+     "FrontHost",
+     "SignInMethods"
+    ],
+    "acr_values_supported": [
+     "urn:example:acr:mfa",
+     "urn:sluis:acr:passkey"
     ]
    }
   },
