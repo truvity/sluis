@@ -1,0 +1,926 @@
+{
+  "name": "sluis",
+  "kinds": [
+    {
+      "name": "Boundary",
+      "segment": "boundary",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.Boundary"
+    },
+    {
+      "name": "TrustAnchors",
+      "segment": "trust-anchors",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "RegulatedParty",
+      "segment": "regulated-party",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "KeyPlan",
+      "segment": "key-plan",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.KeyPlan"
+    },
+    {
+      "name": "Tunables",
+      "segment": "tunables",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "FrontHost",
+      "segment": "front-host",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.FrontHost"
+    },
+    {
+      "name": "UsageEmitter",
+      "segment": "usage-emitter",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "Upstream",
+      "segment": "upstream",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.Upstream"
+    },
+    {
+      "name": "Integration",
+      "segment": "integration",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "LogSettings",
+      "segment": "log-settings",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "Retention",
+      "segment": "retention",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "TokenLifetime",
+      "segment": "token-lifetime",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.TokenLifetime"
+    },
+    {
+      "name": "SignInMethods",
+      "segment": "sign-in-methods",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.SignInMethods"
+    },
+    {
+      "name": "Policy",
+      "segment": "policy",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_OPAQUE"
+    },
+    {
+      "name": "RegulatedPartyPolicy",
+      "segment": "regulated-party-policy",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_OPAQUE"
+    },
+    {
+      "name": "GrantVocabulary",
+      "segment": "grant-vocabulary",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_OPAQUE"
+    },
+    {
+      "name": "ClientDocumentGate",
+      "segment": "client-document-gate",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "ClientTemplate",
+      "segment": "client-template",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "InstallationClient",
+      "segment": "installation-client",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.InstallationClient"
+    },
+    {
+      "name": "Branding",
+      "segment": "branding",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "FirstAdmin",
+      "segment": "first-admin",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "BreakGlassPasskey",
+      "segment": "break-glass-passkey",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "SlackApp",
+      "segment": "slack-app",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "MinterBounds",
+      "segment": "minter-bounds",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "ExchangeTrust",
+      "segment": "exchange-trust",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.ExchangeTrust"
+    },
+    {
+      "name": "PkiProfile",
+      "segment": "pki-profile",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "RateBound",
+      "segment": "rate-bound",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.RateBound"
+    },
+    {
+      "name": "ExportDestination",
+      "segment": "export-destination",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.ExportDestination"
+    },
+    {
+      "name": "BackupPlan",
+      "segment": "backup-plan",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "UpstreamSecret",
+      "segment": "upstream-secret",
+      "class": "CLASS_SECRET",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "IntegrationSecret",
+      "segment": "integration-secret",
+      "class": "CLASS_SECRET",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "InstallationClientSecret",
+      "segment": "installation-client-secret",
+      "class": "CLASS_SECRET",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "SlackAppSecret",
+      "segment": "slack-app-secret",
+      "class": "CLASS_SECRET",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "MinterSecret",
+      "segment": "minter-secret",
+      "class": "CLASS_SECRET",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "DataKeyWrap",
+      "segment": "data-key-wrap",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_EITHER",
+      "treatment": "TREATMENT_PLAIN",
+      "indexes": [
+        "by_recipient",
+        "by_purpose"
+      ],
+      "watchable": true
+    },
+    {
+      "name": "KeyRevocation",
+      "segment": "key-revocation",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_EITHER",
+      "treatment": "TREATMENT_PLAIN",
+      "indexes": [
+        "by_target"
+      ],
+      "watchable": true
+    },
+    {
+      "name": "Tenant",
+      "segment": "tenant",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN",
+      "indexes": [
+        "by_name"
+      ]
+    },
+    {
+      "name": "Person",
+      "segment": "person",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "UpstreamLink",
+      "segment": "upstream-link",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "UpstreamPin",
+      "segment": "upstream-pin",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "PersonHold",
+      "segment": "person-hold",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "ErasureHold",
+      "segment": "erasure-hold",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "PersonStatus",
+      "segment": "person-status",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "Tombstone",
+      "segment": "tombstone",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED"
+    },
+    {
+      "name": "StaffPasskey",
+      "segment": "staff-passkey",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "indexes": [
+        "by_credential",
+        "by_subject"
+      ]
+    },
+    {
+      "name": "SigningRing",
+      "segment": "signing-ring",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true
+    },
+    {
+      "name": "OpenPgpBinding",
+      "segment": "open-pgp-binding",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "KeyCertificate",
+      "segment": "key-certificate",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "indexes": [
+        "by_purpose"
+      ],
+      "watchable": true
+    },
+    {
+      "name": "IssuedCertificate",
+      "segment": "issued-certificate",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "indexes": [
+        "by_expiry",
+        "by_subject_hash"
+      ]
+    },
+    {
+      "name": "Revocation",
+      "segment": "revocation",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "IssuedSshCertificate",
+      "segment": "issued-ssh-certificate",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "SshRevocation",
+      "segment": "ssh-revocation",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "EnrolmentToken",
+      "segment": "enrolment-token",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "SeenInstanceIdentity",
+      "segment": "seen-instance-identity",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "TenantClient",
+      "segment": "tenant-client",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "indexes": [
+        "by_client_id"
+      ]
+    },
+    {
+      "name": "ClientSecret",
+      "segment": "client-secret",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED"
+    },
+    {
+      "name": "ClientSecretExport",
+      "segment": "client-secret-export",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "TenantBranding",
+      "segment": "tenant-branding",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "TokenLifetimeTenant",
+      "segment": "token-lifetime-tenant",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "SignInMethodsTenant",
+      "segment": "sign-in-methods-tenant",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "PolicyLink",
+      "segment": "policy-link",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "watchable": true
+    },
+    {
+      "name": "PredefinedPolicyLink",
+      "segment": "predefined-policy-link",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true
+    },
+    {
+      "name": "Switch",
+      "segment": "switch",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "MaintenanceMode",
+      "segment": "maintenance-mode",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "GitHubApp",
+      "segment": "git-hub-app",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "GitHubInstallation",
+      "segment": "git-hub-installation",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "GitHubAccountLink",
+      "segment": "git-hub-account-link",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "SlackConnection",
+      "segment": "slack-connection",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "EntraConnection",
+      "segment": "entra-connection",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "DirectoryConnection",
+      "segment": "directory-connection",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "MinterConnection",
+      "segment": "minter-connection",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "MinterTarget",
+      "segment": "minter-target",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "ReconcileTarget",
+      "segment": "reconcile-target",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "HeldChange",
+      "segment": "held-change",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "indexes": [
+        "by_target"
+      ]
+    },
+    {
+      "name": "ConsoleChannel",
+      "segment": "console-channel",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED"
+    },
+    {
+      "name": "AuthCode",
+      "segment": "auth-code",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "60s",
+      "ttlMax": "600s"
+    },
+    {
+      "name": "DeviceCode",
+      "segment": "device-code",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "600s",
+      "ttlMax": "900s"
+    },
+    {
+      "name": "SessionChain",
+      "segment": "session-chain",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlMax": "7776000s",
+      "indexes": [
+        "by_subject",
+        "by_client"
+      ]
+    },
+    {
+      "name": "WebAuthnChallenge",
+      "segment": "web-authn-challenge",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "300s",
+      "ttlMax": "600s"
+    },
+    {
+      "name": "UpstreamSession",
+      "segment": "upstream-session",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlMax": "7776000s"
+    },
+    {
+      "name": "ClientDocument",
+      "segment": "client-document",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "600s",
+      "ttlMax": "3600s"
+    },
+    {
+      "name": "UpstreamMetadata",
+      "segment": "upstream-metadata",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlMax": "86400s"
+    },
+    {
+      "name": "VerifierKeyCache",
+      "segment": "verifier-key-cache",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlMax": "86400s"
+    },
+    {
+      "name": "ReplayGuard",
+      "segment": "replay-guard",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_HASHED",
+      "ttlMax": "3600s",
+      "selfScoped": true
+    },
+    {
+      "name": "RateWindow",
+      "segment": "rate-window",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_EITHER",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlMax": "3600s"
+    },
+    {
+      "name": "Lease",
+      "segment": "lease",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "30s",
+      "ttlMax": "600s",
+      "selfScoped": true
+    },
+    {
+      "name": "SpentGrant",
+      "segment": "spent-grant",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "120s",
+      "ttlMax": "300s",
+      "selfScoped": true
+    },
+    {
+      "name": "LogLevelOverride",
+      "segment": "log-level-override",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "3600s",
+      "ttlMax": "86400s",
+      "watchable": true
+    },
+    {
+      "name": "PredefinedPolicyLinkTemporary",
+      "segment": "predefined-policy-link-temporary",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "3600s",
+      "ttlMax": "86400s",
+      "watchable": true
+    },
+    {
+      "name": "SlackInstallState",
+      "segment": "slack-install-state",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "600s",
+      "ttlMax": "600s"
+    },
+    {
+      "name": "GitHubManifestState",
+      "segment": "git-hub-manifest-state",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "3600s",
+      "ttlMax": "3600s"
+    },
+    {
+      "name": "EntraConsentState",
+      "segment": "entra-consent-state",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "600s",
+      "ttlMax": "600s"
+    },
+    {
+      "name": "PendingEnrolment",
+      "segment": "pending-enrolment",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_SEALED",
+      "ttlDefault": "604800s",
+      "ttlMax": "2592000s"
+    },
+    {
+      "name": "EnrolmentNonce",
+      "segment": "enrolment-nonce",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_HASHED",
+      "ttlDefault": "300s",
+      "ttlMax": "300s"
+    },
+    {
+      "name": "DirectoryUser",
+      "segment": "directory-user",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "ttlDefault": "86400s",
+      "ttlMax": "604800s",
+      "indexes": [
+        "by_upstream_subject_hash"
+      ]
+    },
+    {
+      "name": "DirectoryGroup",
+      "segment": "directory-group",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "ttlDefault": "86400s",
+      "ttlMax": "604800s"
+    },
+    {
+      "name": "DirectoryMembership",
+      "segment": "directory-membership",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "ttlDefault": "86400s",
+      "ttlMax": "604800s",
+      "indexes": [
+        "by_group",
+        "by_user"
+      ]
+    },
+    {
+      "name": "DesiredState",
+      "segment": "desired-state",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_TENANT",
+      "treatment": "TREATMENT_SEALED",
+      "ttlDefault": "86400s",
+      "ttlMax": "604800s",
+      "indexes": [
+        "by_target"
+      ]
+    },
+    {
+      "name": "Crl",
+      "segment": "crl",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "604800s",
+      "ttlMax": "604800s",
+      "watchable": true
+    },
+    {
+      "name": "Krl",
+      "segment": "krl",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "604800s",
+      "ttlMax": "604800s",
+      "watchable": true
+    },
+    {
+      "name": "TrustBundle",
+      "segment": "trust-bundle",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "86400s",
+      "ttlMax": "604800s",
+      "watchable": true
+    },
+    {
+      "name": "ExportCursor",
+      "segment": "export-cursor",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "2592000s",
+      "ttlMax": "2592000s"
+    },
+    {
+      "name": "ExportManifest",
+      "segment": "export-manifest",
+      "class": "CLASS_DURABLE",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN"
+    },
+    {
+      "name": "PinReleaseRequest",
+      "segment": "pin-release-request",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "300s",
+      "ttlMax": "900s",
+      "watchable": true
+    },
+    {
+      "name": "PinRelease",
+      "segment": "pin-release",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "300s",
+      "ttlMax": "900s",
+      "watchable": true
+    },
+    {
+      "name": "ExportReport",
+      "segment": "export-report",
+      "class": "CLASS_TEMP",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "ttlDefault": "172800s",
+      "ttlMax": "604800s"
+    }
+  ]
+}

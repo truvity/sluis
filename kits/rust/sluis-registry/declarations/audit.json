@@ -1,0 +1,43 @@
+{
+  "name": "audit",
+  "kinds": [
+    {
+      "name": "Meter",
+      "segment": "meter",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "AuditLog",
+      "segment": "audit-log",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.AuditLog"
+    },
+    {
+      "name": "AuditWitnesses",
+      "segment": "audit-witnesses",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS"
+    },
+    {
+      "name": "AuditCatalogue",
+      "segment": "audit-catalogue",
+      "class": "CLASS_CONFIG",
+      "scope": "SCOPE_SCOPE",
+      "treatment": "TREATMENT_PLAIN",
+      "watchable": true,
+      "payload": "PAYLOAD_FORM_ITEMS",
+      "message": "sluis.config.v2alpha1.AuditCatalogue"
+    }
+  ]
+}

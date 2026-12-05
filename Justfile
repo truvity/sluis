@@ -569,7 +569,9 @@ check-licenses: rust-toolchain
 
 # Registry codegen: the enforcement tables of the three registries (docs/architecture/actors.yaml,
 # kinds.yaml and keys.yaml) as kits/go/registry/zz_registry.go and
-# kits/rust/sluis-registry/src/generated.rs. Run it after a registry changes.
+# kits/rust/sluis-registry/src/generated.rs, and from kinds.yaml the declarations of atoom's state block, sluis's and audit's,
+# with the descriptor set of the config messages (kits/rust/sluis-registry/declarations, ADR 0066; it runs `buf build`).
+# Run it after a registry or a config message changes.
 registry-gen:
     go run ./tools/gen/registry
 
@@ -581,7 +583,7 @@ registry-check:
     #!/usr/bin/env bash
     set -euo pipefail
     just registry-gen
-    paths="kits/go/registry/zz_registry.go kits/rust/sluis-registry/src/generated.rs"
+    paths="kits/go/registry/zz_registry.go kits/rust/sluis-registry/src/generated.rs kits/rust/sluis-registry/declarations"
     # shellcheck disable=SC2086
     git diff --exit-code -- $paths
     # shellcheck disable=SC2086

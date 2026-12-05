@@ -33,7 +33,11 @@
 docs/reference/generated/** linguist-generated=true
 **/*.pb.go                  linguist-generated=true
 **/gen/**                   linguist-generated=true
+kits/rust/sluis-registry/declarations/** linguist-generated=true
 
 # Binary tiles of a stored log fixture: byte-exact, never normalised.
 tests/testdata/audit-log/** -text
 third_party/audit/go-writer/** -text
+
+# Descriptor sets that `buf build` writes: byte-exact, never normalised.
+*.binpb -text

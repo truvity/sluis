@@ -1,12 +1,14 @@
 # The kind registry: every kind of data sluis keeps, with its scope, class, treatment, profile, layer,
 # writer, readers and lifetime. It is kept by hand here, and the generators of tools/gen/registry make the
 # enforcement tables from it. The kind registry is an extension of atoom's `state` registry, which any
-# product extends (record 0004).
+# product extends (record 0004): the same generator writes sluis's `Declaration` of atoom's state block from
+# it, with the descriptor set of the config messages (kits/rust/sluis-registry/declarations, ADR 0066).
 #
 # Four kinds are audit's, not sluis's: Meter, AuditLog, AuditWitnesses and AuditCatalogue carry
 # `owned_by: audit`. Audit declares them through atoom's `state` registry once the code moves (planned);
 # until then they are declared here, because audit's pieces still run from this repository
-# (`audit_pieces` in actors.yaml) and the generators need their rules.
+# (`audit_pieces` in actors.yaml) and the generators need their rules, and the generator writes them as a
+# second declaration under audit's name (ADR 0066, Q4 A), which audit's own replaces (step S11).
 #
 # One kind, one row. `tools/checks/registries.mjs` (`just check-registries`) keeps it true: the closed
 # fields below, one writer per kind (except the declared self-scoped kinds), every writer and reader an
