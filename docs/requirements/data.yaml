@@ -14,14 +14,16 @@ requirements:
     rationale: "A kind outside the registry has no schema, class, writer or rule, so nothing could be checked about it (ADR 0004)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the lookup of a kind), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1203]
     verification:
-      - {kind: integration-test, ref: "a get, a listing, a write and a watch of an undeclared kind name are refused with the reason address and the path of the kind"}
+      - {kind: integration-test, ref: "atoom: a get, a listing, a write and a watch of an undeclared kind name are refused with the reason address and the path of the kind"}
   - id: REQ-DATA-002
     area: DATA
     statement: "The kind registry MUST give every kind exactly one storage class, one treatment and one profile or none for protocol state."
@@ -140,14 +142,16 @@ requirements:
     rationale: "A new question is a new declared index, reviewed with the kind, and there is no query language and no SQL (ADR 0004)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (listing and indexes), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1203]
     verification:
-      - {kind: integration-test, ref: "a list by an undeclared index is refused; no call accepts a query string"}
+      - {kind: integration-test, ref: "atoom: a list by an undeclared index is refused; no call accepts a query string"}
 
   # ---- the address
   - id: REQ-DATA-011
@@ -162,7 +166,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1202]
-    tests: [kits/go/store/address_test.go, actors/store/tests/store.rs]
+    tests: [kits/go/store/address_test.go]
     verification:
       - {kind: test-vectors, ref: "address vectors: well-formed and malformed addresses"}
   - id: REQ-DATA-012
@@ -187,13 +191,15 @@ requirements:
     rationale: "A scope taken from the request would let any caller name another boundary's data (ADR 0004)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, serve_config.rs left with store@'s own service, and no test yet shows that `store serve` hands the block the bootstrap file's boundary
+    status: partial
+    gap: no-proving-test
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [851]
-    tests: [actors/store/tests/store.rs, actors/store/tests/serve_config.rs]
+    tests: [actors/store/tests/store.rs]
     verification:
       - {kind: test-vectors, ref: "no request message has a boundary or caller field; a grant, tenant or id that names another boundary reaches nothing of it, and every key lands under the service's own boundary"}
       - {kind: test-vectors, ref: "actor X names another actor in an id; the rule applied and the caller in the audit fact are X's"}
@@ -301,10 +307,10 @@ requirements:
     actors: [store]
     standards: []
     issues: [1206]
-    tests: [actors/store/tests/generic_service.rs]
+    tests: [actors/store/tests/store.rs]
     verification:
-      - {kind: integration-test, ref: "store@ holds no key purpose that opens a stored value (data, evidence, chain, cookie) and no key credential; it opens grants and unwraps the archive key on restore"}
-      - {kind: integration-test, ref: "a dump of the engine holds ciphertext and hashes only for sealed and hashed kinds"}
+      - {kind: integration-test, ref: "store@ holds no key purpose that opens a stored value (data, pseudonym, evidence, chain, credential, cookie, mac) and no key credential; it opens grants and unwraps the archive key on restore"}
+      - {kind: integration-test, ref: "a sealed value is kept and read back as the envelope its writer gave, byte for byte"}
   - id: REQ-DATA-020
     area: DATA
     statement: "store@ MUST validate the envelope of a sealed value and nothing of its content."
@@ -717,7 +723,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1203]
-    tests: [actors/store/tests/generic_service.rs]
+    tests: [actors/store/tests/store.rs]
     verification:
       - {kind: conformance-suite, ref: "store service conformance: a new kind is added to the registry and served with no new method"}
   - id: REQ-DATA-046
@@ -778,6 +784,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1203]
+    tests: [actors/store/tests/store.rs]
     verification:
       - {kind: integration-test, ref: "a batch with one invalid item changes nothing; a batch that mixes the kinds of two writers is refused"}
   - id: REQ-DATA-050
@@ -792,6 +799,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1203]
+    tests: [actors/store/tests/store.rs]
     verification:
       - {kind: integration-test, ref: "two updates at one version: the second is refused; a create at an existing address is refused"}
   - id: REQ-DATA-051
@@ -842,16 +850,17 @@ requirements:
     rationale: "An engine that does not rewrite non-deterministic defaults would let a replica compute its own time (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the timestamps of an item), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [952]
-    tests: [actors/store/tests/watch_engines.rs]
     verification:
-      - {kind: integration-test, ref: "two store@ instances with different clocks over one engine, memory and rqlite: each item carries the expiry its writer computed from its own clock, and an update sets it from its writer's clock"}
-      - {kind: test-vectors, ref: "no statement of the rqlite driver and no column default reads a clock or a random source"}
+      - {kind: integration-test, ref: "atoom: two store@ instances with different clocks over one engine, memory and rqlite: each item carries the expiry its writer computed from its own clock, and an update sets it from its writer's clock"}
+      - {kind: test-vectors, ref: "atoom: no statement of the rqlite driver and no column default reads a clock or a random source"}
 
   # ---- watch, time to live and leases
   - id: REQ-DATA-055
@@ -860,75 +869,84 @@ requirements:
     rationale: "A watcher must neither miss a change nor see one that did not happen (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the change log), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [952]
-    tests: [actors/store/tests/store.rs]
     verification:
-      - {kind: integration-test, ref: "each put and delete of a watched or exportable kind goes to the engine as one transaction that asks for its log row, and the log grows by that row; a kind nobody watches asks for none"}
-      - {kind: conformance-suite, ref: "a transaction that is refused leaves no log row and no change, one that holds leaves one row for each logged put and delete, on every engine"}
+      - {kind: integration-test, ref: "atoom: each put and delete of a watched or exportable kind goes to the engine as one transaction that asks for its log row, and the log grows by that row; a kind nobody watches asks for none"}
+      - {kind: conformance-suite, ref: "atoom: a transaction that is refused leaves no log row and no change, one that holds leaves one row for each logged put and delete, on every engine"}
   - id: REQ-DATA-056
     area: DATA
     statement: "store@ MUST write no change-log row for a kind that nobody may watch."
     rationale: "A hot counter such as an allowance stays one conditional update (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the change log), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "an admit against an allowance writes one item and no log row"}
+      - {kind: integration-test, ref: "atoom: an admit against an allowance writes one item and no log row"}
   - id: REQ-DATA-057
     area: DATA
     statement: "store@ MUST refuse a watch from a resume point that the change log no longer holds, with an error distinct from every other, so that the watcher lists the kind again."
     rationale: "A silent gap in the stream is a missed change (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the resume point), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "a watch from a purged sequence returns the distinct error; a list then catches up"}
+      - {kind: integration-test, ref: "atoom: a watch from a purged sequence returns the distinct error; a list then catches up"}
   - id: REQ-DATA-058
     area: DATA
     statement: "When the store swaps a snapshot, it MUST deliver each changed config kind to the watchers of that kind."
     rationale: "Config has no change log, and policy and exporter@ must act on a change (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the watch of a config kind), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "a snapshot swap that changes one config kind notifies its watchers and no others"}
-      - {kind: integration-test, ref: "a config watch sends the snapshot in force as puts, then a bookmark"}
-      - {kind: integration-test, ref: "an item removed between the listing and the watch is dropped at the first bookmark"}
+      - {kind: integration-test, ref: "atoom: a snapshot swap that changes one config kind notifies its watchers and no others"}
+      - {kind: integration-test, ref: "atoom: a config watch sends the snapshot in force as puts, then a bookmark"}
+      - {kind: integration-test, ref: "atoom: an item removed between the listing and the watch is dropped at the first bookmark"}
   - id: REQ-DATA-100
     area: DATA
     statement: "store@ MUST deliver a change of a watched kind with its log sequence and the item as read at delivery, skip a put row only for a later row of the same address, and deliver an item that is gone as a delete with no value."
     rationale: "The change log holds no value, so a watcher applies the state and not the edits; a version restarts at 1 after a re-create, so the sequence is the identity of a change (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "an item changed three times since the resume point is delivered once at its current version; an item made and removed is a delete with no value"}
-      - {kind: integration-test, ref: "an item removed and made again is delivered as the delete and then the new put, on both engines; a consumer that dedupes by the sequence ends with the new value"}
+      - {kind: integration-test, ref: "atoom: an item changed three times since the resume point is delivered once at its current version; an item made and removed is a delete with no value"}
+      - {kind: integration-test, ref: "atoom: an item removed and made again is delivered as the delete and then the new put, on both engines; a consumer that dedupes by the sequence ends with the new value"}
   - id: REQ-DATA-101
     area: DATA
     statement: "A driver MUST write a delete row of the change log whenever an item that was written with a log row is removed, expiry and a delete of an expired item included, which store@ delivers to a watcher as a delete."
@@ -950,44 +968,50 @@ requirements:
     rationale: "Without it a watcher that lists and then watches from now loses the changes between the two calls (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "list in two pages with a write between them: both name one position, and a watch from it gives the write; an empty log still names a position"}
-      - {kind: integration-test, ref: "the item suite of both engines: a query names the head of the log, never 0, and a tail from it misses nothing written after"}
+      - {kind: integration-test, ref: "atoom: list in two pages with a write between them: both name one position, and a watch from it gives the write; an empty log still names a position"}
+      - {kind: integration-test, ref: "atoom: the item suite of both engines: a query names the head of the log, never 0, and a tail from it misses nothing written after"}
   - id: REQ-DATA-103
     area: DATA
     statement: "An idle watch MUST send the latest resume point as a bookmark every 30 seconds."
     rationale: "A watcher that restarts after a long silence must not fall behind the retention of the change log (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "an idle watch sends the resume point it started from, then the point of the last change it was told, with a short interval"}
-      - {kind: integration-test, ref: "an idle config watch sends a bookmark with resume point 0"}
+      - {kind: integration-test, ref: "atoom: an idle watch sends the resume point it started from, then the point of the last change it was told, with a short interval"}
+      - {kind: integration-test, ref: "atoom: an idle config watch sends a bookmark with resume point 0"}
   - id: REQ-DATA-104
     area: DATA
     statement: "store@ MUST refuse a caller's watch beyond 16 open at once."
     rationale: "A stream is read for as long as it is open, and no buffer in store@ bounds its cost, so the number of streams is the bound (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1204]
     verification:
-      - {kind: integration-test, ref: "16 watches open, the 17th is refused with watch_limit and audited; another caller has its own; a watch that ends gives its place back"}
+      - {kind: integration-test, ref: "atoom: 16 watches open, the 17th is refused with watch_limit and audited; another caller has its own; a watch that ends gives its place back"}
   - id: REQ-DATA-105
     area: DATA
     statement: "A driver MUST keep the change log for a bounded window, one hour by default and at most seven days, and trim it in its sweeper."
@@ -1014,8 +1038,9 @@ requirements:
     actors: [store]
     standards: []
     issues: [1204]
+    tests: [actors/store/tests/store.rs]
     verification:
-      - {kind: integration-test, ref: "an actor with no watch rule, a tenant that does not fit the kind and an engine that is down each get their refusal, audited"}
+      - {kind: integration-test, ref: "a caller with no watch rule on a watched kind is refused with rule and audited, and one with the rule watches; the rules hook judges a watch as it judges a get or a list"}
   - id: REQ-DATA-108
     area: DATA
     statement: "The Rust typed client's watch helper MUST list the kind, follow it from the position of the listing, deliver each change once and in increasing sequence, reconnect from the last position it delivered after a break, and take a stream that stays silent past its idle timeout for broken."
@@ -1050,53 +1075,50 @@ requirements:
     rationale: "A restore into a new database or a reset begins the sequence again, so the same number can name another position, and only an epoch tells the two logs apart (ADR 0005, issue 1459)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the memory engine is atoom's, proved in atoom's kit; the rqlite driver's test stays here
     status: done
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1459, 1453]
-    tests:
-      - actors/store/tests/memory_engine.rs
-      - drivers/store/rqlite/tests/driver.rs
+    tests: [drivers/store/rqlite/tests/driver.rs]
     verification:
       - {kind: conformance-suite, ref: "the item suite: every query names a nonzero epoch, the same one on every query while the log lasts (log_epoch)"}
-      - {kind: integration-test, ref: "memory engine and rqlite: a log made again has another epoch (and a floor of 0), a second start keeps it, no epoch row reads no position (serverless engine: not built)"}
+      - {kind: integration-test, ref: "rqlite: a log made again has another epoch (and a floor of 0), a second start keeps it, no epoch row reads no position (serverless engine: not built)"}
   - id: REQ-DATA-115
     area: DATA
     statement: "An item engine MUST refuse a tail from a nonzero sequence under any epoch but its log's, an absent epoch included, and end an open tail whose log has another epoch, with the reason sequence_expired."
     rationale: "A tail that follows a number of another log delivers the wrong rows and skips the right ones without a word (ADR 0005, issue 1459)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the memory engine and the watch over it are atoom's, proved in atoom's kit; the rqlite driver's test stays here
     status: done
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1459, 1453]
-    tests:
-      - actors/store/tests/memory_engine.rs
-      - drivers/store/rqlite/tests/driver.rs
-      - actors/store/tests/watch_engines.rs
+    tests: [drivers/store/rqlite/tests/driver.rs]
     verification:
       - {kind: conformance-suite, ref: "the item suite: a tail from a held sequence is given under the log's epoch and refused under none or another; from 0 the epoch is not looked at (log_epoch)"}
-      - {kind: integration-test, ref: "memory engine and rqlite: after a reset a tail under the old epoch or none is refused, one under the new is held, an open stream ends (serverless engine: not built)"}
+      - {kind: integration-test, ref: "rqlite: after a reset a tail under the old epoch or none is refused, one under the new is held, an open stream ends (serverless engine: not built)"}
   - id: REQ-DATA-116
     area: DATA
     statement: "store@ MUST name the epoch of the change log with the position of a listing of a watched kind and on every message of a watch."
     rationale: "A saved position is the pair of an epoch and a sequence, and a position that could be the same number in another log must never be handed out (ADR 0005, issue 1459)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1459, 1453]
-    tests:
-      - actors/store/tests/watch.rs
     verification:
-      - {kind: integration-test, ref: "a listing names the epoch on every page; a change, a delete and a bookmark name it; a kind nobody watches names none"}
+      - {kind: integration-test, ref: "atoom: a listing names the epoch on every page; a change, a delete and a bookmark name it; a kind nobody watches names none"}
   - id: REQ-DATA-119
     area: DATA
     split_from: REQ-DATA-116
@@ -1104,71 +1126,64 @@ requirements:
     rationale: "A position without an epoch could be the same number in another log, and store@ must never hand one out (ADR 0005, issue 1459)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1459, 1453]
-    tests:
-      - actors/store/tests/watch.rs
     verification:
-      - {kind: integration-test, ref: "an engine that names a position with epoch 0 gives unavailable for a listing and for a watch, from now or from a point"}
+      - {kind: integration-test, ref: "atoom: an engine that names a position with epoch 0 gives unavailable for a listing and for a watch, from now or from a point"}
   - id: REQ-DATA-117
     area: DATA
     statement: "store@ MUST refuse a watch from a nonzero resume point under any epoch but the log's, an absent epoch included, with the reason resume_point_expired, even when the log holds that number."
     rationale: "After a restore or a reset a saved point would otherwise skip every change between the start of the new log and the saved number, and nothing would say so (ADR 0005, issue 1459)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1459, 1453]
-    tests:
-      - actors/store/tests/watch.rs
-      - actors/store/tests/watch_engines.rs
-      - actors/store/tests/watch_client.rs
     verification:
-      - {kind: integration-test, ref: "a watch from a point saved before the log was made again is refused and audited, under the old epoch or none, though the new log holds the number (fake, memory, rqlite)"}
+      - {kind: integration-test, ref: "atoom: a watch from a point saved before the log was made again is refused and audited, under the old epoch or none, though the new log holds the number (fake, memory, rqlite)"}
   - id: REQ-DATA-118
     area: DATA
     statement: "The Rust typed client's watch helper MUST keep its resume point as an epoch and a sequence, drop a change as a repeat only inside one epoch, and list the kind again, never skip, when store@ refuses the epoch of its point or a message names another epoch than its stream was opened under."
     rationale: "A dedupe by sequence alone drops the changes of a restored log whose numbers are below the old applied point, and a resume by sequence alone skips its first rows (ADR 0005, issue 1459)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the end-to-end case through store@ left with store@'s own watch; the block's watch is atoom's, proved in atoom's kit
     status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [1459, 1453]
-    tests:
-      - kits/rust/sluis-store/tests/watch.rs
-      - actors/store/tests/watch_client.rs
+    tests: [kits/rust/sluis-store/tests/watch.rs]
     verification:
       - {kind: integration-test, ref: "a scripted store@: a point of another epoch or none lists again, a message of another epoch moves nothing, a change below the old sequence is applied, no epoch ends the watch"}
-      - {kind: integration-test, ref: "store@ end to end: a point saved before a restore is refused when the new log has grown past it, and a change of the restored log below the old point is applied and not dropped"}
   - id: REQ-DATA-120
     area: DATA
     statement: "store@ MUST send one bookmark that says the stream is caught up as soon as a watch has delivered every row of the change log up to the head it read when it opened, at once when there is none to deliver, after the last row up to the head and before any row past it."
     rationale: "A reader that fails closed must know when its state holds what was committed before it reconnected, and neither the first change nor an idle bookmark says so (ADR 0005, issue 1458)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1458, 1453]
-    tests:
-      - actors/store/src/watch.rs
-      - actors/store/tests/watch.rs
-      - actors/store/tests/watch_engines.rs
-      - actors/store/tests/watch_client.rs
     verification:
-      - {kind: integration-test, ref: "an empty catch-up is the first message; 600 rows behind come before the bookmark at the head; writes during it follow it; other kinds and a put kept for a row past the head are placed right"}
-      - {kind: integration-test, ref: "a log that lags gets idle bookmarks with no claim until the rows arrive; a stream that ends before the head never claims it; on the memory engine and rqlite"}
+      - {kind: integration-test, ref: "atoom: an empty catch-up is the first message; 600 rows behind come before the bookmark at the head; writes during it follow it; other kinds and a put kept for a row past the head are placed right"}
+      - {kind: integration-test, ref: "atoom: a log that lags gets idle bookmarks with no claim until the rows arrive; a stream that ends before the head never claims it; on the memory engine and rqlite"}
   - id: REQ-DATA-121
     area: DATA
     split_from: REQ-DATA-120
@@ -1176,17 +1191,15 @@ requirements:
     rationale: "A reader that answers \"not revoked\" from a followed kind may answer only from a state that holds what was committed before it connected (ADR 0005, ADR 0041, issue 1458)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the end-to-end case through store@ left with store@'s own watch; the block's watch is atoom's, proved in atoom's kit
     status: done
     milestone: core
     runtimes: all
     standards: []
     issues: [1458, 1453]
-    tests:
-      - kits/rust/sluis-store/tests/watch.rs
-      - actors/store/tests/watch_client.rs
+    tests: [kits/rust/sluis-store/tests/watch.rs]
     verification:
       - {kind: integration-test, ref: "a scripted store@: a listing and a first change do not confirm, the caught-up bookmark does, an idle one keeps it, a break, a resync or a dropped call takes it away, the new stream gives it back"}
-      - {kind: integration-test, ref: "store@ end to end: confirmed right after the listing, after a restart from a saved point, and after 300 rows behind, with a change made during the catch-up after it"}
   - id: REQ-DATA-122
     area: DATA
     split_from: REQ-DATA-120
@@ -1194,16 +1207,16 @@ requirements:
     rationale: "A head read from a replica that lags a write acknowledged before the call would let the stream say it is caught up without that write (ADR 0005, issue 1458)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1458, 1453]
-    tests:
-      - actors/store/tests/watch.rs
     verification:
-      - {kind: integration-test, ref: "with a read that is not linearizable 3 rows behind, the caught-up bookmark of a watch from a point and of one from now names the true head, and the query for it asks for a linearizable read"}
+      - {kind: integration-test, ref: "atoom: with a read that is not linearizable 3 rows behind, the caught-up bookmark of a watch from a point and of one from now names the true head, and the query for it asks for a linearizable read"}
   - id: REQ-DATA-123
     area: DATA
     split_from: REQ-DATA-120
@@ -1229,16 +1242,16 @@ requirements:
     rationale: "A stream over a kind that nothing logs would say it is caught up at once and then deliver nothing for ever (ADR 0005, issue 1458)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1458, 1453]
-    tests:
-      - actors/store/tests/watch.rs
     verification:
-      - {kind: integration-test, ref: "a watch of a durable kind that is neither watched nor exportable is refused from now and from a point, and the refusal is audited"}
+      - {kind: integration-test, ref: "atoom: a watch of a durable kind that is neither watched nor exportable is refused from now and from a point, and the refusal is audited"}
   - id: REQ-DATA-125
     area: DATA
     split_from: REQ-DATA-120
@@ -1246,20 +1259,17 @@ requirements:
     rationale: "Idle bookmarks come from store@'s own timer and prove nothing about the log, so a reader can bound the age of its state only by a claim that was renewed from the head (ADR 0005, issue 1458)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1458, 1453]
-    tests:
-      - actors/store/src/watch.rs
-      - actors/store/tests/watch.rs
-      - actors/store/tests/watch_client.rs
-      - actors/store/tests/watch_engines.rs
     verification:
-      - {kind: integration-test, ref: "an interval at the position renews the claim with one linearizable read, quiet or busy; a head ahead, a failed read or a held tail renews nothing; a claim behind a stale read is not sent"}
-      - {kind: integration-test, ref: "on rqlited behind a proxy that sees the level of each query: the head is read linearizably at the opening and at the tick, the claim waits for held rows, the tick renews it"}
+      - {kind: integration-test, ref: "atoom: an interval at the position renews the claim with one linearizable read, quiet or busy; a head ahead, a failed read or a held tail renews nothing; a claim behind a stale read is not sent"}
+      - {kind: integration-test, ref: "atoom: on rqlited behind a proxy that sees the level of each query: the head is read linearizably at the opening and at the tick, the claim waits for held rows, the tick renews it"}
   - id: REQ-DATA-126
     area: DATA
     split_from: REQ-DATA-120
@@ -1267,18 +1277,16 @@ requirements:
     rationale: "A watch from 0 was given no point, so a reader that began there would take an empty set for a complete one; the claim covers only what the client supplied as its point (ADR 0005, issue 1458)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1458, 1453]
-    tests:
-      - actors/store/src/watch.rs
-      - actors/store/tests/watch.rs
-      - actors/store/tests/watch_engines.rs
     verification:
-      - {kind: integration-test, ref: "a watch from now says idle bookmarks only, first and at every tick, and a change comes as a change; on the memory engine and rqlite"}
+      - {kind: integration-test, ref: "atoom: a watch from now says idle bookmarks only, first and at every tick, and a change comes as a change; on the memory engine and rqlite"}
   - id: REQ-DATA-127
     area: DATA
     split_from: REQ-DATA-120
@@ -1286,16 +1294,16 @@ requirements:
     rationale: "The caught-up claim rests on the rows arriving in the order of the log, so a row out of order would let the claim be made before the rows it covers (ADR 0005, issue 1458)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (watch), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1458, 1453]
-    tests:
-      - actors/store/src/watch.rs
     verification:
-      - {kind: integration-test, ref: "a repeated row and a row below the one before end the stream, within a run and across runs"}
+      - {kind: integration-test, ref: "atoom: a repeated row and a row below the one before end the stream, within a run and across runs"}
   - id: REQ-DATA-059
     area: DATA
     statement: "On serverless the store MUST answer a re-read with an unchanged reply when the ETag matches."
@@ -1317,29 +1325,33 @@ requirements:
     rationale: "Correctness cannot depend on when a sweeper runs (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (time to live), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [952]
     verification:
-      - {kind: integration-test, ref: "an item is read after its expiry before the sweeper has run; absent"}
-      - {kind: integration-test, ref: "a create at an expired address succeeds"}
+      - {kind: integration-test, ref: "atoom: an item is read after its expiry before the sweeper has run; absent"}
+      - {kind: integration-test, ref: "atoom: a create at an expired address succeeds"}
   - id: REQ-DATA-061
     area: DATA
     statement: "store@ MUST refuse a write to a temp kind that asks for a time to live longer than the kind's maximum."
     rationale: "A tunable may shorten a TTL and never lengthen it past the maximum (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (time to live), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1203]
     verification:
-      - {kind: integration-test, ref: "a temp write with a TTL one second over the maximum is refused; at the maximum it is accepted"}
+      - {kind: integration-test, ref: "atoom: a temp write with a TTL one second over the maximum is refused; at the maximum it is accepted"}
   - id: REQ-DATA-062
     area: DATA
     statement: "A sweeper MUST remove expired items, except those of the Lease kind."
@@ -1360,16 +1372,17 @@ requirements:
     rationale: "A fencing token lets a write be refused when its holder lost the lease (ADR 0005)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the race of six takers through store@ left with store@'s engine code; the version is the block's, which atoom's kit races
     status: done
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [956]
-    tests: [actors/store/tests/watch_engines.rs]
+    tests: [actors/store/tests/store.rs]
     verification:
-      - {kind: integration-test, ref: "six takers race for one lease through store@ on memory and rqlite: one wins each of four rounds, the others are told it is taken or stale, and the version grows by one at each takeover"}
-      - {kind: conformance-suite, ref: "six writers race on one key with the same condition on every engine: one wins, the version of the winner is the next one"}
+      - {kind: integration-test, ref: "through store@: a lease is taken over by a conditional update at the version its holder read, the version grows by one at each takeover, and a holder at an old version loses"}
+      - {kind: conformance-suite, ref: "atoom's kit for the store port, in atoom's CI: six writers race on one key with the same condition on every engine: one wins, the version of the winner is the next one"}
   - id: REQ-DATA-064
     area: DATA
     statement: "store@ MUST let an expired lease be taken over by a conditional update of the same item."
@@ -1559,6 +1572,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
+    tests: [actors/store/tests/signed_vectors.rs]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: unsigned, tampered bytes and a wrong key, each refused before parsing"}
   - id: REQ-DATA-077
@@ -1573,6 +1587,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
+    tests: [actors/store/tests/signed_vectors.rs, actors/store/tests/validate.rs]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: another algorithm, a forbidden header and a key not in the pin"}
   - id: REQ-DATA-078
@@ -1587,6 +1602,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
+    tests: [actors/store/tests/signed_vectors.rs]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: RS256, none, a crit header, a jku and an embedded jwk"}
   - id: REQ-DATA-079
@@ -1601,6 +1617,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
+    tests: [actors/store/tests/signed_vectors.rs]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: a RegulatedPartyPolicy with one of its two signatures removed, in turn"}
   - id: REQ-DATA-080
@@ -1615,6 +1632,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
+    tests: [actors/store/tests/signed_vectors.rs]
     verification:
       - {kind: test-vectors, ref: "signed document vectors: a validly signed document with a lower sequence number"}
   - id: REQ-DATA-081
@@ -1623,16 +1641,17 @@ requirements:
     rationale: "A store with nothing in force has nothing to compare with, and a persisted mark would be one more state to lose (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (signed config at a cold start), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/config.rs]
     verification:
-      - {kind: integration-test, ref: "a cold start with a document of a lower sequence than a previous run starts and runs it"}
-      - {kind: integration-test, ref: "no file holds a sequence mark after a run: the config source and socket directories are unchanged by each start and reload; the loader is handed no path and no engine"}
+      - {kind: integration-test, ref: "atoom: a cold start with a document of a lower sequence than a previous run starts and runs it"}
+      - {kind: integration-test, ref: "atoom: no file holds a sequence mark after a run: the config source and socket directories are unchanged by each start and reload; the loader is handed no path and no engine"}
   - id: REQ-DATA-082
     area: DATA
     statement: "store@ MUST validate the whole set of documents of a boundary, including links, bounds and templates, and swap the snapshot atomically."
@@ -1645,23 +1664,25 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/config_set.rs]
+    tests: [actors/store/src/config/rules.rs, actors/store/tests/events.rs]
     verification:
-      - {kind: integration-test, ref: "a set whose second document breaks a link to the first is refused whole; the snapshot in force is unchanged"}
+      - {kind: integration-test, ref: "store@'s rules of a set: a document that breaks a rule spanning another (a client's grants, the RS256 purpose, the token certificate's keys) refuses the set; a refused reload keeps the snapshot"}
   - id: REQ-DATA-083
     area: DATA
     statement: "At a cold start store@ MUST refuse to start when a config source is unreachable or when a document is unsigned, badly signed, malformed or invalid, naming the document."
     rationale: "There is no cached copy, no default and no fallback to a weaker source (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (signed config at a cold start), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1157]
     verification:
-      - {kind: integration-test, ref: "start with an unreachable source, an unsigned document and an invalid one on each tested installation; each refuses and names the document"}
+      - {kind: integration-test, ref: "atoom: start with an unreachable source, an unsigned document and an invalid one on each tested installation; each refuses and names the document"}
   - id: REQ-DATA-084
     area: DATA
     statement: "When a reload fails, store@ MUST keep the snapshot in force, refuse the new snapshot whole, and audit the refusal once per refused digest with a journal line."
@@ -1674,7 +1695,7 @@ requirements:
     actors: [store]
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/config_set.rs]
+    tests: [actors/store/tests/events.rs]
     verification:
       - {kind: integration-test, ref: "a reload with one bad document in a set of three applies none of them and leaves one audit fact and one journal line per digest"}
   - id: REQ-DATA-085
@@ -1697,14 +1718,17 @@ requirements:
     rationale: "A change that applied in parts would run a set that nobody reviewed as a whole (ADR 0005), and it covers the kinds that can be loaded, because a kind this build cannot read is refused at the cold start (REQ-DATA-083)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the reload of the snapshot), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1157]
+    tests: [actors/store/tests/events.rs]
     verification:
-      - {kind: integration-test, ref: "change one document of every config kind in turn; each takes effect on the reload with no restart"}
+      - {kind: integration-test, ref: "atoom: change one document of every config kind in turn; each takes effect on the reload with no restart"}
   - id: REQ-DATA-087
     area: DATA
     statement: "The bootstrap file MUST hold the boundary, one destination per storage class, the driver sockets and the SPKI-pinned publisher keys."
@@ -1774,9 +1798,9 @@ requirements:
     runtimes: all
     standards: []
     issues: [1157]
-    tests: [actors/store/tests/vectors.rs, kits/go/signedconfig/vectors_test.go]
+    tests: [actors/store/tests/signed_vectors.rs, kits/go/signedconfig/vectors_test.go]
     verification:
-      - {kind: test-vectors, ref: "the signed-document vector set run by both loaders"}
+      - {kind: test-vectors, ref: "the signed-document vector set run by both loaders: kits/go/signedconfig, and atoom's signed-document crate, which the state block verifies every config document with (ADR 0066)"}
   - id: REQ-DATA-092
     area: DATA
     statement: "A config source driver MUST declare its watch capability as none, notify or poll."
@@ -1857,29 +1881,31 @@ requirements:
     rationale: "The store keeps no tombstone, so a caller must not rely on a version across a deletion (ADR 0005)."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, the state block holds this mechanic now (the version of an item), and store@'s own test of it left with store@'s code
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     standards: []
     issues: [864]
-    tests: [actors/store/tests/watch_engines.rs]
     verification:
-      - {kind: conformance-suite, ref: "version conformance on every engine: create, delete, create again gives 1; through store@ on memory and rqlite, a create after a delete or a sweep is at version 1"}
+      - {kind: conformance-suite, ref: "atoom: version conformance on every engine: create, delete, create again gives 1; through store@ on memory and rqlite, a create after a delete or a sweep is at version 1"}
   - id: REQ-DATA-099
     area: DATA
     statement: "store@ MUST return, on request, the signed document in force of a config kind exactly as its config source gave it, to the readers of that kind in the registry and to no other caller, and for no self-scoped kind."
     rationale: "A reader that must not rely on store@ for what a document says, such as key@ for the KeyPlan, verifies the signature and the sequence itself (ADR 0005, ADR 0006)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the bound of a document is atoom's signed-document crate's, which the block reads with
     status: done
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
     issues: [1157, 1208]
-    tests: [actors/store/tests/store.rs, actors/store/tests/config.rs, actors/store/tests/signed_config.rs, kits/go/store/store_test.go]
+    tests: [actors/store/tests/store.rs, kits/go/store/store_test.go]
     verification:
-      - {kind: integration-test, ref: "a reader gets the source's bytes; a non-reader, a non-config kind and a self-scoped kind are refused; the size is bounded"}
+      - {kind: integration-test, ref: "a reader gets the source's bytes; a non-reader, a non-config kind and a self-scoped kind are refused; the size is bounded by the block"}
   - id: REQ-DATA-110
     area: DATA
     statement: "The registry generator MUST fail when a Tenant-adjustable kind has a field that carries no bound in config or in the built-in layer and is not listed as unbounded with a reason."
@@ -1913,17 +1939,16 @@ requirements:
     rationale: "A listing that decides authority, such as the revocation check of a signature, must not be weaker than the Get it replaced, and an engine that quietly weakens it makes the request meaningless (ADR 0005)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: the state block passes the consistency of a listing to the driver now; atoom's kit proves it
     status: done
     milestone: core
     runtimes: all
     actors: [store]
     standards: []
-    tests:
-      - drivers/store/rqlite/tests/driver.rs
-      - actors/store/tests/store.rs
+    tests: [drivers/store/rqlite/tests/driver.rs]
     verification:
       - {kind: conformance-suite, ref: "the item suite: after each of fifty acknowledged writes a linearizable query lists all of them (linearizable_query)"}
-      - {kind: integration-test, ref: "the rqlite driver reads at weak when not asked and at linearizable when asked; store@ passes the consistency of a listing to the driver (a_query_is_read_at_the_level_it_asked_for)"}
+      - {kind: integration-test, ref: "the rqlite driver reads at weak when not asked and at linearizable when asked (a_query_is_read_at_the_level_it_asked_for)"}
   - id: REQ-DATA-130
     area: DATA
     statement: "store@ MUST offer a `postgres` driver of its durable and temp ports that implements Get, Query, Transact and TailLog."

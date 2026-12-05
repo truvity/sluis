@@ -11,7 +11,8 @@ import (
 	"testing"
 )
 
-// The vector file is shared with store@ (actors/store/tests/vectors.rs): both suites must pass on it.
+// The vector file is shared with store@'s verifier, atoom's signed-document crate (actors/store/tests/signed_vectors.rs): both
+// suites must pass on it.
 const vectorFile = "../../../tests/testdata/signed-config/vectors.json"
 
 type vectorFileT struct {

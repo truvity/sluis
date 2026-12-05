@@ -1318,6 +1318,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-ISO-073
     #[test]
     fn a_uid_block_past_the_uid_space_is_refused() {
         passes(&with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
@@ -1477,6 +1478,7 @@ mod tests {
 
     // ---- TokenLifetime -----------------------------------------------------------------------------------------------
 
+    /// verifies: REQ-TOKEN-038, REQ-TOKEN-050
     #[test]
     fn the_lifetimes_hold_together_and_within_their_caps() {
         passes(&with(
@@ -1683,6 +1685,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-SUBJ-044
     #[test]
     fn an_upstream_is_named_by_its_id_and_its_subject_claim_is_stable() {
         passes(&with("Upstream", "workforce", |u: &mut pb::Upstream| {
@@ -1735,6 +1738,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-AUTHN-004
     #[test]
     fn a_redirect_is_https_or_http_on_a_loopback_ip_literal_with_a_host_form_action_can_name() {
         passes(&client(|c| {
@@ -1786,6 +1790,7 @@ mod tests {
         }
     }
 
+    /// verifies: REQ-CLIENT-050, REQ-POLICY-012, REQ-POLICY-025
     #[test]
     fn a_client_requires_grant_names_without_a_wildcard() {
         passes(&client(|c| {
@@ -1826,6 +1831,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-TOKEN-038
     #[test]
     fn a_ttl_cap_lowers_a_token_and_never_raises_it() {
         passes(&client(|c| c.ttl_cap = secs(3600)));
@@ -1841,6 +1847,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-CLIENT-020, REQ-CLIENT-051
     #[test]
     fn only_a_public_client_has_a_profile_browser_or_native() {
         passes(&with(
@@ -1881,6 +1888,7 @@ mod tests {
         )
     }
 
+    /// verifies: REQ-CLIENT-020, REQ-CLIENT-046
     #[test]
     fn an_exchange_client_gets_no_id_token_and_no_code() {
         passes(&exchange(|_| {}));
@@ -1896,6 +1904,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-AUTHN-102, REQ-CLIENT-020
     #[test]
     fn only_a_confidential_client_can_take_the_nonce_in_place_of_pkce() {
         passes(&client(|c| c.pkce = "nonce".into()));
@@ -1917,6 +1926,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-CLIENT-049
     #[test]
     fn the_groups_override_is_a_list_of_thing_names_each_once() {
         passes(&client(|c| c.groups = strings(&["example-app"])));
@@ -2053,6 +2063,7 @@ mod tests {
         })
     }
 
+    /// verifies: REQ-SEC-046
     #[test]
     fn a_rate_limit_is_within_the_bounds_the_release_builds_in() {
         passes(&with("RateBound", SINGLETON_ID, |r: &mut pb::RateBound| {
@@ -2169,6 +2180,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-POLICY-013
     #[test]
     fn a_set_that_declares_no_grant_vocabulary_is_refused() {
         refused(
@@ -2180,6 +2192,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-SEC-037
     #[test]
     fn plain_http_is_for_development_and_only_on_a_loopback_ip_literal() {
         // Development: the local upstream on 127.0.0.1 passes; one on a name does not.
@@ -2262,11 +2275,27 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-CLIENT-047, REQ-DATA-082
     #[test]
     fn a_client_that_wants_rs256_needs_the_key_plan_to_list_the_purpose() {
         let mut s = client(|c| c.signing_alg = "RS256".into());
         refused(
             &s,
+            "InstallationClient example-app: signing_alg: ",
+            "RS256 needs the KeyPlan to list the purpose token-signing-rs256",
+        );
+        // The purpose listed under another algorithm is no RS256 key either.
+        let mut other = s.clone();
+        edit(
+            &mut other,
+            "KeyPlan",
+            SINGLETON_ID,
+            |p: &mut pb::KeyPlan| {
+                p.purposes.push(purpose("token-signing-rs256", "ES384"));
+            },
+        );
+        refused(
+            &other,
             "InstallationClient example-app: signing_alg: ",
             "RS256 needs the KeyPlan to list the purpose token-signing-rs256",
         );
@@ -2292,6 +2321,7 @@ mod tests {
         }
     }
 
+    /// verifies: REQ-CLIENT-049, REQ-POLICY-010, REQ-DATA-082
     #[test]
     fn a_client_names_grants_and_things_the_vocabulary_declares() {
         refused(
@@ -2419,6 +2449,7 @@ mod tests {
         );
     }
 
+    /// verifies: REQ-PKI-058, REQ-PKI-059, REQ-DATA-082
     #[test]
     fn the_token_certificate_needs_the_intermediate_only_when_it_is_on() {
         let mut s = with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {

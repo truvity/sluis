@@ -64,6 +64,7 @@ async fn the_start_names_the_boundary_the_drivers_and_every_document() {
     assert!(f.audit().is_empty(), "nothing but the start was told");
 }
 
+/// verifies: REQ-DATA-086
 /// A reload that swaps a new set in is `store.reload`, with the boundary and the whole set in force (not only the documents
 /// that changed: a reviewer matches the set to the reviewed branch), and no driver. A reload that finds every document the
 /// one in force tells nothing.
@@ -119,7 +120,7 @@ impl Journal {
     }
 }
 
-/// verifies: REQ-DATA-084
+/// verifies: REQ-DATA-084, REQ-DATA-082
 /// A refused reload keeps the snapshot in force, and is one `store.reload.refused` fact (the boundary, the document and the
 /// rule broken, never a value) and one journal line: the same bad document read again at the next reload is not told again.
 /// A set that loads clears it, so the next refusal is told.

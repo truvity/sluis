@@ -840,7 +840,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [1812]
-    tests: [actors/store/tests/config_set.rs, cli/sluis/configcheck_test.go]
+    tests: [cli/sluis/configcheck_test.go, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "the local set with the switch on and no intermediate is refused whole by store@'s loader and by sluis config check (exit 3); with the intermediate, or with the switch off, it passes"}
   - id: REQ-PKI-059
@@ -849,14 +849,17 @@ requirements:
     rationale: "The strict profile reads only a plain true or false as a boolean, and the two readers must agree on what turns a custody claim on."
     level: MUST
     source: design-decision
-    status: done
+    # ADR 0066 S3: partial, store@'s own payload reader and its run of boundary-payloads.json left; store@'s side is the block's reading of the Protobuf JSON mapping
+    status: partial
+    gap: proved-in-atoom
     milestone: core
     runtimes: all
     standards: []
     issues: [1812]
-    tests: [actors/store/tests/vectors.rs, actors/store/tests/boundary_token_certificate.rs, actors/key/internal/keyd/boundary_vectors_test.go]
+    tests: [actors/key/internal/keyd/boundary_vectors_test.go, actors/store/src/config/rules.rs]
     verification:
-      - {kind: test-vectors, ref: "boundary-payloads.json: on, off and absent are read; null, yes, True, 1, a quoted word and a list are refused at default.token_certificate, by key@ in Go and store@ in Rust"}
+      - {kind: test-vectors, ref: "boundary-payloads.json: on, off and absent are read; null, yes, True, 1, a quoted word and a list are refused at default.token_certificate, by key@ in Go"}
+      - {kind: integration-test, ref: "store@'s side: the state block reads the bool of the Boundary's message in the Protobuf JSON mapping (atoom's kit), and store@'s rules of a set take an absent switch as off"}
   - id: REQ-PKI-060
     area: PKI
     statement: "The issuer's discovery document for the CLI MUST carry, as trust.roots, the PEM bundle of private roots that the installation setting names, with the SHA-256 fingerprint of the DER certificate and the subject of each root."

@@ -12,8 +12,9 @@ import (
 )
 
 // verifies: REQ-KEYS-111, REQ-PKI-059
-// The Boundary payload vectors are shared with store@ (actors/store/tests/vectors.rs): key@ takes the environment of the
-// floor from the bytes it verified, so it must read them as store@ does.
+// The Boundary payload vectors: key@ takes the environment of the floor from the bytes it verified, so it must read them as
+// store@ does. Since ADR 0066 S3 store@'s side is the state block's reading of the Protobuf JSON mapping, and no Rust test
+// runs this file.
 func TestBoundaryPayloadVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../../tests/testdata/signed-config/boundary-payloads.json")
 	if err != nil {
