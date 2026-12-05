@@ -316,9 +316,10 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	// A broken payload, a broken set rule and values that must not be printed.
 	const marker = "zq-marker-7f3a"
 	src := copyLocal(t)
-	replaceIn(t, filepath.Join(src, "token-lifetime.yaml"), "access_token: 10m", "access_token: ["+marker+"]")
-	replaceIn(t, filepath.Join(src, "upstream.yaml"), "secret: upstream-workforce", `secret: "`+marker+`/x"`)
-	replaceIn(t, filepath.Join(src, "key-plan.yaml"), "cache_ttl: 15m", "cache_ttl: 2h")
+	replaceIn(t, filepath.Join(src, "token-lifetime.json"), `"access_token": "600s"`, `"access_token": ["`+marker+`"]`)
+	// A secret is its own kind now (ADR 0066): the Upstream names none, and the key is retired.
+	replaceIn(t, filepath.Join(src, "upstream.json"), `"subject_claim": "sub",`, `"subject_claim": "sub", "secret": "`+marker+`/x",`)
+	replaceIn(t, filepath.Join(src, "key-plan.json"), `"cache_ttl": "900s"`, `"cache_ttl": "7200s"`)
 	docs, bootstrap = signLocal(t, src)
 	for _, output := range []string{"json", "text"} {
 		ta = newTestApp(t)
@@ -329,7 +330,7 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 		}
 		for _, want := range []string{
 			"TokenLifetime", "default.access_token",
-			"Upstream", "workforce.secret: not in the form the schema requires",
+			"Upstream", "workforce.secret: retired key",
 			"KeyPlan", "default.cache_ttl: above the built-in maximum of one hour",
 		} {
 			if !strings.Contains(all, want) {
@@ -342,7 +343,7 @@ func TestConfigCheckRunsTheStoreHelper(t *testing.T) {
 	}
 	// The set rule runs once every document passes.
 	src = copyLocal(t)
-	replaceIn(t, filepath.Join(src, "boundary.yaml"), "    - GrantVocabulary\n", "")
+	replaceIn(t, filepath.Join(src, "boundary.json"), "      \"GrantVocabulary\",\n", "")
 	docs, bootstrap = signLocal(t, src)
 	ta = newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
@@ -420,7 +421,7 @@ func TestConfigCheckRefusesAUidBlockPastTheUidSpace(t *testing.T) {
 	}
 	helper := storeHelper(t)
 	src := copyLocal(t)
-	replaceIn(t, filepath.Join(src, "boundary.yaml"), "uid_block: 0\n", "uid_block: 4294967295\n")
+	replaceIn(t, filepath.Join(src, "boundary.json"), `"uid_block": 0,`, `"uid_block": 4294967295,`)
 	docs, bootstrap := signLocal(t, src)
 	ta := newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
@@ -446,16 +447,16 @@ func TestConfigCheckKnowsTheTokenCertificateSwitch(t *testing.T) {
 	}
 	helper := storeHelper(t)
 	const (
-		data         = "    - { purpose: data, algorithm: AES-256-GCM }\n"
-		intermediate = "    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }\n"
-		tenant       = "  default_tenant: operator\n"
+		data         = "      {\n        \"purpose\": \"data\",\n"
+		intermediate = "      {\"purpose\": \"x509-intermediate\", \"algorithm\": \"ES384\", \"slot\": \"9c\"},\n"
+		tenant       = "    \"default_tenant\": \"operator\",\n"
 	)
 	run := func(t *testing.T, boundary, plan string) (int, string) {
 		t.Helper()
 		src := copyLocal(t)
-		replaceIn(t, filepath.Join(src, "boundary.yaml"), tenant, tenant+boundary)
+		replaceIn(t, filepath.Join(src, "boundary.json"), tenant, tenant+boundary)
 		if plan != "" {
-			replaceIn(t, filepath.Join(src, "key-plan.yaml"), data, plan+data)
+			replaceIn(t, filepath.Join(src, "key-plan.json"), data, plan+data)
 		}
 		docs, bootstrap := signLocal(t, src)
 		ta := newTestApp(t)
@@ -467,11 +468,11 @@ func TestConfigCheckKnowsTheTokenCertificateSwitch(t *testing.T) {
 		want                 int
 		in                   string
 	}{
-		{"off by an explicit false, no intermediate", "  token_certificate: false\n", "", cli.ExitOK, ""},
+		{"off by an explicit false, no intermediate", "    \"token_certificate\": false,\n", "", cli.ExitOK, ""},
 		{"off, with the intermediate in the plan", "", intermediate, cli.ExitOK, ""},
-		{"on, with the intermediate in the plan", "  token_certificate: true\n", intermediate, cli.ExitOK, ""},
-		{"on, with no intermediate in the plan", "  token_certificate: true\n", "", cli.ExitRefused, "fail set: KeyPlan: default.purposes: the Boundary turns the token certificate on"},
-		{"not a boolean", "  token_certificate: yes\n", "", cli.ExitRefused, "default.token_certificate"},
+		{"on, with the intermediate in the plan", "    \"token_certificate\": true,\n", intermediate, cli.ExitOK, ""},
+		{"on, with no intermediate in the plan", "    \"token_certificate\": true,\n", "", cli.ExitRefused, "fail set: KeyPlan: default.purposes: the Boundary turns the token certificate on"},
+		{"not a boolean", "    \"token_certificate\": \"yes\",\n", "", cli.ExitRefused, "default.token_certificate"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, stderr := run(t, c.boundary, c.plan)
@@ -539,7 +540,7 @@ func TestConfigCheckRefusesASubjectClaimThatChangesForAPerson(t *testing.T) {
 	helper := storeHelper(t)
 	for _, claim := range []string{"email", "preferred_username", "upn", "name"} {
 		src := copyLocal(t)
-		replaceIn(t, filepath.Join(src, "upstream.yaml"), "subject_claim: sub", "subject_claim: "+claim)
+		replaceIn(t, filepath.Join(src, "upstream.json"), `"subject_claim": "sub"`, `"subject_claim": "`+claim+`"`)
 		docs, bootstrap := signLocal(t, src)
 		ta := newTestApp(t)
 		got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper)

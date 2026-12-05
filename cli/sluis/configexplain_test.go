@@ -249,7 +249,8 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 		!strings.HasPrefix(f.Source, "Boundary:1:") || len(f.Source) != len("Boundary:1:")+96 {
 		t.Errorf("Boundary.default.environment = %+v", f)
 	}
-	if f := by["Upstream.workforce.secret"]; !f.Secret || f.Value != "upstream-workforce" {
+	// The Upstream names no secret (ADR 0066: the secret is the item of its own kind, upstream-secret).
+	if f, ok := by["Upstream.workforce.secret"]; ok {
 		t.Errorf("Upstream.workforce.secret = %+v", f)
 	}
 	if f := by["Policy.default.cedar"]; !f.Digest || !strings.HasPrefix(f.Value, "sha384:") {
@@ -273,7 +274,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 		t.Fatalf("exit %d: %s", got, ta.err)
 	}
 	text := ta.out.String()
-	for _, want := range []string{"PATH", "Upstream.workforce.issuer", "Upstream.workforce.secret", "upstream-workforce (secret reference, not resolved)"} {
+	for _, want := range []string{"PATH", "Upstream.workforce.issuer", "Upstream.workforce.client_id"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("stdout does not say %q: %s", want, text)
 		}
@@ -293,7 +294,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 	// A query is not printed, and user information in a URL is refused by the check.
 	const marker = "zq-marker-7f3a"
 	src := copyLocal(t)
-	replaceIn(t, filepath.Join(src, "installation-client.yaml"), "https://app.local.test/callback", "https://app.local.test/callback?token="+marker)
+	replaceIn(t, filepath.Join(src, "installation-client.json"), "https://app.local.test/callback", "https://app.local.test/callback?token="+marker)
 	docs, bootstrap = signLocal(t, src)
 	ta = newTestApp(t)
 	if got := ta.do("config", "explain", docs, "--bootstrap", bootstrap, "--helper", helper, "--field", "InstallationClient.example-app.redirects"); got != cli.ExitOK {
@@ -303,7 +304,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 		t.Errorf("stdout = %s", ta.out)
 	}
 	src = copyLocal(t)
-	replaceIn(t, filepath.Join(src, "upstream.yaml"), "http://127.0.0.1:8180", "https://u:"+marker+"@h.example.com/?token="+marker)
+	replaceIn(t, filepath.Join(src, "upstream.json"), "http://127.0.0.1:8180", "https://u:"+marker+"@h.example.com/?token="+marker)
 	docs, bootstrap = signLocal(t, src)
 	ta = newTestApp(t)
 	if got := ta.do("config", "check", docs, "--bootstrap", bootstrap, "--helper", helper); got != cli.ExitRefused {
@@ -315,7 +316,7 @@ func TestConfigExplainRunsTheStoreHelper(t *testing.T) {
 
 	// A set that is refused is not explained, and no value is printed.
 	src = copyLocal(t)
-	replaceIn(t, filepath.Join(src, "token-lifetime.yaml"), "access_token: 10m", "access_token: ["+marker+"]")
+	replaceIn(t, filepath.Join(src, "token-lifetime.json"), `"access_token": "600s"`, `"access_token": ["`+marker+`"]`)
 	docs, bootstrap = signLocal(t, src)
 	for _, output := range []string{"json", "text"} {
 		ta = newTestApp(t)
