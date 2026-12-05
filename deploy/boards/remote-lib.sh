@@ -164,6 +164,32 @@ retire_legacy_bin_dir() {
 	awk -F'\t' -v p="$legacy/" 'index($2, p) != 1' "$manifest" >"$manifest.new" && mv -- "$manifest.new" "$manifest"
 }
 
+# prune_stale_credentials OWNER_DIR STAGED_OWNER_DIR removes the files of one owner's credential directory on the board that the new
+# seed no longer holds (a credential that was renamed keeps its encrypted file under the old name, which no unit loads any more),
+# and their lines of the manifest, as the deploy does for a config document. It is as narrow as that loop: only regular files, not
+# a link and not a directory, and only a path that allowed_path (remote.sh) accepts, so never outside
+# /etc/sluis/credentials/$boundary/sluis-*. A file the seed holds is kept (the deploy encrypts it again right after). The caller
+# names an owner directory the seed holds: an owner directory the seed no longer holds is not looked at, and stays as it is, with
+# the manifest's lines for it, until undeploy. A staged owner directory with no file in it holds nothing, so it removes nothing
+# (the deploy would stop at the empty directory, and must not stop with the credentials gone).
+prune_stale_credentials() {
+	local dir=$1 staged=${2%/} old name
+	[ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+	compgen -G "$staged/*" >/dev/null || return 0
+	for old in "$dir"/*; do
+		[ -f "$old" ] && [ ! -L "$old" ] || continue
+		name=$(basename "$old")
+		[ -e "$staged/$name" ] && continue
+		allowed_path "$old" || continue
+		rm -f -- "$old"
+		echo "removed $old (the seed no longer holds it)"
+		# A line left in the manifest would make `status` report the file as missing; undeploy would only rm -f it.
+		if [ -f "${manifest:-}" ]; then
+			awk -F'\t' -v p="$old" '!($1 == "file" && $2 == p)' "$manifest" >"$manifest.new" && mv -- "$manifest.new" "$manifest"
+		fi
+	done
+}
+
 # A driver unit has no [Install] section (a driver package installs nothing an operator can enable; its owner Requires= it), so
 # `systemctl enable` does nothing for it. The deploy wants the drivers it deploys at boot itself, with add-wants, which makes the
 # link that enable would have made: is-enabled then says "enabled", and disable (and undeploy) takes it away. A unit with no link

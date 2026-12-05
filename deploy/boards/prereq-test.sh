@@ -1205,6 +1205,52 @@ refuse "legacy: a name with .. in it is refused" 'refusing .*nothing was removed
 [ -e "$lg/opt/sluis/bin/actors/key" ] && echo "ok   legacy: and the valid line before it was not acted on either" || { echo "FAIL legacy: a valid line before the bad one was removed"; fail=1; }
 rm -f "$lg/manifest"
 accept "legacy: a board with no manifest has nothing to move" retire
+# --- a deploy removes the credentials the new seed no longer holds ------------------------------------------------------------------
+# sluis#2051 renamed three credentials, so a board deployed before keeps their encrypted files under the old names. The deploy removes
+# them, and their lines of the manifest, and only inside an owner directory that the seed holds. allowed_path is the real one of
+# remote.sh, with /etc/sluis/credentials moved into the work directory.
+pc=$work/prune
+mkdir -p "$pc/stage/new-owner" "$pc/stage/sluis-held" "$pc/board/dev/sluis-held/sub" "$pc/board/dev/sluis-gone" "$pc/board/dev/other-owner"
+printf 'x' >"$pc/stage/sluis-held/installation-client-secret--dev"
+printf 'x' >"$pc/stage/sluis-held/upstream-secret--workforce"
+: >"$pc/stage/new-owner/a"
+for f in installation-client-secret--dev upstream-secret--workforce client-dev upstream-workforce; do printf 'enc' >"$pc/board/dev/sluis-held/$f"; done
+printf 'enc' >"$pc/board/dev/sluis-held/client-example-app.AbCdEf" # what a crashed encrypt_credential leaves
+ln -s installation-client-secret--dev "$pc/board/dev/sluis-held/old-link"
+printf 'enc' >"$pc/board/dev/sluis-gone/client-dev"
+printf 'enc' >"$pc/board/dev/other-owner/client-dev"
+mkdir -p "$pc/board/dev/sluis-held/sub"
+printf 'enc' >"$pc/board/dev/sluis-held/sub/kept"
+{
+	for f in installation-client-secret--dev upstream-secret--workforce client-dev upstream-workforce client-example-app.AbCdEf old-link; do printf 'file\t%s\n' "$pc/board/dev/sluis-held/$f"; done
+	printf 'file\t%s\nfile\t%s\nunit\tsluis-store@dev.service\n' "$pc/board/dev/sluis-gone/client-dev" "$pc/board/dev/other-owner/client-dev"
+} >"$pc/manifest"
+prune() { # owner-dir staged-dir: prune_stale_credentials in the work directory
+	(
+		export PATH="$work/bin:$PATH" manifest="$pc/manifest" boundary=dev bin_dir=/x/bin legacy_bin_dir=/x/legacy cli_dest=/x/cli uids_file=/x/uids card_pcscd_dropin=/x/a card_pcscd_tmpfiles=/x/b card_polkit_rules=/x/c card_serial_env=/x/d
+		ap=$(sed -n '/^allowed_path() {$/,/^}$/p' "$here/remote.sh" | sed "s#/etc/sluis/credentials/#$pc/board/#")
+		case "$ap" in *"$pc/board/\"\$boundary\"/sluis-*/*"*) ;; *) echo "the credential line of allowed_path was not moved" >&2; exit 1 ;; esac
+		eval "$ap"
+		# shellcheck source=/dev/null
+		. "$here/remote-lib.sh"
+		prune_stale_credentials "$@"
+	)
+}
+accept "prune: a held owner directory is pruned" prune "$pc/board/dev/sluis-held" "$pc/stage/sluis-held/"
+[ ! -e "$pc/board/dev/sluis-held/client-dev" ] && [ ! -e "$pc/board/dev/sluis-held/upstream-workforce" ] && [ ! -e "$pc/board/dev/sluis-held/client-example-app.AbCdEf" ] && echo "ok   prune: the credentials under the old names (and the leftover of a crashed encrypt) are gone" || { echo "FAIL prune: an old credential stayed"; fail=1; }
+[ -e "$pc/board/dev/sluis-held/installation-client-secret--dev" ] && [ -e "$pc/board/dev/sluis-held/upstream-secret--workforce" ] && echo "ok   prune: the credentials the seed holds are kept" || { echo "FAIL prune: a current credential went"; fail=1; }
+[ -L "$pc/board/dev/sluis-held/old-link" ] && [ -f "$pc/board/dev/sluis-held/sub/kept" ] && echo "ok   prune: a link and a directory are not touched" || { echo "FAIL prune: a link or a directory went"; fail=1; }
+[ -e "$pc/board/dev/sluis-gone/client-dev" ] && [ -e "$pc/board/dev/other-owner/client-dev" ] && echo "ok   prune: a file in an owner directory that was not asked for stays" || { echo "FAIL prune: a file of another owner went"; fail=1; }
+accept "prune: an owner directory that is not sluis-* is never pruned, even when asked" prune "$pc/board/dev/other-owner" "$pc/stage/new-owner"
+[ -e "$pc/board/dev/other-owner/client-dev" ] && echo "ok   prune: and its file stays (allowed_path does not accept it)" || { echo "FAIL prune: a file outside sluis-* went"; fail=1; }
+if ! grep -q 'sluis-held/client-dev' "$pc/manifest" && ! grep -q 'upstream-workforce' "$pc/manifest" && ! grep -q 'AbCdEf' "$pc/manifest" && grep -q "sluis-held/installation-client-secret--dev" "$pc/manifest" && grep -q "sluis-held/old-link" "$pc/manifest" && grep -q 'sluis-gone/client-dev' "$pc/manifest" && grep -q 'other-owner/client-dev' "$pc/manifest" && grep -q 'unit.sluis-store@dev.service' "$pc/manifest"; then echo "ok   prune: the manifest lost the lines of the removed files and kept the others"; else echo "FAIL prune: the manifest: $(cat "$pc/manifest")"; fail=1; fi
+mkdir -p "$pc/stage/empty"
+accept "prune: a staged owner directory with no file removes nothing" prune "$pc/board/dev/sluis-gone" "$pc/stage/empty"
+[ -e "$pc/board/dev/sluis-gone/client-dev" ] && echo "ok   prune: and the file stays" || { echo "FAIL prune: an empty stage emptied the owner directory"; fail=1; }
+accept "prune: an owner directory the board does not have is ok" prune "$pc/board/dev/sluis-new" "$pc/stage/new-owner"
+# The order in remote.sh deploy: the old files go before the new ones are encrypted.
+lineof() { grep -n -m1 -- "$1" "$here/remote.sh" | cut -d: -f1; }
+if [ "$(lineof 'prune_stale_credentials "')" -lt "$(lineof 'encrypt_credential "')" ] && [ "$(lineof 'mkdir_noted "/etc/sluis/credentials/$boundary/$owner"')" -lt "$(lineof 'prune_stale_credentials "')" ] && grep -q 'prune_stale_credentials "/etc/sluis/credentials/\$boundary/\$owner" "\$d"' "$here/remote.sh"; then echo "ok   remote.sh prunes each owner directory of the seed, after it makes it and before it encrypts"; else echo "FAIL remote.sh does not prune the owner directories of the seed before it encrypts"; fail=1; fi
 # --- the uid plan the deploy installs ----------------------------------------------------------------------------------------------
 uf=$work/uids.env
 uids_check() { (
