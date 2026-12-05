@@ -24,19 +24,16 @@ const (
 	wrongSecret = "CANARY-wrong-0123456789"
 )
 
-// credential is the name of the credential that holds the secret of a client in the secret source (as local.sh makes them).
-func credential(client string) string { return "client-" + client }
-
 // confEnv is an installation with a confidential client and its secret, a confidential client whose secret the
 // secret source does not hold, an exchange client with a secret of its own, and the public client of the other tests.
 func confEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, func(o *options) {
 		o.extra = []*configv2alpha1.InstallationClient{
-			{Id: confClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(confClient)},
-			{Id: "conf-ghost", Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential("conf-ghost")},
-			{Id: "conf-other", Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential("conf-other")},
-			{Id: "exch-app", Kind: "exchange", Secret: credential("exch-app")},
+			{Id: confClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}},
+			{Id: "conf-ghost", Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}},
+			{Id: "conf-other", Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}},
+			{Id: "exch-app", Kind: "exchange"},
 		}
 	})
 	for id, secret := range map[string]string{confClient: confSecret, "conf-other": "another-clients-secret", "exch-app": confSecret} {
@@ -423,7 +420,7 @@ func TestACallbackRefusesAClientThatIsNoLongerOneThatSignsPeopleIn(t *testing.T)
 			a := e.authorize(p.req)
 			up := location(e.t, a)
 			e.store.put("installation-client", "", confClient, &configv2alpha1.InstallationClient{
-				Id: confClient, Kind: kind, Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(confClient),
+				Id: confClient, Kind: kind, Redirects: []string{confRedirect}, Requires: []string{testGroup},
 			})
 			cb := e.callback(&sessionv2alpha1.CallbackRequest{
 				Code: "upstream-code-" + up.Query().Get("state")[:8], State: up.Query().Get("state"),

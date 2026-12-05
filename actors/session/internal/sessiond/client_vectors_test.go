@@ -135,9 +135,6 @@ func (s clientSetup) installationClient(id string, redirects ...string) *configv
 	c := &configv2alpha1.InstallationClient{
 		Id: id, Kind: s.Kind, Profile: s.Profile, Pkce: s.Pkce, Redirects: redirects, Requires: []string{testGroup},
 	}
-	if s.Secret {
-		c.Secret = credential(id)
-	}
 	return c
 }
 

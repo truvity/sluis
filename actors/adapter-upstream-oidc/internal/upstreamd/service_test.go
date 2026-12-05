@@ -47,7 +47,7 @@ func pkcePair(t *testing.T) (verifier, challenge string) {
 func upstreamOf(issuer string) *configv2alpha1.Upstream {
 	return &configv2alpha1.Upstream{
 		Name: "workforce", Kind: "oidc", Issuer: issuer, ClientId: idpClientID,
-		SubjectClaim: "preferred_username", OrgClaim: "org", Scopes: []string{"profile", "email"}, Secret: "upstream-workforce",
+		SubjectClaim: "preferred_username", OrgClaim: "org", Scopes: []string{"profile", "email"},
 	}
 }
 
@@ -533,7 +533,7 @@ func TestNoClientSecretNoSignIn(t *testing.T) {
 }
 
 // verifies: REQ-ISO-106
-// The health check reads no secret value: it checks that the Upstream names one. A sign-in tells a store@ outage
+// The health check reads no secret value (the secret's source name is derived from the upstream's id, ADR 0066). A sign-in tells a store@ outage
 // (path store) from a secret store@ does not hold (path upstream.client_secret).
 func TestTheCheckReadsNoSecretAndAnOutageIsNotAMissingSecret(t *testing.T) {
 	f := newFixture(t, nil)
@@ -543,13 +543,6 @@ func TestTheCheckReadsNoSecretAndAnOutageIsNotAMissingSecret(t *testing.T) {
 	if n := f.store.count("upstream-secret"); n != 0 {
 		t.Fatalf("Check read the secret %d times", n)
 	}
-	up := upstreamOf(f.idp.issuer)
-	up.Secret = ""
-	f.store.set("upstream/workforce", up)
-	if bad := f.svc.Check(context.Background()); len(bad) != 1 || bad[0] != "upstream.workforce.secret" {
-		t.Fatalf("Check without a declared secret = %v", bad)
-	}
-	f.store.set("upstream/workforce", upstreamOf(f.idp.issuer))
 	f.store.failOn("upstream-secret", refusal.New(connect.CodeUnavailable, "engine", ""))
 	_, err := f.complete(context.Background(), f.completeReq())
 	refused(t, err, "UNAVAILABLE", connect.CodeUnavailable, "store")

@@ -16,11 +16,10 @@ import (
 // ask for a code without PKCE when its request carries a nonce, and nobody else may.
 
 const (
-	nonceClient = "conf-app"            // confidential, named secret, pkce: nonce
-	plainConf   = "conf-plain"          // confidential, named secret, the default
-	nonceNoSec  = "conf-nonce-nosecret" // confidential, pkce: nonce, and no secret named (a document that got past the loader)
-	nonceOnPub  = "pub-nonce"           // public, pkce: nonce and a secret named (the same)
-	nonceValue  = "n-0123456789"        // ten characters, as the OpenID Foundation's suite makes them
+	nonceClient = "conf-app"     // confidential, named secret, pkce: nonce
+	plainConf   = "conf-plain"   // confidential, the default
+	nonceOnPub  = "pub-nonce"    // public and pkce: nonce (a document that got past the loader)
+	nonceValue  = "n-0123456789" // ten characters, as the OpenID Foundation's suite makes them
 )
 
 // nonceEnv is an installation with the clients above, and the secret of the first two.
@@ -28,10 +27,9 @@ func nonceEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t, func(o *options) {
 		o.extra = []*configv2alpha1.InstallationClient{
-			{Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(nonceClient), Pkce: "nonce"},
-			{Id: plainConf, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(plainConf)},
-			{Id: nonceNoSec, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Pkce: "nonce"},
-			{Id: nonceOnPub, Kind: "public", Redirects: []string{"http://127.0.0.1/callback"}, Requires: []string{testGroup}, Secret: credential(nonceOnPub), Pkce: "nonce"},
+			{Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Pkce: "nonce"},
+			{Id: plainConf, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}},
+			{Id: nonceOnPub, Kind: "public", Redirects: []string{"http://127.0.0.1/callback"}, Requires: []string{testGroup}, Pkce: "nonce"},
 		}
 	})
 	for _, id := range []string{nonceClient, plainConf} {
@@ -167,7 +165,6 @@ func TestARequestWithoutPKCEIsHeldByTheNonceOrRefused(t *testing.T) {
 		{"REQ-AUTHN-026/a confidential client not set to it, no nonce", noPKCE(plainConf, ""), "pkce"},
 		{"REQ-AUTHN-026/a public client, with a nonce", noPKCE(testClient, nonceValue), "pkce"},
 		{"REQ-AUTHN-109/a public client whose document says nonce", noPKCE(nonceOnPub, nonceValue), "pkce"},
-		{"REQ-AUTHN-109/a confidential client set to it that names no secret", noPKCE(nonceNoSec, nonceValue), "pkce"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -268,7 +265,7 @@ func TestACodeWithoutAChallengeNeedsTheSettingAtEveryStep(t *testing.T) {
 	declare := func(e *env, c *configv2alpha1.InstallationClient) {
 		e.store.put("installation-client", "", c.GetId(), c)
 	}
-	off := &configv2alpha1.InstallationClient{Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(nonceClient)}
+	off := &configv2alpha1.InstallationClient{Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}}
 
 	t.Run("taken away before the token request", func(t *testing.T) {
 		e := nonceEnv(t)
@@ -315,7 +312,7 @@ func TestACodeWithoutAChallengeNeedsTheSettingAtEveryStep(t *testing.T) {
 		r.CodeVerifier = ""
 		assertOAuth(t, e.token(r), http.StatusBadRequest, "invalid_grant")
 		// Whatever the document of the public client says.
-		declare(e, &configv2alpha1.InstallationClient{Id: testClient, Kind: "public", Redirects: []string{"http://127.0.0.1/callback"}, Requires: []string{testGroup}, Secret: credential(nonceOnPub), Pkce: "nonce"})
+		declare(e, &configv2alpha1.InstallationClient{Id: testClient, Kind: "public", Redirects: []string{"http://127.0.0.1/callback"}, Requires: []string{testGroup}, Pkce: "nonce"})
 		assertOAuth(t, e.token(r), http.StatusBadRequest, "invalid_grant")
 	})
 	t.Run("a confidential client not set to the nonce does not redeem it either", func(t *testing.T) {
@@ -426,15 +423,14 @@ func TestAnotherClientCannotTellABoundCodeFromAnUnboundOne(t *testing.T) {
 }
 
 // The callback holds the pending sign-in to the client as the declaration is when it runs: a client that has become public with
-// `pkce: nonce` and a named secret, one that is confidential and set to the nonce but names no secret any more, and one that is
-// confidential and no longer set to it get no code, though the request that began the sign-in was a good one.
+// `pkce: nonce`, and one that is confidential and no longer set to it, get no code, though the request that began the sign-in was
+// a good one. (A client's secret is no longer named by its declaration: its source name is derived, ADR 0066.)
 //
 // verifies: REQ-AUTHN-107, REQ-AUTHN-109
 func TestTheCallbackAsksTheNonceSettingOfTheClientAsItIsNow(t *testing.T) {
 	now := map[string]*configv2alpha1.InstallationClient{
-		"became public, still saying nonce, a secret named": {Id: nonceClient, Kind: "public", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(nonceClient), Pkce: "nonce"},
-		"lost the secret it named":                          {Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Pkce: "nonce"},
-		"no longer set to the nonce":                        {Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Secret: credential(nonceClient)},
+		"became public, still saying nonce": {Id: nonceClient, Kind: "public", Redirects: []string{confRedirect}, Requires: []string{testGroup}, Pkce: "nonce"},
+		"no longer set to the nonce":        {Id: nonceClient, Kind: "confidential", Redirects: []string{confRedirect}, Requires: []string{testGroup}},
 	}
 	for name, decl := range now {
 		t.Run(name, func(t *testing.T) {

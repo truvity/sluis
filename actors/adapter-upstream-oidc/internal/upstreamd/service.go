@@ -429,9 +429,9 @@ func reasonOf(err error) string {
 }
 
 // Check verifies the configuration and its reach: the Boundary reads, and every Upstream is of a kind this adapter
-// serves, names a client secret, and answers discovery. It returns the paths at fault. It runs every few seconds, so it
-// does not fetch the secret's value: it checks that the Upstream names one, and a sign-in reports a secret that the
-// secret source does not hold.
+// serves and answers discovery. It returns the paths at fault. It runs every few seconds, so it does not fetch the secret's
+// value: the secret's name in the source is derived from the upstream's id (`upstream-secret--<id>`, ADR 0066), and a sign-in
+// reports a secret that the secret source does not hold.
 func (s *Service) Check(ctx context.Context) []string {
 	b, err := s.opts.Config.Boundary(ctx)
 	if err != nil {
@@ -447,9 +447,6 @@ func (s *Service) Check(ctx context.Context) []string {
 		if up.GetKind() != "oidc" {
 			bad = append(bad, path+".kind")
 			continue
-		}
-		if up.GetSecret() == "" {
-			bad = append(bad, path+".secret")
 		}
 		if _, err := s.dir.Provider(ctx, up.GetIssuer(), development(b)); err != nil {
 			bad = append(bad, path+".issuer")
