@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sluis.id/schema/installation-client/v2/installation-client.schema.json",
+  "title": "The payload of a signed InstallationClient document",
+  "type": "object",
+  "minProperties": 1,
+  "propertyNames": {
+    "pattern": "^[a-z0-9._-]{1,128}$"
+  },
+  "additionalProperties": {
+    "$ref": "#/$defs/InstallationClient"
+  },
+  "$defs": {
+    "InstallationClient": {
+      "type": "object",
+      "description": "InstallationClient is the kind InstallationClient; id is the client id.",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "public",
+            "confidential",
+            "exchange"
+          ],
+          "description": "\"public\", \"confidential\" or \"exchange\""
+        },
+        "redirects": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^https?://."
+          },
+          "description": "the allowed redirect URIs: https, or http on a loopback address"
+        },
+        "requires": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$"
+          },
+          "description": "what the client requires of a sign-in: grant names, \u003cscope\u003e:\u003cthing\u003e:\u003crole\u003e or \u003cscope\u003e:\u003cvendor\u003e:\u003cproject\u003e:\u003ccustomer\u003e:\u003crole\u003e (ADR 0055), no wildcard"
+        },
+        "ttl_cap": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h|d)$",
+          "description": "A duration: one whole number and one unit of s, m, h or d, such as 900s, 15m, 12h or 30d."
+        },
+        "profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signing_alg": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(ES384|RS256)?$",
+          "description": "the signing algorithm of the ID tokens of this audience; empty is ES384"
+        },
+        "pkce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(required|nonce)?$",
+          "description": "how a code is bound to the client that asked for it: empty or \"required\" for PKCE with S256, \"nonce\" for a confidential client that checks the nonce of its ID token instead (RFC 9700 section 2.1.1; ADR 0021); only a confidential client"
+        },
+        "groups": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$"
+          },
+          "description": "things whose held grant names this audience's tokens carry in groups in every scope and role, beyond the pairs of requires (ADR 0020, \"The claims of a token\"); each is a thing the vocabulary declares, which the load checks: one word, or the three of \u003cvendor\u003e:\u003cproject\u003e:\u003ccustomer\u003e (ADR 0055)"
+        },
+        "groups_delimiter": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[!#-+./;-@\\[-^`{-~]{0,8}$",
+          "description": "what replaces each \":\" of a grant name in the groups of this audience's tokens, for a verifier that splits a group on \":\"; one to eight printable ASCII characters outside letters, digits, \"-\", \"_\", \":\", a quote and a comma; empty keeps \":\""
+        },
+        "secret": false
+      },
+      "required": [
+        "kind"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

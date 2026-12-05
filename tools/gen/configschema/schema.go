@@ -44,6 +44,23 @@ func payload(message, name, title, shape string) root {
 	return root{Message: "sluis.config.v2alpha1." + message, Name: name, Version: "v1", Title: title, Shape: shape, Nullable: true}
 }
 
+// payloadV is [payload] at a version after v1: a schema that accepts less than the one it follows is a new identifier beside
+// the old one (ADR 0004).
+func payloadV(message, name, version, title, shape string) root {
+	r := payload(message, name, title, shape)
+	r.Version = version
+	return r
+}
+
+// frozen lists the published schemas that no message makes any more, by their path below the schema directory: the version
+// a newer one replaced. A published identifier never changes and never goes away (REQ-DATA-040), so the file stays as it was
+// released, and the generator keeps it as it is. ADR 0066 took `secret` out of Upstream and InstallationClient (the source
+// name of a secret is derived), so their v1, which allowed it, stays beside the v2 that refuses it.
+var frozen = []string{
+	"upstream/v1/upstream.schema.json",
+	"installation-client/v1/installation-client.schema.json",
+}
+
 // storeIDPattern is the id of an item: a store part (store-api.md "Address encoding"). The schema does not exclude "." and
 // "..", which the loaders do: a schema is never stricter than its loaders.
 const storeIDPattern = "^[a-z0-9._-]{1,128}$"
@@ -57,8 +74,8 @@ var roots = []root{
 	payload("AuditLog", "audit-log", "The payload of a signed AuditLog document", "single"),
 	payload("AuditCatalogue", "audit-catalogue", "The payload of a signed AuditCatalogue document", "single"),
 	payload("ExchangeTrust", "exchange-trust", "The payload of a signed ExchangeTrust document", "single"),
-	payload("Upstream", "upstream", "The payload of a signed Upstream document", "keyed"),
-	payload("InstallationClient", "installation-client", "The payload of a signed InstallationClient document", "keyed"),
+	payloadV("Upstream", "upstream", "v2", "The payload of a signed Upstream document", "keyed"),
+	payloadV("InstallationClient", "installation-client", "v2", "The payload of a signed InstallationClient document", "keyed"),
 	payload("FrontHost", "front-host", "The payload of a signed FrontHost document", "keyed"),
 	payload("SignInMethods", "sign-in-methods", "The payload of a signed SignInMethods document", "single"),
 	payload("RateBound", "rate-bound", "The payload of a signed RateBound document", "single"),

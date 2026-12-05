@@ -1,10 +1,12 @@
 // The skeleton's config kinds: one message per kind, the payload schema. The rules are protovalidate options, and
-// tools/gen/configschema makes the JSON Schema of each signed document from them (schema/<kind>/v1/, ADR 0004). A schema states
-// the form of a value and is never stricter than the loaders: the patterns below are the ones both loaders (store@
-// payload.rs, key@ plan.go and boundary.go) already hold, or looser, and the domains of the values that really reach them are
-// in kits/conformance/config/domain-vectors.json. A string that is not required may be null in the file, as the loaders
-// read it (proto3 JSON does too). Ids follow decision D-17:
-// a singleton kind has one item with id "default", a keyed kind uses its name.
+// tools/gen/configschema makes the JSON Schema of each signed document from them (schema/<kind>/<version>/, ADR 0004). A signed
+// document's payload is JSON in the Protobuf JSON mapping (ADR 0066): atoom's state block, hosted by store@, parses each item
+// into its message and applies these rules, and store@'s config hook (actors/store/src/config/rules.rs) adds the rules a
+// message cannot state. A schema states the form of a value and is never stricter than the loaders: the patterns below are
+// the ones the loaders (store@'s hook, key@ plan.go and boundary.go) already hold, or looser, and the domains of the values that
+// really reach them are in kits/conformance/config/domain-vectors.json. A string that is not required may be null in the
+// file, as proto3 JSON reads it. Ids follow decision D-17: a singleton kind has one item with id "default", a keyed kind uses
+// its name.
 syntax = "proto3";
 
 package sluis.config.v2alpha1;
@@ -100,8 +102,10 @@ message InstallationClient {
   repeated string requires = 4 [(buf.validate.field).repeated.items.string.pattern = "^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$|^[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}:[A-Za-z0-9_-]{1,64}$"];
   google.protobuf.Duration ttl_cap = 5;       // the longest token lifetime the client may get
   string profile = 6;                         // the client's profile
-  // the name of the client's secret in the secret source (0005 "Secret sources"); empty for a public client
-  string secret = 7 [(buf.validate.field).string.pattern = "^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"];
+  // Field 7 was `secret`, the name of the client's secret in the secret source. The name is derived since ADR 0066 (atoom
+  // record 0032): the secret of a client is `installation-client-secret--<id>` in the source, and the field is gone.
+  reserved 7;
+  reserved "secret";
   // the signing algorithm of the ID tokens of this audience; empty is ES384
   string signing_alg = 8 [(buf.validate.field).string.pattern = "^(ES384|RS256)?$"];
   // how a code is bound to the client that asked for it: empty or "required" for PKCE with S256, "nonce" for a confidential
@@ -117,8 +121,8 @@ message InstallationClient {
 }
 
 // InstallationClientSecret is the kind InstallationClientSecret; id is the client id. Its value is what store@ answers
-// to a get from a listed reader: the secret that IaC put in the secret source under the name that the client's
-// InstallationClient declares. It is never signed, stored, logged or audited.
+// to a get from a listed reader: the secret that IaC put in the secret source under the derived name
+// `installation-client-secret--<id>` (ADR 0066). It is never signed, stored, logged or audited.
 message InstallationClientSecret {
   string client = 1;   // the client id
   bytes secret = 2;    // the secret, exactly as the secret source holds it
@@ -135,13 +139,16 @@ message Upstream {
   string subject_claim = 5 [(buf.validate.field).required = true];   // the claim that holds the subject
   string org_claim = 6;            // the claim that holds the organisation; may be empty
   repeated string scopes = 7 [(buf.validate.field).repeated.items.string.min_len = 1];      // the scopes to ask for
-  // the name of sluis's client secret at the upstream in the secret source (0005 "Secret sources")
-  string secret = 8 [(buf.validate.field).string.pattern = "^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"];
+  // Field 8 was `secret`, the name of sluis's client secret at the upstream in the secret source. The name is derived since ADR
+  // 0066 (atoom record 0032): the secret of an upstream is `upstream-secret--<id>` in the source, and the field is gone.
+  reserved 8;
+  reserved "secret";
 }
 
 // UpstreamSecret is the kind UpstreamSecret; id is the upstream's name. Its value is what store@ answers to a get from
-// its one reader, adapter-upstream-oidc: the secret that IaC put in the secret source under the name that the
-// Upstream declares. It is never signed, stored, logged or audited, and the adapter keeps it for one call only.
+// its one reader, adapter-upstream-oidc: the secret that IaC put in the secret source under the derived name
+// `upstream-secret--<id>` (ADR 0066). It is never signed, stored, logged or audited, and the adapter keeps it for one call
+// only.
 message UpstreamSecret {
   string upstream = 1;  // the upstream's name
   bytes secret = 2;     // the secret, exactly as the secret source holds it
