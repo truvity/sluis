@@ -285,8 +285,8 @@ check "profile m1 with the card: the card driver replaces the software one" bash
 # ca is an add-on: the full set leaves it out where the Boundary that prepare signed leaves the token certificate off (the core),
 # lists it to be stopped, and stages it only where the Boundary turns the certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1).
 mkdir -p "$work/state-core/config" "$work/state-cert/config"
-printf 'default:\n  name: dev\n' >"$work/state-core/config/boundary.yaml"
-printf 'default:\n  name: dev\n  token_certificate: true\n' >"$work/state-cert/config/boundary.yaml"
+printf '{"default": {"name": "dev"}}\n' >"$work/state-core/config/boundary.json"
+printf '{"default": {"name": "dev", "token_certificate": true}}\n' >"$work/state-cert/config/boundary.json"
 core=$(SLUIS_BOARDS_STATE=$work/state-core "$here/boards.sh" deploy 2>/dev/null)
 check "the core: no ca is staged where the token certificate is off" bash -c '! grep -q -e "sluis-ca@" -e "files/bin/actors/ca$" <<<"$1" && grep -q "sluis-signer@dev.service" <<<"$1"' _ "$core"
 withcert=$(SLUIS_BOARDS_STATE=$work/state-cert "$here/boards.sh" deploy 2>/dev/null)

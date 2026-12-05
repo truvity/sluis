@@ -227,7 +227,7 @@ stage() { # dir
 	# ca runs only where the Boundary that prepare signed turns the token certificate on (SLUIS_BOARDS_X509_INTERMEDIATE=1); the
 	# core leaves it off and runs no ca (decision X1 A; ADR 0044, ADR 0006 "The token certificate"). A board that ran ca from an
 	# earlier deploy has it stopped and disabled by the deploy (drop.tsv, remote.sh).
-	! grep -qxF '  token_certificate: true' "$state/config/boundary.yaml" 2>/dev/null || tokencert=1
+	[ "$(jq -r '.default.token_certificate // false' "$state/config/boundary.json" 2>/dev/null)" != true ] || tokencert=1
 	mkdir -p "$s/files/bin" "$s/files/systemd" "$s/files/sysusers" "$s/files/tmpfiles" "$s/files/uids"
 	: >"$s/plan.tsv"
 	: >"$s/drop.tsv"

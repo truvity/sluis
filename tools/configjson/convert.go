@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	_ "github.com/truvity/sluis/v2/gen/go/sluis/config/v2alpha1"
 	"github.com/truvity/sluis/v2/kits/go/registry"
 	"github.com/truvity/sluis/v2/kits/go/signedconfig"
+	"github.com/truvity/sluis/v2/tools/internal/jsondoc"
 )
 
 // messagePackage is the package of the config kinds' messages: the message of the kind K is messagePackage.K.
@@ -65,14 +65,14 @@ func Convert(kind string, src []byte) ([]byte, error) {
 	if t, err := protoregistry.GlobalTypes.FindMessageByName(protoreflect.FullName(messagePackage + "." + kind)); err == nil {
 		mt, md = t, t.Descriptor()
 	}
-	doc := object{}
+	doc := &jsondoc.Object{}
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k, v := root.Content[i], root.Content[i+1]
 		if !signedconfig.IsString(k) || k.Value == "" {
 			return nil, fmt.Errorf("item %d: the id is not a string", i/2)
 		}
 		id := k.Value
-		var item value
+		var item jsondoc.Value
 		if md != nil {
 			item, err = typedMessage(v, md, id)
 		} else {
@@ -85,42 +85,23 @@ func Convert(kind string, src []byte) ([]byte, error) {
 			return nil, err
 		}
 		if mt != nil {
-			var b strings.Builder
-			write(&b, item, "")
-			if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal([]byte(b.String()), mt.New().Interface()); err != nil {
+			if err := (protojson.UnmarshalOptions{DiscardUnknown: false}).Unmarshal(jsondoc.Marshal(item), mt.New().Interface()); err != nil {
 				return nil, fmt.Errorf("%s: the converted item is not a %s in the Protobuf JSON mapping", id, kind)
 			}
 		}
-		doc = append(doc, member{key: id, val: item})
+		doc.Members = append(doc.Members, jsondoc.Member{Key: id, Value: item})
 	}
-	var b strings.Builder
-	write(&b, doc, "")
-	b.WriteString("\n")
-	return []byte(b.String()), nil
-}
-
-// The JSON values the conversion writes. An object keeps its members in the order of the document.
-type (
-	value  any // object | array | str | num | bool | nil
-	object []member
-	array  []value
-	str    string
-	num    string // the text of a JSON number, as written
-)
-
-type member struct {
-	key string
-	val value
+	return jsondoc.Marshal(doc), nil
 }
 
 func at(path, key string) string { return path + "." + key }
 
 // typedMessage converts a mapping into the message md, by its fields.
-func typedMessage(n *yaml.Node, md protoreflect.MessageDescriptor, path string) (object, error) {
+func typedMessage(n *yaml.Node, md protoreflect.MessageDescriptor, path string) (*jsondoc.Object, error) {
 	if n.Kind != yaml.MappingNode {
 		return nil, fmt.Errorf("%s: must be a mapping", path)
 	}
-	out := object{}
+	out := &jsondoc.Object{}
 	seen := map[protoreflect.FieldNumber]bool{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, v := n.Content[i].Value, n.Content[i+1]
@@ -143,18 +124,18 @@ func typedMessage(n *yaml.Node, md protoreflect.MessageDescriptor, path string) 
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, member{key: key, val: val})
+		out.Members = append(out.Members, jsondoc.Member{Key: key, Value: val})
 	}
 	return out, nil
 }
 
-func typedField(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (value, error) {
+func typedField(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (jsondoc.Value, error) {
 	switch {
 	case fd.IsMap():
 		if n.Kind != yaml.MappingNode {
 			return nil, fmt.Errorf("%s: must be a mapping", path)
 		}
-		out := object{}
+		out := &jsondoc.Object{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			p := at(path, k.Value)
@@ -165,14 +146,14 @@ func typedField(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (val
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, member{key: k.Value, val: val})
+			out.Members = append(out.Members, jsondoc.Member{Key: k.Value, Value: val})
 		}
 		return out, nil
 	case fd.IsList():
 		if n.Kind != yaml.SequenceNode {
 			return nil, fmt.Errorf("%s: must be a list", path)
 		}
-		out := array{}
+		out := jsondoc.Array{}
 		for i, e := range n.Content {
 			p := fmt.Sprintf("%s[%d]", path, i)
 			if signedconfig.IsNull(e) {
@@ -199,7 +180,7 @@ func scalarKind(n *yaml.Node) (signedconfig.ScalarKind, bool) {
 	return signedconfig.ScalarOf(n), true
 }
 
-func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (value, error) {
+func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (jsondoc.Value, error) {
 	sk, isScalar := scalarKind(n)
 	switch fd.Kind() {
 	case protoreflect.MessageKind, protoreflect.GroupKind:
@@ -212,7 +193,7 @@ func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (va
 			if !ok {
 				return nil, fmt.Errorf("%s: not a duration: one whole number and one unit of s, m, h or d", path)
 			}
-			return str(strconv.FormatInt(secs, 10) + "s"), nil
+			return strconv.FormatInt(secs, 10) + "s", nil
 		}
 		if strings.HasPrefix(string(full), "google.protobuf.") {
 			return nil, fmt.Errorf("%s: the conversion does not know the type %s", path, full)
@@ -223,7 +204,7 @@ func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (va
 		if !isScalar || sk != signedconfig.KindString {
 			return nil, fmt.Errorf("%s: must be a string", path)
 		}
-		return str(n.Value), nil
+		return n.Value, nil
 	case protoreflect.BoolKind:
 		if !isScalar || sk != signedconfig.KindBool {
 			return nil, fmt.Errorf("%s: must be true or false", path)
@@ -232,16 +213,16 @@ func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (va
 	case protoreflect.EnumKind:
 		switch {
 		case isScalar && sk == signedconfig.KindString:
-			return str(n.Value), nil
+			return n.Value, nil
 		case isScalar && sk == signedconfig.KindNumber && integer.MatchString(n.Value):
-			return num(n.Value), nil
+			return json.Number(n.Value), nil
 		}
 		return nil, fmt.Errorf("%s: must be the name or the number of a value of %s", path, fd.Enum().FullName())
 	case protoreflect.FloatKind, protoreflect.DoubleKind:
 		if !isScalar || sk != signedconfig.KindNumber {
 			return nil, fmt.Errorf("%s: must be a number", path)
 		}
-		return num(n.Value), nil
+		return json.Number(n.Value), nil
 	}
 	// The integers.
 	if !isScalar || sk != signedconfig.KindNumber || !integer.MatchString(n.Value) {
@@ -263,7 +244,7 @@ func typedSingle(n *yaml.Node, fd protoreflect.FieldDescriptor, path string) (va
 	if err != nil {
 		return nil, fmt.Errorf("%s: out of the range of %s", path, fd.Kind())
 	}
-	return num(n.Value), nil
+	return json.Number(n.Value), nil
 }
 
 // maxDurationSeconds is the largest google.protobuf.Duration, about 10,000 years.
@@ -291,10 +272,10 @@ func durationSeconds(s string) (int64, bool) {
 
 // generic converts a node of a kind that has no message: a mapping is an object (a null member left out), a list an array,
 // and a scalar what the strict profile reads it as.
-func generic(n *yaml.Node, path string) (value, error) {
+func generic(n *yaml.Node, path string) (jsondoc.Value, error) {
 	switch n.Kind {
 	case yaml.MappingNode:
-		out := object{}
+		out := &jsondoc.Object{}
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			k, v := n.Content[i], n.Content[i+1]
 			if signedconfig.IsNull(v) {
@@ -304,11 +285,11 @@ func generic(n *yaml.Node, path string) (value, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, member{key: k.Value, val: val})
+			out.Members = append(out.Members, jsondoc.Member{Key: k.Value, Value: val})
 		}
 		return out, nil
 	case yaml.SequenceNode:
-		out := array{}
+		out := jsondoc.Array{}
 		for i, e := range n.Content {
 			val, err := generic(e, fmt.Sprintf("%s[%d]", path, i))
 			if err != nil {
@@ -324,65 +305,9 @@ func generic(n *yaml.Node, path string) (value, error) {
 		case signedconfig.KindBool:
 			return n.Value == "true", nil
 		case signedconfig.KindNumber:
-			return num(n.Value), nil
+			return json.Number(n.Value), nil
 		}
-		return str(n.Value), nil
+		return n.Value, nil
 	}
 	return nil, fmt.Errorf("%s: not plain data", path)
-}
-
-// write writes v as JSON, indented by two spaces below indent; an empty object or array is {} or [].
-func write(b *strings.Builder, v value, indent string) {
-	inner := indent + "  "
-	switch t := v.(type) {
-	case object:
-		if len(t) == 0 {
-			b.WriteString("{}")
-			return
-		}
-		b.WriteString("{\n")
-		for i, m := range t {
-			b.WriteString(inner)
-			b.WriteString(quote(m.key))
-			b.WriteString(": ")
-			write(b, m.val, inner)
-			if i < len(t)-1 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString(indent + "}")
-	case array:
-		if len(t) == 0 {
-			b.WriteString("[]")
-			return
-		}
-		b.WriteString("[\n")
-		for i, e := range t {
-			b.WriteString(inner)
-			write(b, e, inner)
-			if i < len(t)-1 {
-				b.WriteString(",")
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString(indent + "]")
-	case str:
-		b.WriteString(quote(string(t)))
-	case num:
-		b.WriteString(string(t))
-	case bool:
-		b.WriteString(strconv.FormatBool(t))
-	case nil:
-		b.WriteString("null")
-	}
-}
-
-// quote writes a JSON string with encoding/json's escapes, but not its HTML escapes.
-func quote(s string) string {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s) // a string always encodes
-	return strings.TrimSuffix(b.String(), "\n")
 }
