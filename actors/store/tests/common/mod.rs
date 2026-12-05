@@ -1,25 +1,38 @@
 #![allow(refining_impl_trait)] // the generated traits return `impl Encodable`; a concrete type is fine
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
 #![allow(dead_code)] // each test binary uses part of the harness
-//! The harness of the store@ tests: an in-process engine (`ItemEngine`), a fake key@ on a Unix
-//! socket served by the kit, and the store service served on a Unix socket too. Every call of
-//! a test is a Connect call over the kit's transport; the test's own uid plays every caller, and
-//! the table of the kit's test seam says which actor it is for the next call.
+//! The harness of the store@ tests: atoom's state block started as `store serve` starts it (`run.rs`: the declarations of
+//! sluis and audit, sluis's rules, values, config-set and events hooks), over the in-process memory store for the durable and
+//! the temp class, a directory of the local installation's documents signed with a key made for the test (served in process
+//! by atoom's `file` driver), a secret source that serves raw bytes by the derived name `<segment>--<id>`, and a fake key@ on
+//! a Unix socket that opens the grants a test registered. The block and the bridge are served together on a Unix socket by
+//! the kit, as `serve` serves them; the test's own uid plays every caller, and the table of the kit's test seam says which
+//! actor it is for the next call.
 
-use std::collections::{BTreeMap, HashMap};
+#[path = "../config_support/mod.rs"]
+pub mod config_support;
+
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use atoom_blocks_state::atoom::state::v1alpha1::{StateServiceClient, StateServiceExt as _};
+use atoom_blocks_state::{Binding, ConfigBinding, Options, Reloaded, Reloader, StateBlock, start};
+use atoom_source::atoom::source::v1alpha1::{
+    CapabilitiesRequest, CapabilitiesResponse, ReadRequest, ReadResponse, SourceService,
+    SourceServiceExt as _, SourceWatchRequest, SourceWatchResponse, Watch,
+};
+use atoom_store::atoom::store::v1alpha1::{ItemServiceClient, Put, QueryRequest, TransactRequest};
+use atoom_store_memory::MemoryEngine;
 use buffa_types::google::protobuf::Timestamp;
 use connectrpc::error::ErrorCode;
-use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
+use connectrpc::{
+    ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
+};
 use sluis_kit::{Allow, Identities, ServerConfig, dial, refusal, refusal_reason};
 use sluis_proto::atoom::common::v1alpha1::IndexEntry;
-use sluis_proto::atoom::store::v1alpha1::{
-    DriverItem, QueryRequest, QueryResponse, TailLogResponse, TransactRequest, TransactResponse,
-    condition::Expect,
-};
 use sluis_proto::sluis::key::v2alpha1::{
     KeyService, KeyServiceExt as _, MacRequest, MacResponse, OpenGrantRequest, OpenGrantResponse,
     OpenRequest, OpenResponse, PublicKeyRequest, PublicKeyResponse, SealGrantRequest,
@@ -31,386 +44,90 @@ use sluis_proto::sluis::store::v2alpha1::{
     WatchResponse, WriteRequest, WriteResponse,
 };
 use sluis_proto::sluis::r#type::v2alpha1::{Address, Grant};
-use store::audit::{AuditEvent, AuditSink};
-use store::config::ConfigSnapshot;
-use store::engine::{EngineError, ItemEngine, LogRows};
+use store::audit::{AuditEvent, AuditSink, Auditor};
+use store::bridge::Bridge;
+use store::config::rules::SetRules;
 use store::grant::KeyOpener;
-use store::secret::{Secret, SecretError, SecretSource};
-use store::service::{Deps, Service};
+use store::host::{self, AuditEvents, SluisRules, SluisValues};
 
+use config_support::{LOCAL, Pipeline, put};
+
+/// The test clock's start, in seconds since the epoch. It is past the wall clock, so the memory store (which keeps the wall
+/// clock) never expires an item under a test: what is expired is the block's to say, on the test clock.
 pub const T0: u64 = 1_800_000_000;
+
+/// The boundary of the harness, as the local installation's `Boundary` names it.
+pub const BOUNDARY: &str = "dev";
+
+/// The drivers `store.start` names, as the bootstrap file's ports would.
+pub const DRIVERS: [(&str, &str); 4] = [
+    ("config_source", "file"),
+    ("secret_source", "credential"),
+    ("durable", "memory"),
+    ("temp", "memory"),
+];
 
 // ---- the secret source ----
 
-/// A secret source that keeps what it is given and counts the reads that reach it.
+/// A secret source that serves the raw bytes it was given by name, as the `credential` driver does, and counts and names the
+/// reads that reach it.
 #[derive(Default)]
 pub struct Secrets {
     pub items: Mutex<HashMap<String, Vec<u8>>>,
     pub down: AtomicBool,
     pub reads: AtomicUsize,
+    /// The names asked for, in order.
+    pub names: Mutex<Vec<String>>,
 }
 
-impl SecretSource for Secrets {
-    fn read<'a>(
-        &'a self,
-        name: &'a str,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Arc<Secret>, SecretError>> + Send + 'a>,
-    > {
-        Box::pin(async move {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            if self.down.load(Ordering::SeqCst) {
-                return Err(SecretError::Down);
-            }
-            let data = self.items.lock().unwrap().get(name).cloned();
-            data.map(|data| {
-                Arc::new(Secret {
-                    data,
-                    version: "v1".into(),
-                })
-            })
-            .ok_or(SecretError::Absent)
-        })
-    }
-}
-
-// ---- the engine ----
-
-pub struct MemState {
-    /// The test clock, in seconds; the engine uses it for the one rule it must keep: an item past
-    /// its expiry does not exist for a condition (the item contract, as the rqlite driver keeps it).
-    pub clock: Option<Arc<AtomicU64>>,
-    pub items: Mutex<BTreeMap<Vec<u8>, DriverItem>>,
-    pub down: AtomicBool,
-    pub txs: Mutex<Vec<TransactRequest>>,
-    /// The queries the engine was asked, for the tests that check what store@ asks of a driver.
-    pub queries: Mutex<Vec<QueryRequest>>,
-    /// The change log, as a driver keeps it: it starts with a marker row (sequence 1), so its head is never 0.
-    pub log: Mutex<Vec<TailLogResponse>>,
-    /// The sequence below which the log was trimmed (rows up to it are gone).
-    pub floor: AtomicU64,
-    /// The epoch of the log: a log made again has another one.
-    pub epoch: AtomicU64,
-    /// How far behind the log a read that is not linearizable is: its head is this many below the true one, as the head a
-    /// follower or a deposed leader gives.
-    pub weak_lag: AtomicU64,
-    /// The tail withholds the rows above this sequence, as a lagging replica has not shown them yet (`u64::MAX`: none).
-    pub tail_hold: AtomicU64,
-    /// The keys written with a log row: their expiry is a delete row once swept.
-    pub logged: Mutex<std::collections::HashSet<Vec<u8>>>,
-}
-
-/// The epoch of the first log of a fake engine; each engine made after it takes the next, so that two engines never share
-/// one and a test that names the wrong engine's epoch is refused.
-pub const FIRST_EPOCH: u64 = 7_000_001;
-static NEXT_EPOCH: AtomicU64 = AtomicU64::new(FIRST_EPOCH);
-
-impl Default for MemState {
-    fn default() -> Self {
-        MemState {
-            clock: None,
-            items: Mutex::default(),
-            down: AtomicBool::default(),
-            txs: Mutex::default(),
-            queries: Mutex::default(),
-            log: Mutex::new(vec![TailLogResponse {
-                sequence: 1,
-                ..TailLogResponse::default()
-            }]),
-            floor: AtomicU64::new(0),
-            epoch: AtomicU64::new(NEXT_EPOCH.fetch_add(1000, Ordering::SeqCst)),
-            weak_lag: AtomicU64::new(0),
-            tail_hold: AtomicU64::new(u64::MAX),
-            logged: Mutex::default(),
-        }
-    }
-}
-
-/// An engine that keeps what it is given, even past its expiry (a driver hides expired items; this
-/// one does not, so the tests show that store@ checks the expiry itself).
-#[derive(Clone, Default)]
-pub struct Mem(pub Arc<MemState>);
-
-impl Mem {
-    pub fn with_clock(clock: Arc<AtomicU64>) -> Self {
-        Mem(Arc::new(MemState {
-            clock: Some(clock),
-            ..MemState::default()
-        }))
-    }
-
-    /// Whether the item is past its expiry on the test clock.
-    fn dead(&self, item: &DriverItem) -> bool {
-        let (Some(clock), Some(e)) = (&self.0.clock, item.expires_at.as_option()) else {
-            return false;
-        };
-        e.seconds <= i64::try_from(clock.load(Ordering::SeqCst)).unwrap()
-    }
-
-    fn append(&self, key: &[u8], version: u64, deleted: bool) {
-        let mut log = self.0.log.lock().unwrap();
-        let sequence = log.last().map_or(0, |r| r.sequence) + 1;
-        log.push(TailLogResponse {
-            sequence,
-            key: key.to_vec(),
-            version,
-            deleted,
-            ..TailLogResponse::default()
-        });
-    }
-
-    /// The newest sequence of the log.
-    pub fn head(&self) -> u64 {
-        self.0.log.lock().unwrap().last().map_or(0, |r| r.sequence)
-    }
-
-    /// One tick of the sweeper: frees the items past their expiry on the test clock and logs the removal of those
-    /// that were written with a log row (expiry is a delete to a watcher).
-    pub fn sweep(&self) {
-        let gone: Vec<(Vec<u8>, u64)> = self
-            .0
-            .items
+impl Secrets {
+    pub fn put(&self, name: &str, value: &[u8]) {
+        self.items
             .lock()
             .unwrap()
-            .iter()
-            .filter(|(_, i)| self.dead(i))
-            .map(|(k, i)| (k.clone(), i.version))
-            .collect();
-        for (key, version) in gone {
-            self.0.items.lock().unwrap().remove(&key);
-            if self.0.logged.lock().unwrap().remove(&key) {
-                self.append(&key, version, true);
-            }
-        }
-    }
-
-    /// The epoch of the log.
-    pub fn epoch(&self) -> u64 {
-        self.0.epoch.load(Ordering::SeqCst)
-    }
-
-    /// Makes a read that is not linearizable give a head `lag` below the true one.
-    pub fn set_weak_lag(&self, lag: u64) {
-        self.0.weak_lag.store(lag, Ordering::SeqCst);
-    }
-
-    /// Withholds the rows above `sequence` from every tail until `release_tail`: a replica that has not yet shown them.
-    pub fn hold_tail_above(&self, sequence: u64) {
-        self.0.tail_hold.store(sequence, Ordering::SeqCst);
-    }
-
-    /// Lets the withheld rows through.
-    pub fn release_tail(&self) {
-        self.0.tail_hold.store(u64::MAX, Ordering::SeqCst);
-    }
-
-    /// Sets the epoch of the log: 0 is an engine out of its contract.
-    pub fn set_epoch(&self, epoch: u64) {
-        self.0.epoch.store(epoch, Ordering::SeqCst);
-    }
-
-    /// Starts a new database, as a restore into one or a reset does: no items, and a log whose sequence begins again at
-    /// the marker row, under a new epoch. A restore then writes the items back.
-    pub fn remake_log(&self) {
-        self.0.items.lock().unwrap().clear();
-        self.0.logged.lock().unwrap().clear();
-        let mut log = self.0.log.lock().unwrap();
-        *log = vec![TailLogResponse {
-            sequence: 1,
-            ..TailLogResponse::default()
-        }];
-        self.0.floor.store(0, Ordering::SeqCst);
-        self.0.epoch.fetch_add(1, Ordering::SeqCst);
-    }
-
-    /// Trims the change log up to and including `sequence`: a watch from before it has missed rows.
-    pub fn trim(&self, sequence: u64) {
-        self.0.floor.fetch_max(sequence, Ordering::SeqCst);
-        self.0.log.lock().unwrap().retain(|r| r.sequence > sequence);
-    }
-
-    pub fn keys(&self) -> Vec<String> {
-        self.0
-            .items
-            .lock()
-            .unwrap()
-            .keys()
-            .map(|k| String::from_utf8(k.clone()).unwrap())
-            .collect()
-    }
-    pub fn item(&self, key: &str) -> Option<DriverItem> {
-        self.0.items.lock().unwrap().get(key.as_bytes()).cloned()
-    }
-    pub fn set_down(&self, down: bool) {
-        self.0.down.store(down, Ordering::SeqCst);
-    }
-    pub fn queries(&self) -> Vec<QueryRequest> {
-        self.0.queries.lock().unwrap().clone()
-    }
-    pub fn transactions(&self) -> Vec<TransactRequest> {
-        self.0.txs.lock().unwrap().clone()
+            .insert(name.to_owned(), value.to_vec());
     }
 }
 
-impl ItemEngine for Mem {
-    async fn get(
+impl SourceService for Secrets {
+    async fn capabilities(
         &self,
-        key: Vec<u8>,
-        _linearizable: bool,
-    ) -> Result<Option<DriverItem>, EngineError> {
-        if self.0.down.load(Ordering::SeqCst) {
-            return Err(EngineError::Unavailable);
-        }
-        Ok(self.0.items.lock().unwrap().get(&key).cloned())
-    }
-
-    async fn query(&self, q: QueryRequest) -> Result<QueryResponse, EngineError> {
-        self.0.queries.lock().unwrap().push(q.clone());
-        if self.0.down.load(Ordering::SeqCst) {
-            return Err(EngineError::Unavailable);
-        }
-        let items = self.0.items.lock().unwrap();
-        let mut hits: Vec<DriverItem> = items
-            .range(q.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&q.prefix))
-            .filter(|(k, _)| q.page_token.is_empty() || **k > q.page_token)
-            .filter(|(_, i)| {
-                q.index.is_empty()
-                    || i.indexes
-                        .iter()
-                        .any(|e| e.name == q.index && e.value == q.index_value)
-            })
-            .map(|(_, i)| i.clone())
-            .collect();
-        let size = usize::try_from(q.page_size).unwrap();
-        let more = hits.len() > size;
-        hits.truncate(size);
-        let next = if more {
-            hits.last().map(|i| i.key.clone()).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        Ok(QueryResponse {
-            items: hits,
-            next_page_token: next,
-            // A read that is not linearizable can be behind: a follower, or a leader that was deposed a moment ago.
-            log_head: if q.linearizable {
-                self.head()
-            } else {
-                self.head()
-                    .saturating_sub(self.0.weak_lag.load(Ordering::SeqCst))
-            },
-            log_epoch: self.epoch(),
-            ..QueryResponse::default()
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, CapabilitiesRequest>,
+    ) -> ServiceResult<CapabilitiesResponse> {
+        Response::ok(CapabilitiesResponse {
+            watch: Watch::NONE.into(),
+            ..CapabilitiesResponse::default()
         })
     }
 
-    async fn transact(&self, tx: TransactRequest) -> Result<TransactResponse, EngineError> {
-        if self.0.down.load(Ordering::SeqCst) {
-            return Err(EngineError::Unavailable);
+    async fn read(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, ReadRequest>,
+    ) -> ServiceResult<ReadResponse> {
+        let name = request.to_owned_message().name;
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.names.lock().unwrap().push(name.clone());
+        if self.down.load(Ordering::SeqCst) {
+            return Err(refusal(ErrorCode::Unavailable, "engine", ""));
         }
-        self.0.txs.lock().unwrap().push(tx.clone());
-        let mut items = self.0.items.lock().unwrap();
-        for (i, c) in tx.conditions.iter().enumerate() {
-            let held = items
-                .get(&c.key)
-                .filter(|x| !self.dead(x))
-                .map(|x| x.version);
-            let ok = match c.expect {
-                Some(Expect::Absent(_)) => held.is_none(),
-                Some(Expect::Version(v)) => held == Some(v),
-                None => true,
-            };
-            if !ok {
-                return Err(EngineError::Aborted(Some(i)));
-            }
+        match self.items.lock().unwrap().get(&name) {
+            Some(data) => Response::ok(ReadResponse {
+                data: data.clone(),
+                version: "v1".into(),
+                ..ReadResponse::default()
+            }),
+            None => Err(refusal(ErrorCode::NotFound, "absent", "name")),
         }
-        let mut written = Vec::new();
-        for p in &tx.puts {
-            let version = items
-                .get(&p.key)
-                .filter(|x| !self.dead(x))
-                .map_or(1, |x| x.version + 1);
-            let item = DriverItem {
-                key: p.key.clone(),
-                version,
-                value: p.value.clone(),
-                expires_at: p.expires_at.clone(),
-                indexes: p.indexes.clone(),
-                ..DriverItem::default()
-            };
-            items.insert(p.key.clone(), item.clone());
-            if p.log {
-                self.0.logged.lock().unwrap().insert(p.key.clone());
-                self.append(&p.key, version, false);
-            } else {
-                self.0.logged.lock().unwrap().remove(&p.key);
-            }
-            written.push(item);
-        }
-        for d in &tx.deletes {
-            let held = items.remove(&d.key);
-            let was_logged = self.0.logged.lock().unwrap().remove(&d.key);
-            if let (true, Some(old)) = (d.log || was_logged, held) {
-                self.append(&d.key, old.version, true);
-            }
-        }
-        Ok(TransactResponse {
-            items: written,
-            ..TransactResponse::default()
-        })
     }
 
-    async fn tail_log(&self, from: u64, epoch: u64) -> Result<LogRows, EngineError> {
-        if self.0.down.load(Ordering::SeqCst) {
-            return Err(EngineError::Unavailable);
-        }
-        let head = self.head();
-        let floor = self.0.floor.load(Ordering::SeqCst);
-        let mut last = match from {
-            0 => head,
-            n if n > head.max(floor) || n < floor || epoch != self.epoch() => {
-                return Err(EngineError::SequenceExpired);
-            }
-            n => n,
-        };
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
-        let this = self.clone();
-        let followed = self.epoch();
-        tokio::spawn(async move {
-            loop {
-                // The log was made again under the stream: its rows are not the ones this stream follows.
-                if this.epoch() != followed {
-                    let _ = tx.send(Err(EngineError::SequenceExpired)).await;
-                    return;
-                }
-                let rows: Vec<TailLogResponse> = this
-                    .0
-                    .log
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|r| {
-                        r.sequence > last && r.sequence <= this.0.tail_hold.load(Ordering::SeqCst)
-                    })
-                    .cloned()
-                    .collect();
-                if rows.is_empty() {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                    if tx.is_closed() {
-                        return;
-                    }
-                    continue;
-                }
-                for row in rows {
-                    last = row.sequence;
-                    if tx.send(Ok(row)).await.is_err() {
-                        return;
-                    }
-                }
-            }
-        });
-        Ok(rx)
+    async fn watch(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, SourceWatchRequest>,
+    ) -> ServiceResult<ServiceStream<SourceWatchResponse>> {
+        Err(refusal(ErrorCode::Unimplemented, "rule", ""))
     }
 }
 
@@ -509,7 +226,7 @@ impl KeyService for FakeKey {
     }
 }
 
-// ---- audit and config ----
+// ---- audit ----
 
 #[derive(Clone, Default)]
 pub struct RecSink {
@@ -527,60 +244,78 @@ impl AuditSink for RecSink {
     }
 }
 
-#[derive(Default)]
+// ---- the signed documents ----
+
+/// The directory of signed documents the config source serves, and the key that signs them.
 pub struct Docs {
-    /// (segment, id) -> bytes
-    pub items: Mutex<BTreeMap<(String, String), Vec<u8>>>,
-    /// segment -> seq
-    pub versions: Mutex<HashMap<String, u64>>,
-    /// segment -> the signed document, as a source would give it
-    pub signed: Mutex<HashMap<String, Vec<u8>>>,
+    dir: tempfile::TempDir,
+    pub pipeline: Pipeline,
 }
 
-impl ConfigSnapshot for Docs {
-    fn get(&self, segment: &str, id: &str) -> Option<Vec<u8>> {
-        self.items
-            .lock()
-            .unwrap()
-            .get(&(segment.into(), id.into()))
-            .cloned()
+impl Docs {
+    /// The local installation's documents, every one signed at seq 1.
+    fn local() -> Self {
+        let d = Docs {
+            dir: tempfile::tempdir().unwrap(),
+            pipeline: Pipeline::new("publisher-1"),
+        };
+        config_support::write_local(d.dir.path(), &d.pipeline, 1);
+        d
     }
-    fn list(&self, segment: &str) -> Vec<(String, Vec<u8>)> {
-        self.items
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|((s, _), _)| s == segment)
-            .map(|((_, id), v)| (id.clone(), v.clone()))
-            .collect()
+
+    pub fn path(&self) -> &Path {
+        self.dir.path()
     }
-    fn version(&self, segment: &str) -> Option<u64> {
-        self.versions.lock().unwrap().get(segment).copied()
+
+    /// Signs `payload` as the document of the kind with the segment `segment`, at `seq`, in place of the one there.
+    pub fn sign(&self, segment: &str, payload: &[u8], seq: u64) {
+        put(
+            self.dir.path(),
+            segment,
+            &self.pipeline.sign(segment, payload, seq),
+        );
     }
-    fn signed(&self, segment: &str) -> Option<Vec<u8>> {
-        self.signed.lock().unwrap().get(segment).cloned()
+
+    /// The local document of the kind, as JSON, changed by `edit` and signed at `seq`.
+    pub fn edit(&self, segment: &str, seq: u64, edit: impl FnOnce(&mut serde_json::Value)) {
+        let mut v: serde_json::Value =
+            serde_json::from_str(config_support::local(segment)).unwrap();
+        edit(&mut v);
+        self.sign(segment, &serde_json::to_vec(&v).unwrap(), seq);
+    }
+
+    /// Removes the document of the kind.
+    pub fn remove(&self, segment: &str) {
+        std::fs::remove_file(self.dir.path().join(format!("{segment}.jws"))).unwrap();
     }
 }
 
 // ---- the fixture ----
 
 pub struct F {
-    _dir: tempfile::TempDir,
+    _run: tempfile::TempDir,
+    pub docs: Docs,
     pub caller: Arc<Mutex<&'static str>>,
-    pub durable: Mem,
-    pub temp: Mem,
+    pub durable: MemoryEngine,
+    pub temp: MemoryEngine,
     pub key: Arc<FakeKey>,
-    pub sink: RecSink,
-    pub docs: Arc<Docs>,
     pub secrets: Arc<Secrets>,
+    pub sink: RecSink,
+    pub auditor: Arc<Auditor<RecSink>>,
     pub clock: Arc<AtomicU64>,
+    pub block: Arc<StateBlock>,
+    pub reloader: Reloader,
+    /// The facts of the start (`store.start`), set aside so that a test reads the facts of its own calls.
+    pub start_facts: Vec<AuditEvent>,
     client: StoreServiceClient<sluis_kit::Transport>,
-    /// The kit's client of the same socket, for the typed client (`sluis_store::Store`).
+    /// atoom's client of the same socket: the block's own service.
+    pub state: StateServiceClient<sluis_kit::Transport>,
+    /// The kit's client of the same socket.
     pub kit: sluis_kit::Client,
     next_grant: AtomicUsize,
 }
 
-pub async fn wait_for(path: &std::path::Path) {
+pub async fn wait_for(path: &Path) {
     for _ in 0..300 {
         if path.exists() {
             return;
@@ -590,24 +325,112 @@ pub async fn wait_for(path: &std::path::Path) {
     panic!("{} did not appear", path.display());
 }
 
+/// What a fixture is started over: the documents, the secret source, the stores and the audit sink, each of which a test
+/// may prepare before the start.
+pub struct Parts {
+    pub docs: Docs,
+    pub secrets: Arc<Secrets>,
+    pub sink: RecSink,
+    pub durable: MemoryEngine,
+    pub temp: MemoryEngine,
+}
+
+impl Parts {
+    pub fn new() -> Self {
+        Parts {
+            docs: Docs::local(),
+            secrets: Arc::new(Secrets::default()),
+            sink: RecSink::default(),
+            durable: MemoryEngine::new(),
+            temp: MemoryEngine::new(),
+        }
+    }
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The options of the block as `run.rs` builds them, over the parts of a test.
+fn options(
+    p: &Parts,
+    key_sock: &Path,
+    auditor: &Arc<Auditor<RecSink>>,
+    clock: &Arc<AtomicU64>,
+) -> Options {
+    let c = Arc::clone(clock);
+    let rules_clock: host::Clock =
+        Arc::new(move || SystemTime::UNIX_EPOCH + Duration::from_secs(c.load(Ordering::SeqCst)));
+    let block_clock = Arc::clone(&rules_clock);
+    let b = config_support::bootstrap(vec![p.docs.pipeline.publisher(&[])]);
+    let source = atoom_socket::in_process(
+        atoom_source_file::service::Service(atoom_source_file::Dir::open(p.docs.path()).unwrap())
+            .router(),
+    );
+    let mut o = Options::new(
+        BOUNDARY,
+        SluisRules::new(BOUNDARY, KeyOpener::new(&dial(key_sock)), rules_clock),
+        host::identify,
+    )
+    .values(SluisValues)
+    .config_set(SetRules::new(BOUNDARY))
+    .events(AuditEvents::new(
+        BOUNDARY,
+        DRIVERS
+            .iter()
+            .map(|(port, d)| (*port, (*d).to_owned()))
+            .collect(),
+        Arc::clone(auditor),
+    ))
+    .clock(move || block_clock())
+    // store/memory is lossy; the test binds it to the durable class on purpose, as atoom's kit does.
+    .durable(
+        Binding::new(atoom_socket::in_process(p.durable.clone().router()))
+            .allow_lossy_for_durable(),
+    )
+    .temp(Binding::new(atoom_socket::in_process(
+        p.temp.clone().router(),
+    )))
+    .config(ConfigBinding::new(source, config_support::publishers(&b)))
+    .secrets(atoom_socket::in_process(
+        Arc::clone(&p.secrets).register(Router::new()),
+    ));
+    for d in host::declarations().unwrap() {
+        o = o.declare(d);
+    }
+    o
+}
+
 impl F {
+    /// The local installation, as it is.
     pub async fn new() -> F {
-        F::new_with(store::watch::BOOKMARK_EVERY).await
+        F::with(|_| {}).await
     }
 
-    /// A store whose idle watches say their resume point after `bookmark_every`.
-    pub async fn new_with(bookmark_every: Duration) -> F {
-        let dir = tempfile::tempdir().unwrap();
+    /// The local installation, with the parts changed by `prepare` before the start.
+    pub async fn with(prepare: impl FnOnce(&Parts)) -> F {
+        let p = Parts::new();
+        prepare(&p);
+        F::start(p)
+            .await
+            .unwrap_or_else(|e| panic!("the block did not start: {e}"))
+    }
+
+    /// Starts the block over `p`, or says why it did not start.
+    pub async fn start(p: Parts) -> Result<F, String> {
+        let run = tempfile::tempdir().unwrap();
         let me = rustix::process::geteuid().as_raw();
 
         // key@, which only store may call.
         let key = Arc::new(FakeKey::default());
-        let key_sock = dir.path().join("key.sock");
+        let key_sock = run.path().join("key.sock");
         let key_ids = Identities::with(0, move |u| (u == me).then_some(("store", 0)));
         tokio::spawn(sluis_kit::serve_with(
             ServerConfig {
                 actor: "key",
-                boundary: "dev".into(),
+                boundary: BOUNDARY.into(),
                 socket: key_sock.clone(),
                 mode: 0o660,
                 socket_gid: None,
@@ -621,63 +444,58 @@ impl F {
         wait_for(&key_sock).await;
 
         let clock = Arc::new(AtomicU64::new(T0));
-        let (durable, temp) = (
-            Mem::with_clock(Arc::clone(&clock)),
-            Mem::with_clock(Arc::clone(&clock)),
-        );
-        let sink = RecSink::default();
-        let docs = Arc::new(Docs::default());
-        let secrets = Arc::new(Secrets::default());
-        let c = Arc::clone(&clock);
-        let svc = Service::new(Deps {
-            boundary: "dev".into(),
-            durable: durable.clone(),
-            temp: temp.clone(),
-            grants: KeyOpener::new(&dial(&key_sock)),
-            config: Arc::clone(&docs) as Arc<dyn ConfigSnapshot>,
-            secrets: Arc::clone(&secrets) as Arc<dyn SecretSource>,
-            audit: sink.clone(),
-            clock: Arc::new(move || {
-                SystemTime::UNIX_EPOCH + Duration::from_secs(c.load(Ordering::SeqCst))
-            }),
-        })
-        .with_watch_timing(bookmark_every, Duration::from_millis(20));
+        // A test of what an emit does, not of how long it may take: the limit is long (`test-audit-timeout`).
+        let auditor = Arc::new(Auditor::new(p.sink.clone()).with_timeout(Duration::from_secs(60)));
+        let block = Box::pin(start(options(&p, &key_sock, &auditor, &clock)))
+            .await
+            .map_err(|e| e.to_string())?;
+        let reloader = block.config().expect("sluis declares config kinds");
+        let block = Arc::new(block);
+        // The block's own service, and the bridge onto it, as `serve` registers them.
+        let router = Arc::clone(&block).register(Router::new());
+        let router = Arc::new(Bridge::new(Arc::clone(&block))).register(router);
 
         // store@, called as whichever actor the test says.
         let caller: Arc<Mutex<&'static str>> = Arc::new(Mutex::new("session"));
         let who = Arc::clone(&caller);
         let ids = Identities::with(0, move |u| (u == me).then(|| (*who.lock().unwrap(), 0)));
-        let sock = dir.path().join("store.sock");
+        let sock = run.path().join("store.sock");
         tokio::spawn(sluis_kit::serve_with(
             ServerConfig {
                 actor: "store",
-                boundary: "dev".into(),
+                boundary: BOUNDARY.into(),
                 socket: sock.clone(),
                 mode: 0o660,
                 socket_gid: None,
                 allow: Allow::CallGraph,
                 default_deadline: Duration::from_secs(5),
             },
-            Arc::new(svc).register(Router::new()),
+            router,
             std::future::pending(),
             ids,
         ));
         wait_for(&sock).await;
         let cl = dial(&sock);
-        F {
-            _dir: dir,
+        let start_facts = std::mem::take(&mut *p.sink.events.lock().unwrap());
+        Ok(F {
+            _run: run,
+            docs: p.docs,
             caller,
-            durable,
-            temp,
+            durable: p.durable,
+            temp: p.temp,
             key,
-            sink,
-            docs,
-            secrets,
+            secrets: p.secrets,
+            sink: p.sink,
+            auditor,
             clock,
+            block,
+            reloader,
+            start_facts,
             client: StoreServiceClient::new(cl.transport(), cl.config()),
+            state: StateServiceClient::new(cl.transport(), cl.config()),
             kit: cl,
             next_grant: AtomicUsize::new(0),
-        }
+        })
     }
 
     pub fn as_(&self, name: &'static str) -> &Self {
@@ -693,6 +511,11 @@ impl F {
         self.clock.fetch_add(secs, Ordering::SeqCst);
     }
 
+    /// Reads every document again, as the reloader of `serve` does when the source says one changed.
+    pub async fn reload(&self) -> Reloaded {
+        self.reloader.reload().await
+    }
+
     /// Registers a grant at the fake key@ and returns its sealed bytes. `expires_in` is relative to
     /// the test clock.
     pub fn grant(
@@ -705,7 +528,7 @@ impl F {
         let n = self.next_grant.fetch_add(1, Ordering::SeqCst);
         let sealed = format!("sealed-grant-{n}").into_bytes();
         let g = Grant {
-            boundary: "dev".into(),
+            boundary: BOUNDARY.into(),
             tenants: tenants.iter().map(|s| (*s).to_owned()).collect(),
             holder: holder.into(),
             store_verbs: verbs.iter().map(|s| (*s).to_owned()).collect(),
@@ -772,6 +595,16 @@ impl F {
         Ok(self.client.list(r).await?.into_owned())
     }
 
+    /// A listing of the kind at the tenant, with nothing else asked.
+    pub async fn list_of(&self, kind: &str, tenant: &str) -> Result<ListResponse, ConnectError> {
+        self.list(ListRequest {
+            kind: kind.into(),
+            tenant: tenant.into(),
+            ..ListRequest::default()
+        })
+        .await
+    }
+
     pub async fn write(
         &self,
         ops: Vec<Operation>,
@@ -807,7 +640,6 @@ impl F {
             rx,
             task,
             held: None,
-            caught: Vec::new(),
         };
         // A refusal that rides in the stream: wait a moment for it.
         if let Some(Err(e)) = w.peek_error(Duration::from_millis(150)).await {
@@ -816,47 +648,80 @@ impl F {
         Ok(w)
     }
 
-    /// The epoch of the log of the engine that holds `kind`: the temp engine for the temp kind of these tests, else the
-    /// durable one.
-    pub fn epoch_of(&self, kind: &str) -> u64 {
-        if kind == "pin-release-request" {
-            self.temp.epoch()
-        } else {
-            self.durable.epoch()
-        }
-    }
-
-    /// Opens a watch from a resume point of the log as it is now (its epoch is the log's).
-    pub async fn watch(
-        &self,
-        kind: &str,
-        tenant: &str,
-        resume_point: u64,
-    ) -> Result<Watcher, ConnectError> {
-        self.watch_in(kind, tenant, resume_point, self.epoch_of(kind))
-            .await
-    }
-
-    /// Opens a watch from a resume point under the given epoch.
-    pub async fn watch_in(
-        &self,
-        kind: &str,
-        tenant: &str,
-        resume_point: u64,
-        log_epoch: u64,
-    ) -> Result<Watcher, ConnectError> {
+    /// Opens a watch of the kind at the tenant, from now.
+    pub async fn watch(&self, kind: &str, tenant: &str) -> Result<Watcher, ConnectError> {
         self.watch_open(WatchRequest {
             kind: kind.into(),
             tenant: tenant.into(),
-            resume_point,
-            log_epoch,
             ..WatchRequest::default()
         })
         .await
     }
 
+    /// The facts of the calls since the start (the start's own are in [`F::start_facts`]).
     pub fn audit(&self) -> Vec<AuditEvent> {
         self.sink.events.lock().unwrap().clone()
+    }
+
+    /// The keys a memory store holds, live on the wall clock.
+    pub async fn keys_of(engine: &MemoryEngine) -> Vec<String> {
+        let c = atoom_socket::in_process(engine.clone().router());
+        let r = ItemServiceClient::new(c.transport(), c.config())
+            .query(QueryRequest {
+                page_size: 500,
+                linearizable: true,
+                ..QueryRequest::default()
+            })
+            .await
+            .unwrap()
+            .into_owned();
+        r.items
+            .into_iter()
+            .map(|i| String::from_utf8(i.key).unwrap())
+            .collect()
+    }
+
+    /// The keys the durable store holds.
+    pub async fn durable_keys(&self) -> Vec<String> {
+        Self::keys_of(&self.durable).await
+    }
+
+    /// The keys the temp store holds.
+    pub async fn temp_keys(&self) -> Vec<String> {
+        Self::keys_of(&self.temp).await
+    }
+
+    /// The expiry the temp store holds for `key`, in seconds; None for none.
+    pub async fn temp_expiry(&self, key: &str) -> Option<i64> {
+        let c = atoom_socket::in_process(self.temp.clone().router());
+        let r = ItemServiceClient::new(c.transport(), c.config())
+            .query(QueryRequest {
+                prefix: key.as_bytes().to_vec(),
+                page_size: 1,
+                linearizable: true,
+                ..QueryRequest::default()
+            })
+            .await
+            .unwrap()
+            .into_owned();
+        let item = r.items.into_iter().next().expect("the item");
+        item.expires_at.as_option().map(|t| t.seconds)
+    }
+
+    /// Puts an item into the durable store directly, under any key: what another boundary's item looks like to it.
+    pub async fn put_durable_raw(&self, key: &str, value: &[u8]) {
+        let c = atoom_socket::in_process(self.durable.clone().router());
+        ItemServiceClient::new(c.transport(), c.config())
+            .transact(TransactRequest {
+                puts: vec![Put {
+                    key: key.as_bytes().to_vec(),
+                    value: value.to_vec(),
+                    ..Put::default()
+                }],
+                ..TransactRequest::default()
+            })
+            .await
+            .unwrap();
     }
 }
 
@@ -866,8 +731,6 @@ pub struct Watcher {
     task: tokio::task::JoinHandle<()>,
     /// A message that `peek_error` read while it looked for a refusal.
     held: Option<WatchResponse>,
-    /// The caught-up bookmarks that `next` set aside.
-    caught: Vec<WatchResponse>,
 }
 
 impl Drop for Watcher {
@@ -878,7 +741,6 @@ impl Drop for Watcher {
 
 impl Watcher {
     async fn peek_error(&mut self, within: Duration) -> Option<Result<(), ConnectError>> {
-        // Only an error is consumed; a message stays for the test (it is put back by reading it again below).
         match tokio::time::timeout(within, self.rx.recv()).await {
             Ok(Some(Err(e))) => Some(Err(e)),
             Ok(Some(Ok(m))) => {
@@ -889,66 +751,33 @@ impl Watcher {
         }
     }
 
-    /// The next message within the bound, or None when the stream is quiet or ended. An error is a message. The one
-    /// bookmark that says the stream is caught up is set aside (`caught_up_at`) and not returned: a test about
-    /// the changes need not look for it, and a test about it reads `next_raw`.
+    /// The next message within the bound that is not a bookmark (a message with no item), or None when the stream is quiet
+    /// or ended. An error is a message.
     pub async fn next(&mut self, within: Duration) -> Option<Result<WatchResponse, ConnectError>> {
         let deadline = tokio::time::Instant::now() + within;
         loop {
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            match self.next_raw(left).await {
-                Some(Ok(m)) if m.caught_up => self.caught.push(m),
+            let m = if let Some(m) = self.held.take() {
+                Some(Ok(m))
+            } else {
+                tokio::time::timeout(left, self.rx.recv())
+                    .await
+                    .ok()
+                    .flatten()
+            };
+            match m {
+                Some(Ok(m)) if m.item.as_option().is_none() => {}
                 other => return other,
             }
         }
     }
 
-    /// The caught-up bookmarks that `next` set aside.
-    pub fn caught_up_at(&self) -> &[WatchResponse] {
-        &self.caught
-    }
-
-    /// The next message within the bound, every kind, the caught-up bookmark included.
-    pub async fn next_raw(
-        &mut self,
-        within: Duration,
-    ) -> Option<Result<WatchResponse, ConnectError>> {
-        if let Some(m) = self.held.take() {
-            return Some(Ok(m));
-        }
-        tokio::time::timeout(within, self.rx.recv())
-            .await
-            .ok()
-            .flatten()
-    }
-
-    /// The next message, every kind, which must come within five seconds and must not be an error.
-    pub async fn msg_raw(&mut self) -> WatchResponse {
-        self.next_raw(Duration::from_secs(5))
-            .await
-            .expect("the watch said nothing in five seconds")
-            .expect("the watch ended in an error")
-    }
-
-    /// The next message, which must come within five seconds and must not be an error.
+    /// The next change, which must come within five seconds and must not be an error.
     pub async fn msg(&mut self) -> WatchResponse {
         self.next(Duration::from_secs(5))
             .await
             .expect("the watch said nothing in five seconds")
             .expect("the watch ended in an error")
-    }
-
-    /// The next message, which must come within five seconds and must be an error.
-    pub async fn error(&mut self) -> ConnectError {
-        self.next(Duration::from_secs(5))
-            .await
-            .expect("the watch said nothing in five seconds")
-            .expect_err("the watch said a message, not an error")
-    }
-
-    /// True when the stream says nothing within `within`.
-    pub async fn quiet(&mut self, within: Duration) -> bool {
-        self.next(within).await.is_none()
     }
 }
 
@@ -1057,4 +886,18 @@ pub fn revocation(kind: &str, target: &str, reason: &str) -> Vec<u8> {
         ..Default::default()
     }
     .encode_to_vec()
+}
+
+/// The facts of one action.
+pub fn facts_of(events: &[AuditEvent], action: &str) -> Vec<AuditEvent> {
+    events
+        .iter()
+        .filter(|e| e.action == action)
+        .cloned()
+        .collect()
+}
+
+/// The names of the local documents, for a test that sweeps them.
+pub fn local_segments() -> Vec<&'static str> {
+    LOCAL.iter().map(|(s, _)| *s).collect()
 }

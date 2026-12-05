@@ -3631,6 +3631,7 @@ dependencies = [
  "atoom-common 0.15.0",
  "atoom-signed",
  "atoom-socket 0.15.0",
+ "atoom-source",
  "atoom-source-credential",
  "atoom-source-file",
  "atoom-store",
