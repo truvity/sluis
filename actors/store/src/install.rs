@@ -57,6 +57,11 @@ pub struct Driver {
     pub port: &'static str,
     pub name: &'static str,
     pub runtimes: &'static [Runtime],
+    /// Whether an acknowledged write survives a crash and a failover (`strict`), as the driver declares in its `Capabilities`;
+    /// false for a source driver, which keeps no write. The durable and the temp class take a strict driver only (ADR 0005,
+    /// "Drivers"; ADR 0066): at start store@ asks the temp driver and the block the durable one, and this table says the same
+    /// offline.
+    pub strict: bool,
 }
 
 const ALL: &[Runtime] = &[Runtime::BareMetal, Runtime::Serverless, Runtime::Kubernetes];
@@ -68,21 +73,25 @@ pub const DRIVERS: &[Driver] = &[
         port: "config_source",
         name: "file",
         runtimes: ALL,
+        strict: false,
     },
     Driver {
         port: "secret_source",
         name: "credential",
         runtimes: BARE_METAL,
+        strict: false,
     },
     Driver {
         port: "durable",
         name: "rqlite",
         runtimes: BARE_METAL,
+        strict: true,
     },
     Driver {
         port: "temp",
         name: "rqlite",
         runtimes: BARE_METAL,
+        strict: true,
     },
 ];
 
@@ -104,6 +113,11 @@ pub fn check_drivers(b: &Bootstrap, i: Installation) -> Vec<Check> {
             // The bootstrap file refuses a driver the table does not list, so a port always finds its row; a port
             // that did not would be a defect of the table, and the check says so rather than pass it.
             match declared(port, &d.driver) {
+                Some(row) if matches!(*port, "durable" | "temp") && !row.strict => Check::fail(
+                    "installation",
+                    &path,
+                    format!("the driver is lossy; the {port} class needs a strict store"),
+                ),
                 Some(row) if row.runtimes.contains(&i.runtime) => Check::ok("installation", &path),
                 Some(_) => Check::fail(
                     "installation",
@@ -176,5 +190,24 @@ mod tests {
             let e = Bootstrap::parse(&EXAMPLE.replacen(from, to, 1)).unwrap_err();
             assert!(e.0.starts_with(&format!("{path}: ")), "{e}");
         }
+    }
+
+    /// The durable and the temp class take a strict driver only: every driver the table accepts there is strict, so the local
+    /// installation passes, and a lossy row would fail at its `driver` field.
+    #[test]
+    fn the_durable_and_temp_classes_take_a_strict_driver_only() {
+        for d in DRIVERS {
+            if matches!(d.port, "durable" | "temp") {
+                assert!(d.strict, "{} {}", d.port, d.name);
+            }
+        }
+        let b = Bootstrap::parse(EXAMPLE).unwrap();
+        let checks = check_drivers(
+            &b,
+            Installation {
+                runtime: Runtime::BareMetal,
+            },
+        );
+        assert!(checks.iter().all(|c| c.result == "ok"), "{checks:?}");
     }
 }

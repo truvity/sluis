@@ -6,19 +6,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, bail};
+use atoom_blocks_state::atoom::state::v1alpha1::StateServiceExt as _;
+use atoom_blocks_state::{Binding, ConfigBinding, Options, StartError, StateBlock, start};
 use clap::{Arg, Command};
 use connectrpc::Router;
+use connectrpc::error::ErrorCode;
 use sluis_kit::cli::{Commands, Flags, Refused, Usage, shutdown_signal};
-use sluis_kit::{Allow, ServerConfig, dial};
+use sluis_kit::{Allow, Client, ServerConfig, dial};
+use sluis_proto::atoom::store::v1alpha1::{CapabilitiesRequest, Durability, ItemServiceClient};
 use sluis_proto::sluis::store::v2alpha1::StoreServiceExt as _;
 
-use crate::audit::EmitterSink;
+use crate::audit::{Auditor, EmitterSink};
 use crate::bootstrap::Bootstrap;
-use crate::config::{self, ConfigSnapshot, Loader};
-use crate::engine::DriverEngine;
+use crate::bridge::Bridge;
+use crate::config;
+use crate::config::rules::SetRules;
 use crate::grant::KeyOpener;
-use crate::secret::SourceSecrets;
-use crate::service::{Deps, Service};
+use crate::host::{self, AuditEvents, Clock, SluisRules, SluisValues};
 
 /// The deadline of a call that carries none (contracts.md "Every call").
 const DEFAULT_DEADLINE: Duration = Duration::from_secs(30);
@@ -201,6 +205,87 @@ async fn unreachable(wanted: &[(String, PathBuf)]) -> Vec<String> {
     out
 }
 
+/// Refuses a temp binding whose driver declares `lossy` (ADR 0005, "Drivers"; ADR 0066): a temp kind holds rotation state,
+/// leases and replay guards, and a lost acknowledged write would bring back a rotated token. The block refuses a lossy durable
+/// binding itself. A driver from before `Capabilities` (it answers unimplemented) declares nothing, and is taken as it was.
+async fn temp_is_strict(temp: &Client) -> anyhow::Result<()> {
+    let caps = ItemServiceClient::new(temp.transport(), temp.config())
+        .capabilities(CapabilitiesRequest::default())
+        .await;
+    match caps {
+        Ok(r) => {
+            let r = r.into_owned();
+            if r.durability.as_known() == Some(Durability::DURABILITY_LOSSY) {
+                return Err(Refused(format!(
+                    "temp: the store {:?} declares lossy durability; the temp class needs a strict store",
+                    r.store
+                ))
+                .into());
+            }
+            Ok(())
+        }
+        Err(e) if e.code == ErrorCode::Unimplemented => Ok(()),
+        Err(e) => bail!(
+            "temp: the driver did not answer Capabilities ({})",
+            e.code.as_str()
+        ),
+    }
+}
+
+/// The options of the block for the boundary of `b`: the declarations of sluis and audit, sluis's hooks and the four bindings of
+/// the bootstrap file.
+fn options(
+    b: &Bootstrap,
+    key: &Path,
+    audit: &Arc<Auditor<EmitterSink>>,
+    clock: &Clock,
+) -> anyhow::Result<Options> {
+    let publishers = host::publishers(b).map_err(Refused)?;
+    let drivers = b
+        .destinations()
+        .into_iter()
+        .map(|(port, d)| (port, d.driver.clone()))
+        .collect();
+    let block_clock = Arc::clone(clock);
+    let mut o = Options::new(
+        b.boundary.clone(),
+        SluisRules::new(
+            b.boundary.clone(),
+            KeyOpener::new(&dial(key)),
+            Arc::clone(clock),
+        ),
+        host::identify,
+    )
+    .values(SluisValues)
+    .config_set(SetRules::new(b.boundary.clone()))
+    .events(AuditEvents::new(
+        b.boundary.clone(),
+        drivers,
+        Arc::clone(audit),
+    ))
+    .clock(move || block_clock())
+    .durable(Binding::new(dial(&b.durable.socket)))
+    .temp(Binding::new(dial(&b.temp.socket)))
+    .config(ConfigBinding::new(
+        dial(&b.config_source.socket),
+        publishers,
+    ))
+    .secrets(dial(&b.secret_source.socket));
+    for d in host::declarations().map_err(|e| anyhow::anyhow!("declarations: {e}"))? {
+        o = o.declare(d);
+    }
+    Ok(o)
+}
+
+/// Whether a refused start is one a later attempt may pass: a store or a config source that did not answer yet.
+fn transient(e: &StartError) -> bool {
+    match e {
+        StartError::Store { .. } => true,
+        StartError::Config(c) => c.unreachable,
+        _ => false,
+    }
+}
+
 /// `store`.
 pub struct Store;
 
@@ -231,21 +316,10 @@ impl Commands for Store {
         if let Some(w) = key_warning(&p.key).await {
             tracing::warn!("{w}");
         }
+        temp_is_strict(&dial(&b.temp.socket)).await?;
 
-        // The signed config, loaded as one snapshot. A cold start refuses on any failure.
-        let left = deadline.saturating_duration_since(Instant::now());
-        let loader = Loader::start(&dial(&b.config_source.socket), &b, left)
-            .await
-            .map_err(|e| anyhow::anyhow!("config: {e}"))?;
-
-        let svc = Service::new(Deps {
-            boundary: b.boundary.clone(),
-            durable: DriverEngine::new(&dial(&b.durable.socket), "durable"),
-            temp: DriverEngine::new(&dial(&b.temp.socket), "temp"),
-            grants: KeyOpener::new(&dial(&p.key)),
-            config: Arc::clone(&loader) as Arc<dyn ConfigSnapshot>,
-            secrets: Arc::new(SourceSecrets::new(&dial(&b.secret_source.socket))),
-            audit: EmitterSink(sluis_audit::Emitter::new(sluis_audit::Config {
+        let audit = Arc::new(Auditor::new(EmitterSink(sluis_audit::Emitter::new(
+            sluis_audit::Config {
                 actor: "store".into(),
                 boundary: b.boundary.clone(),
                 release: sluis_version::VERSION.into(),
@@ -253,30 +327,29 @@ impl Commands for Store {
                 // store@ has no pseudonym rule: it names no person.
                 key_socket: None,
                 now: None,
-            })?),
-            clock: Arc::new(SystemTime::now),
-        });
-        svc.announce_start(
-            b.destinations()
-                .into_iter()
-                .map(|(port, d)| (port, d.driver.clone()))
-                .collect(),
-            loader.snapshot().summaries(),
-        )
-        .await;
-        let svc = Arc::new(svc);
-        // A changed document reloads the whole set; a bad one keeps the snapshot in force.
-        let reloading = tokio::spawn({
-            let (loader, svc) = (Arc::clone(&loader), Arc::clone(&svc));
-            async move {
-                config::reload::run(loader, |outcome| {
-                    let svc = Arc::clone(&svc);
-                    async move { svc.announce_reload(&outcome).await }
-                })
-                .await;
+            },
+        )?)));
+        let clock: Clock = Arc::new(SystemTime::now);
+
+        // The block, with the signed config loaded as one snapshot. A cold start refuses on any failure; a store or a source
+        // that does not answer yet is tried again until start_timeout.
+        let block: StateBlock = loop {
+            match Box::pin(start(options(&b, &p.key, &audit, &clock)?)).await {
+                Ok(block) => break block,
+                Err(e) if transient(&e) && Instant::now() < deadline => {
+                    tracing::warn!("state block not started yet: {e}");
+                    tokio::time::sleep(REACH_PAUSE).await;
+                }
+                Err(e) => return Err(Refused(format!("state block: {e}")).into()),
             }
-        });
-        let router = svc.register(Router::new());
+        };
+        let reloader = block.config();
+        let block = Arc::new(block);
+        // A changed document reloads the whole set; a bad one keeps the snapshot in force (the events hook reports both).
+        let reloading = reloader.map(|r| tokio::spawn(async move { r.run().await }));
+        // The block's own service, and the bridge onto it until ADR 0066 step S6.
+        let router = Arc::clone(&block).register(Router::new());
+        let router = Arc::new(Bridge::new(block)).register(router);
         let served = sluis_kit::serve(
             ServerConfig {
                 actor: "store",
@@ -291,7 +364,9 @@ impl Commands for Store {
             shutdown_signal(),
         )
         .await;
-        reloading.abort();
+        if let Some(r) = reloading {
+            r.abort();
+        }
         served
     }
 
@@ -465,11 +540,11 @@ fn set_loads(checks: &[config::offline::Check]) -> bool {
 /// The settings of the bootstrap file and of the accepted documents, in that order.
 fn explained(
     b: &Bootstrap,
-    docs: &[config::snapshot::Document],
+    docs: &[config::offline::Document],
 ) -> anyhow::Result<Vec<config::explain::Group>> {
     let mut groups = config::explain::bootstrap_groups(b, sluis_version::VERSION);
     for d in docs {
-        let g = config::explain::document_group(d, b).map_err(anyhow::Error::msg)?;
+        let g = config::explain::document_group(d).map_err(anyhow::Error::msg)?;
         // A document that sets nothing (an `ExchangeTrust` that trusts no issuer) has nothing to explain.
         if !g.settings.is_empty() {
             groups.push(g);

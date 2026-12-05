@@ -1,6 +1,6 @@
 [package]
 name = "store"
-description = "store@: the only holder of storage credentials; the generic store service, its rules, TTL and grant check (ADR 0005)."
+description = "store@: the only holder of storage credentials; the host of atoom's state block with sluis's rules in its hooks (ADR 0005, ADR 0066)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -26,13 +26,16 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 atoom-common.workspace = true
-# atoom's state block, which store@ hosts from step S3 of ADR 0066: store@'s config rules are its config-set hook
-# (src/config/rules.rs).
+# atoom's state block, which store@ hosts in process (ADR 0066): sluis's rules are its hooks (src/host.rs, src/config/rules.rs),
+# and atoom's signed-document crate verifies a document for `sluis config explain`.
 atoom-blocks-state.workspace = true
+atoom-signed.workspace = true
 aws-lc-rs = "1"
 base64 = "0.23"
 buffa = { version = "=0.9.2", features = ["json"] }
 buffa-types = { version = "=0.9.2", features = ["json"] }
+# The body a request of the bridge is decoded from (src/bridge.rs), as connectrpc's handlers take it.
+bytes = "1"
 clap = { version = "4", features = ["derive", "string"] }
 # The reader of the `file` config source, which `store check --validate` reads a directory with, so that the offline
 # check reads exactly what the driver would serve (ADR 0012, "The configuration check runs store@'s own rules").
