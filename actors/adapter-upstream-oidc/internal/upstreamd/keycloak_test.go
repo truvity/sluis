@@ -182,7 +182,7 @@ func (k *keycloak) env(t *testing.T) *env {
 		environment: "development", secret: k.secrets["SLUIS_LOCAL_CLIENT_SECRET"],
 		upstream: &configv2alpha1.Upstream{
 			Name: "workforce", Kind: "oidc", Issuer: k.issuer, ClientId: k.clientID,
-			// The local installation's claim (tests/installations/local/config/upstream.yaml): `sub`, the user's id in
+			// The local installation's claim (tests/installations/local/config/upstream.json): `sub`, the user's id in
 			// the realm, never the user name (REQ-SUBJ-044).
 			SubjectClaim: "sub", Scopes: []string{"profile", "email"},
 		},

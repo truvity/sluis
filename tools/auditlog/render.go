@@ -13,9 +13,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"regexp"
-	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -28,7 +25,7 @@ import (
 const (
 	sourcePath = "tests/installations/local/audit/audit-log.yaml"
 	auditPath  = "tests/installations/local/audit/audit-log.json"
-	sluisPath  = "tests/installations/local/config/audit-log.yaml"
+	sluisPath  = "tests/installations/local/config/audit-log.json"
 )
 
 // defaultItem is the id of the one item of an AuditLog, in both kinds.
@@ -38,7 +35,8 @@ const defaultItem = "default"
 type Rendered struct {
 	// Audit is the payload of audit's kind: JSON, the members in a fixed order, a newline at the end.
 	Audit []byte
-	// Sluis is the payload of sluis's kind: YAML, as the other sources of sluis's config are written.
+	// Sluis is the payload of sluis's kind: JSON in the Protobuf JSON mapping (ADR 0066), as the other sources of sluis's
+	// config are written, the members in a fixed order and a newline at the end.
 	Sluis []byte
 	// Log is the source's item, as audit's message.
 	Log *configv1alpha1.AuditLog
@@ -83,40 +81,34 @@ func Render(source []byte) (*Rendered, error) {
 	return &Rendered{Audit: audit.Bytes(), Sluis: sl, Log: al}, nil
 }
 
-// sluisHeader is the comment of the rendered document of sluis's kind.
-const sluisHeader = `# AuditLog: the logs of the boundary, in sluis's kind (sluis.config.v2alpha1.AuditLog). The origin line of a checkpoint is
-# <installation host>/<boundary>/<project>/<kind>/<log> (ADR 0029, "Tiled log").
-# RENDERED from ../audit/audit-log.yaml by ` + "`just auditlog-gen`" + `; do not edit. ` + "`just check-auditlog`" + ` fails while it differs.
-`
-
 // sluisDocument is the projection of audit's AuditLog on sluis's kind: the project, the lock mode, which audit keeps on the
 // bucket, and each log's kind, id and origin. sluis's kind has no scope (the boundary is the scope), no bucket name or
-// driver, no products and no retention: those are read by audit's writer only.
+// driver, no products and no retention: those are read by audit's writer only. A signed config payload is JSON and has no
+// comment, so the document does not say that it is rendered: it is rendered from ../audit/audit-log.yaml by `just
+// auditlog-gen` and is not edited by hand; `just check-auditlog` fails while it differs.
 func sluisDocument(al *configv1alpha1.AuditLog) ([]byte, error) {
-	var b strings.Builder
-	b.WriteString(sluisHeader)
-	b.WriteString("default:\n")
-	fmt.Fprintf(&b, "  project: %s\n", scalar(al.GetProject()))
-	fmt.Fprintf(&b, "  lock_mode: %s\n", scalar(al.GetBucket().GetLockMode()))
-	b.WriteString("  logs:\n")
+	type log struct {
+		Kind   string `json:"kind"`
+		ID     string `json:"id"`
+		Origin string `json:"origin"`
+	}
+	type item struct {
+		Project  string `json:"project"`
+		LockMode string `json:"lock_mode"`
+		Logs     []log  `json:"logs"`
+	}
+	it := item{Project: al.GetProject(), LockMode: al.GetBucket().GetLockMode(), Logs: []log{}}
 	for _, l := range al.GetLogs() {
-		fmt.Fprintf(&b, "    - { kind: %s, id: %s, origin: %s }\n", scalar(l.GetKind()), scalar(l.GetId()), scalar(l.GetOrigin()))
+		it.Logs = append(it.Logs, log{Kind: l.GetKind(), ID: l.GetId(), Origin: l.GetOrigin()})
 	}
-	return []byte(b.String()), nil
-}
-
-// plain is a value that YAML reads as the same string when it is written bare, in a block or in a flow mapping.
-var plain = regexp.MustCompile(`^[a-z][a-z0-9._/-]*$`)
-
-// scalar writes a string as a YAML scalar: bare when that reads back as the same string, and otherwise as a JSON string,
-// which YAML reads as a double-quoted scalar.
-func scalar(s string) string {
-	if plain.MatchString(s) && !reserved[s] {
-		return s
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(struct {
+		Default item `json:"default"`
+	}{it}); err != nil {
+		return nil, err
 	}
-	q, _ := json.Marshal(s)
-	return string(q)
+	return b.Bytes(), nil
 }
-
-// reserved are the bare words that the strict profile reads as something other than a string.
-var reserved = map[string]bool{"true": true, "false": true, "null": true, "yes": true, "no": true, "on": true, "off": true}

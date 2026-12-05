@@ -33,7 +33,7 @@ const (
 )
 
 // scopeEither: the tenant-scoped kinds whose items may also name no tenant (atoom record 0030, SCOPE_EITHER). The registry row
-// says `boundary+tenant`; store@ accepts the tenant `-` for these three only (actors/store/src/service.rs). Listed here so a
+// says `boundary+tenant`; the state block accepts an empty tenant, kept as `-`, for these three only (atoom record 0030). Listed here so a
 // reviewer sees each one.
 var scopeEither = map[string]string{
 	// kinds.yaml, notes: the boundary purposes (grant, cookie, mac, data) are wraps at tenant `-`.

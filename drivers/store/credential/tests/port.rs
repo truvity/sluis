@@ -69,11 +69,12 @@ fn credential(dir: &Path, name: &str, mode: u32) {
 }
 
 /// verifies: REQ-DATA-112
+/// The name is the one store@ reads: `<segment>--<id>`, the derived name of the state block (ADR 0066).
 #[tokio::test]
 async fn store_reads_a_secret_and_no_refusal_carries_it() {
     let (creds, s) = (credentials(), tempfile::tempdir().unwrap());
     let sock = s.path().join("secret-source.sock");
-    credential(creds.path(), "upstream-workforce", 0o400);
+    credential(creds.path(), "upstream-secret--workforce", 0o400);
     credential(creds.path(), "too-open", 0o644);
     let stop = serve(&sock, creds.path(), "store");
     up(&sock).await;
@@ -94,13 +95,16 @@ async fn store_reads_a_secret_and_no_refusal_carries_it() {
             ..Default::default()
         })
     };
-    let got = read("upstream-workforce", "").await.unwrap().into_owned();
+    let got = read("upstream-secret--workforce", "")
+        .await
+        .unwrap()
+        .into_owned();
     assert_eq!(got.data, SECRET);
     assert!(
         !String::from_utf8_lossy(got.version.as_bytes()).contains("tr0ub4dor"),
         "the label shows the value"
     );
-    let again = read("upstream-workforce", &got.version)
+    let again = read("upstream-secret--workforce", &got.version)
         .await
         .unwrap()
         .into_owned();
@@ -109,7 +113,7 @@ async fn store_reads_a_secret_and_no_refusal_carries_it() {
     for (name, code, reason) in [
         ("nothing", ErrorCode::NotFound, "absent"),
         (
-            "../upstream-workforce",
+            "../upstream-secret--workforce",
             ErrorCode::InvalidArgument,
             "schema",
         ),
@@ -128,7 +132,7 @@ async fn store_reads_a_secret_and_no_refusal_carries_it() {
 
     let w = c
         .watch(SourceWatchRequest {
-            name: "upstream-workforce".into(),
+            name: "upstream-secret--workforce".into(),
             ..Default::default()
         })
         .await;
@@ -143,14 +147,14 @@ async fn a_caller_that_is_not_store_gets_no_secret() {
     for caller in ["policy", "key", "writer", "exchange"] {
         let (creds, s) = (credentials(), tempfile::tempdir().unwrap());
         let sock = s.path().join("secret-source.sock");
-        credential(creds.path(), "upstream-workforce", 0o400);
+        credential(creds.path(), "upstream-secret--workforce", 0o400);
         let stop = serve(&sock, creds.path(), caller);
         up(&sock).await;
         let client = dial(&sock);
         let c = SourceServiceClient::new(client.transport(), client.config());
         let e = c
             .read(ReadRequest {
-                name: "upstream-workforce".into(),
+                name: "upstream-secret--workforce".into(),
                 ..Default::default()
             })
             .await
@@ -244,7 +248,7 @@ fn a_credentials_directory_that_others_can_write_is_not_served() {
 #[tokio::test]
 async fn the_atoom_driver_smoke_one_read_through_the_guarded_socket() {
     let (creds, s) = (credentials(), tempfile::tempdir().unwrap());
-    credential(creds.path(), "upstream-workforce", 0o400);
+    credential(creds.path(), "upstream-secret--workforce", 0o400);
     let sock = s.path().join("secret-source.sock");
     let stop = serve(&sock, creds.path(), "store");
     up(&sock).await;
@@ -252,7 +256,7 @@ async fn the_atoom_driver_smoke_one_read_through_the_guarded_socket() {
     let c = SourceServiceClient::new(client.transport(), client.config());
     let got = c
         .read(ReadRequest {
-            name: "upstream-workforce".into(),
+            name: "upstream-secret--workforce".into(),
             ..Default::default()
         })
         .await

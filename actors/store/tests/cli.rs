@@ -177,3 +177,60 @@ fn serve_refuses_to_start_when_a_driver_does_not_come_up() {
     );
     assert!(!sock.exists(), "nothing was served");
 }
+
+/// A temp store holds rotation state, leases and replay guards: `serve` refuses a temp binding whose driver declares `lossy`
+/// durability before it starts the block (ADR 0005, "Drivers"; ADR 0066), names the binding and the store, and serves
+/// nothing. The block refuses a lossy durable binding itself; the temp class is store@'s own check (`run.rs`,
+/// `temp_is_strict`), reached here through the executable because it is not public.
+#[test]
+fn serve_refuses_a_temp_store_that_declares_lossy_durability() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = LOCAL.replace("start_timeout: 30s", "start_timeout: 5s");
+    let mut _listeners = Vec::new();
+    for name in ["config-source", "secret-source", "durable"] {
+        let sock = dir.path().join(format!("{name}.sock"));
+        text = text.replace(
+            &format!("/run/sluis/store/dev/{name}.sock"),
+            sock.to_str().unwrap(),
+        );
+        _listeners.push(UnixListener::bind(&sock).unwrap());
+    }
+    // The temp port is atoom's memory store, which declares lossy durability.
+    let temp = dir.path().join("temp.sock");
+    text = text.replace("/run/sluis/store/dev/temp.sock", temp.to_str().unwrap());
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let served = temp.clone();
+    rt.spawn(async move {
+        atoom_store_memory::MemoryEngine::new()
+            .serve(&served, std::future::pending())
+            .await
+    });
+    for _ in 0..300 {
+        if temp.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let transport = dir.path().join("emit.sock");
+    _listeners.push(UnixListener::bind(&transport).unwrap());
+    let file = write_bootstrap(dir.path(), &text, 0o600);
+    let sock = dir.path().join("store.sock");
+    let o = store(&[
+        "serve",
+        "--bootstrap",
+        &file,
+        "--socket",
+        sock.to_str().unwrap(),
+        "--key-socket",
+        dir.path().join("no-key.sock").to_str().unwrap(),
+        "--transport-socket",
+        transport.to_str().unwrap(),
+    ]);
+    let err = stderr(&o);
+    assert_eq!(o.status.code(), Some(3), "{err}");
+    assert!(
+        err.contains("temp: the store \"memory\" declares lossy durability"),
+        "{err}"
+    );
+    assert!(!sock.exists(), "nothing was served");
+}

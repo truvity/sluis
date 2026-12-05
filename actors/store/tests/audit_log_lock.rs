@@ -1,47 +1,70 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
-//! The lock mode of an `AuditLog` is declared and is one of the three of ADR 0029 "Lock modes".
+//! The lock mode of an `AuditLog` is declared and is one of the three of ADR 0029 "Lock modes": the block reads the document
+//! into the kind's message, whose rules hold the word (proto/sluis/config/v2alpha1/config.proto), and the offline check says
+//! which mode a set that passes runs with.
 
 mod config_support;
 
-use buffa::Message as _;
-use config_support::LOCAL;
-use sluis_proto::sluis::config::v2alpha1 as pb;
-use store::config::payload;
+use config_support::{Pipeline, bootstrap, local, put, write_local};
+use store::config::offline::{self, Check};
 
-fn audit_log() -> &'static str {
-    LOCAL.iter().find(|(s, _)| *s == "audit-log").unwrap().1
+/// The checks of the local set with the `AuditLog` document whose `lock_mode` is `mode` (None: no `lock_mode` at all).
+fn checks(mode: Option<serde_json::Value>) -> Vec<Check> {
+    let dir = tempfile::tempdir().unwrap();
+    let p = Pipeline::new("publisher-1");
+    write_local(dir.path(), &p, 1);
+    let mut v: serde_json::Value = serde_json::from_str(local("audit-log")).unwrap();
+    assert_eq!(v["default"]["lock_mode"], "none", "the fixture changed");
+    match mode {
+        Some(m) => v["default"]["lock_mode"] = m,
+        None => {
+            v["default"].as_object_mut().unwrap().remove("lock_mode");
+        }
+    }
+    put(
+        dir.path(),
+        "audit-log",
+        &p.sign("audit-log", &serde_json::to_vec(&v).unwrap(), 1),
+    );
+    offline::load_dir(dir.path(), &bootstrap(vec![p.publisher(&[])]), false).0
 }
 
-fn decode(text: &str) -> Result<pb::AuditLog, String> {
-    let k = sluis_registry::kind_by_name("AuditLog").unwrap();
-    let items = payload::decode(k, text.as_bytes()).map_err(|e| e.0)?;
-    Ok(pb::AuditLog::decode_from_slice(&items[0].1).unwrap())
+fn audit_log_check(c: &[Check]) -> &Check {
+    c.iter()
+        .find(|c| c.name == "document" && c.path == "AuditLog")
+        .unwrap()
 }
 
-/// The log store is a blob store with an explicit lock mode: each of the three is taken as written, and a document
-/// with none, an empty one, another word or another case is no `AuditLog`.
+/// The log store is a blob store with an explicit lock mode: each of the three is taken as written and reported, and a
+/// document with none, an empty one, another word, another case or another type is no `AuditLog`.
 ///
-/// verifies: REQ-AUDIT-008
+/// verifies: REQ-AUDIT-008, REQ-AUDIT-028
 #[test]
 fn an_audit_log_declares_its_lock_mode_as_none_removable_or_compliance() {
-    let doc = audit_log();
-    assert!(
-        doc.contains("lock_mode: none"),
-        "the fixture changed: {doc}"
-    );
     for mode in ["none", "removable", "compliance"] {
-        let got = decode(&doc.replace("lock_mode: none", &format!("lock_mode: {mode}"))).unwrap();
-        assert_eq!(got.lock_mode, mode);
+        let c = checks(Some(mode.into()));
+        assert_eq!(audit_log_check(&c).result, "ok", "{mode}: {c:?}");
+        let lock = c.iter().find(|c| c.name == offline::LOCK_MODE).unwrap();
+        assert_eq!(lock.rule, mode);
     }
     for bad in [
-        "lock_mode: \"\"",
-        "lock_mode: governance",
-        "lock_mode: Compliance",
-        "lock_mode: true",
+        Some("".into()),
+        Some("governance".into()),
+        Some("Compliance".into()),
+        Some(true.into()),
+        None,
     ] {
-        let e = decode(&doc.replace("lock_mode: none", bad)).unwrap_err();
-        assert!(e.contains("lock_mode"), "{bad}: {e}");
+        let c = checks(bad.clone());
+        let doc = audit_log_check(&c);
+        assert_eq!(doc.result, "fail", "{bad:?}: {c:?}");
+        assert!(
+            doc.rule.contains("default"),
+            "{bad:?}: the rule names the item: {}",
+            doc.rule
+        );
+        assert!(
+            !c.iter().any(|c| c.name == offline::LOCK_MODE),
+            "{bad:?}: a refused set reports no lock mode"
+        );
     }
-    let e = decode(&doc.replace("  lock_mode: none\n", "")).unwrap_err();
-    assert!(e.contains("lock_mode"), "no lock mode: {e}");
 }

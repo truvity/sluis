@@ -24,7 +24,7 @@ pub struct AuditEvent {
     /// its `seq` and the SHA-384 of its payload. One object with a member for each kind, not a string joined from
     /// them, because a record string holds 1024 bytes and a set of documents does not. There is one document of a
     /// kind, so the object has at most as many members as there are config kinds. Empty for every other fact.
-    pub documents: Vec<crate::config::Summary>,
+    pub documents: Vec<atoom_blocks_state::hooks::Loaded>,
     /// `metadata.correlation_uid`: the correlation id of the call being served, when there is one.
     pub correlation_id: Option<String>,
 }
@@ -162,13 +162,13 @@ impl EmitterSink {
 
 /// The documents of a fact as one object: `{"<Kind>": {"seq": n, "sha384": "<hex>"}}`. `seq` is below 2^53 (the
 /// signed-config rule), so it is a JSON number the record takes.
-fn documents_object(documents: &[crate::config::Summary]) -> serde_json::Value {
+fn documents_object(documents: &[atoom_blocks_state::hooks::Loaded]) -> serde_json::Value {
     serde_json::Value::Object(
         documents
             .iter()
             .map(|d| {
                 (
-                    d.kind.to_owned(),
+                    d.kind.clone(),
                     serde_json::json!({ "seq": d.seq, "sha384": d.sha384 }),
                 )
             })
@@ -335,11 +335,11 @@ mod tests {
     /// bytes, which ten documents already pass.
     #[tokio::test]
     async fn the_fact_naming_every_config_kind_is_one_record_the_emitter_takes() {
-        let documents: Vec<crate::config::Summary> = sluis_registry::kinds()
+        let documents: Vec<atoom_blocks_state::hooks::Loaded> = sluis_registry::kinds()
             .iter()
             .filter(|k| k.class == sluis_registry::Class::Config)
-            .map(|k| crate::config::Summary {
-                kind: k.name,
+            .map(|k| atoom_blocks_state::hooks::Loaded {
+                kind: k.name.to_owned(),
                 seq: (1 << 53) - 1,
                 sha384: "f".repeat(96),
             })

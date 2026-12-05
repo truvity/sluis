@@ -1,6 +1,5 @@
-//! What the config tests share: a pipeline that signs documents with a key made for the test, the
-//! `file` driver served on a socket in a temporary directory, and the local installation's
-//! config sources.
+//! What the config tests share: a pipeline that signs documents with a key made for the test, and the local
+//! installation's config documents.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)] // each test file uses some of it
 
 use std::path::{Path, PathBuf};
@@ -11,7 +10,6 @@ use aws_lc_rs::signature::{ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair, KeyPai
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::json;
-use sluis_kit::{Allow, Identities, ServerConfig};
 use store::bootstrap::{Bootstrap, Destination, Publisher};
 
 /// The prefix of a P-384 SubjectPublicKeyInfo (RFC 5480), before the 97-byte point.
@@ -20,55 +18,142 @@ const SPKI_PREFIX: [u8; 23] = [
     0x81, 0x04, 0x00, 0x22, 0x03, 0x62, 0x00,
 ];
 
-/// The config sources of the local installation, by kind segment.
-pub const LOCAL: [(&str, &str); 12] = [
+/// The config documents of the local installation, by kind segment: one of every config kind of the registry (the block
+/// loads every config kind, and `{}` is a kind the boundary does not configure), in the order of the declarations. The
+/// items kinds are JSON in the Protobuf JSON mapping; `Policy` and `RegulatedPartyPolicy` are Cedar texts and
+/// `GrantVocabulary` is YAML, each the opaque payload of its one item.
+pub const LOCAL: [(&str, &str); 33] = [
     (
         "boundary",
-        include_str!("../../../../tests/installations/local/config/boundary.yaml"),
+        include_str!("../../../../tests/installations/local/config/boundary.json"),
+    ),
+    (
+        "trust-anchors",
+        include_str!("../../../../tests/installations/local/config/trust-anchors.json"),
+    ),
+    (
+        "regulated-party",
+        include_str!("../../../../tests/installations/local/config/regulated-party.json"),
     ),
     (
         "key-plan",
-        include_str!("../../../../tests/installations/local/config/key-plan.yaml"),
+        include_str!("../../../../tests/installations/local/config/key-plan.json"),
+    ),
+    (
+        "tunables",
+        include_str!("../../../../tests/installations/local/config/tunables.json"),
+    ),
+    (
+        "front-host",
+        include_str!("../../../../tests/installations/local/config/front-host.json"),
+    ),
+    (
+        "usage-emitter",
+        include_str!("../../../../tests/installations/local/config/usage-emitter.json"),
+    ),
+    (
+        "upstream",
+        include_str!("../../../../tests/installations/local/config/upstream.json"),
+    ),
+    (
+        "integration",
+        include_str!("../../../../tests/installations/local/config/integration.json"),
+    ),
+    (
+        "log-settings",
+        include_str!("../../../../tests/installations/local/config/log-settings.json"),
+    ),
+    (
+        "retention",
+        include_str!("../../../../tests/installations/local/config/retention.json"),
     ),
     (
         "token-lifetime",
-        include_str!("../../../../tests/installations/local/config/token-lifetime.yaml"),
+        include_str!("../../../../tests/installations/local/config/token-lifetime.json"),
     ),
     (
-        "grant-vocabulary",
-        include_str!("../../../../tests/installations/local/config/grant-vocabulary.yaml"),
+        "sign-in-methods",
+        include_str!("../../../../tests/installations/local/config/sign-in-methods.json"),
     ),
     (
         "policy",
         include_str!("../../../../tests/installations/local/config/policy.cedar"),
     ),
     (
-        "audit-log",
-        include_str!("../../../../tests/installations/local/config/audit-log.yaml"),
+        "regulated-party-policy",
+        include_str!("../../../../tests/installations/local/config/regulated-party-policy.cedar"),
     ),
     (
-        "audit-catalogue",
-        include_str!("../../../../tests/installations/local/config/audit-catalogue.yaml"),
+        "grant-vocabulary",
+        include_str!("../../../../tests/installations/local/config/grant-vocabulary.yaml"),
     ),
     (
-        "upstream",
-        include_str!("../../../../tests/installations/local/config/upstream.yaml"),
+        "client-document-gate",
+        include_str!("../../../../tests/installations/local/config/client-document-gate.json"),
+    ),
+    (
+        "client-template",
+        include_str!("../../../../tests/installations/local/config/client-template.json"),
     ),
     (
         "installation-client",
-        include_str!("../../../../tests/installations/local/config/installation-client.yaml"),
+        include_str!("../../../../tests/installations/local/config/installation-client.json"),
+    ),
+    (
+        "branding",
+        include_str!("../../../../tests/installations/local/config/branding.json"),
+    ),
+    (
+        "first-admin",
+        include_str!("../../../../tests/installations/local/config/first-admin.json"),
+    ),
+    (
+        "break-glass-passkey",
+        include_str!("../../../../tests/installations/local/config/break-glass-passkey.json"),
+    ),
+    (
+        "slack-app",
+        include_str!("../../../../tests/installations/local/config/slack-app.json"),
+    ),
+    (
+        "minter-bounds",
+        include_str!("../../../../tests/installations/local/config/minter-bounds.json"),
     ),
     (
         "exchange-trust",
-        include_str!("../../../../tests/installations/local/config/exchange-trust.yaml"),
+        include_str!("../../../../tests/installations/local/config/exchange-trust.json"),
     ),
     (
-        "front-host",
-        include_str!("../../../../tests/installations/local/config/front-host.yaml"),
+        "pki-profile",
+        include_str!("../../../../tests/installations/local/config/pki-profile.json"),
     ),
     (
-        "sign-in-methods",
-        include_str!("../../../../tests/installations/local/config/sign-in-methods.yaml"),
+        "rate-bound",
+        include_str!("../../../../tests/installations/local/config/rate-bound.json"),
+    ),
+    (
+        "export-destination",
+        include_str!("../../../../tests/installations/local/config/export-destination.json"),
+    ),
+    (
+        "backup-plan",
+        include_str!("../../../../tests/installations/local/config/backup-plan.json"),
+    ),
+    (
+        "meter",
+        include_str!("../../../../tests/installations/local/config/meter.json"),
+    ),
+    (
+        "audit-log",
+        include_str!("../../../../tests/installations/local/config/audit-log.json"),
+    ),
+    (
+        "audit-witnesses",
+        include_str!("../../../../tests/installations/local/config/audit-witnesses.json"),
+    ),
+    (
+        "audit-catalogue",
+        include_str!("../../../../tests/installations/local/config/audit-catalogue.json"),
     ),
 ];
 
@@ -136,6 +221,20 @@ pub fn put(dir: &Path, segment: &str, doc: &[u8]) {
     std::fs::rename(next, dir.join(format!("{segment}.jws"))).unwrap();
 }
 
+/// The local document of the kind with the segment `segment`.
+pub fn local(segment: &str) -> &'static str {
+    LOCAL
+        .iter()
+        .find(|(s, _)| *s == segment)
+        .unwrap_or_else(|| panic!("no local document of {segment}"))
+        .1
+}
+
+/// The publishers the block verifies documents with: the keys of `b`, as store@ gives them to it.
+pub fn publishers(b: &Bootstrap) -> Vec<atoom_signed::Publisher> {
+    store::host::publishers(b).unwrap()
+}
+
 /// Signs every local source at `seq` into `dir`.
 pub fn write_local(dir: &Path, p: &Pipeline, seq: u64) {
     for (segment, text) in LOCAL {
@@ -160,41 +259,4 @@ pub fn bootstrap(publishers: Vec<Publisher>) -> Bootstrap {
         temp: d("temp"),
         publishers,
     }
-}
-
-/// Serves the `file` driver over `dir` on `socket`, with this process as `store`.
-pub fn serve_driver(socket: &Path, dir: &Path) -> tokio::sync::oneshot::Sender<()> {
-    let me = rustix::process::geteuid().as_raw();
-    let ids = Identities::with(0, move |uid| (uid == me).then_some(("store", 0)));
-    let cfg = ServerConfig {
-        actor: "driver-store-file",
-        boundary: "dev".into(),
-        socket: socket.to_path_buf(),
-        mode: 0o600,
-        socket_gid: None,
-        allow: Allow::OwnerOnly("store"),
-        default_deadline: Duration::from_secs(10),
-    };
-    let router =
-        atoom_source_file::service::Service(atoom_source_file::Dir::open(dir).unwrap()).router();
-    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(sluis_kit::serve_with(
-        cfg,
-        router,
-        async move {
-            let _ = rx.await;
-        },
-        ids,
-    ));
-    tx
-}
-
-pub async fn up(socket: &Path) {
-    for _ in 0..300 {
-        if socket.exists() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("no socket");
 }

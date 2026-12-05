@@ -114,7 +114,7 @@ func TestTheFlagsOfCheckCatalogueAreWired(t *testing.T) {
 	if out, ok := run(t, bin, "check-catalogue", "-dist", dist, "-root", root); !ok {
 		t.Fatalf("the catalogue of the tree was refused: %s", out)
 	}
-	altered := catalogueDist(t, treeCatalogue(version, func(d string) string { return strings.Replace(d, `"title":"stop"`, `"title":"stopped"`, 1) }))
+	altered := catalogueDist(t, treeCatalogue(version, func(c *catItem) { c.Schemas[2].JSON = `{"title":"stopped"}` }))
 	if out, ok := run(t, bin, "check-catalogue", "-dist", altered, "-root", root); ok || !strings.Contains(out, "is not the schema of the tree") {
 		t.Errorf("-root is not used: an altered schema passed: %v %s", ok, out)
 	}

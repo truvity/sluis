@@ -8,12 +8,21 @@
 //
 // The publisher key is made at the first run (P-384, a file in -key-dir, mode 0600, never in the repository) and reused
 // by the next, so that a second run signs the same payloads with the same key under a higher `seq`. A source file
-// `<kind>.yaml`, `<kind>.json` or `<kind>.cedar` becomes `<kind>.jws` (signed-config.md, "The document": the file
-// driver reads `<kebab-case kind name>.jws`).
+// `<kind>.json` (JSON in the Protobuf JSON mapping, ADR 0066), `<kind>.cedar` (a policy) or `grant-vocabulary.yaml` becomes
+// `<kind>.jws` (signed-config.md, "The document": the file driver reads `<kebab-case kind name>.jws`). The recipients, the
+// slot map and the subjects are filled into the JSON sources structurally.
 //
 // A source names a test user's account by the placeholder {{sub:<user>}}, and `-subjects` gives the values: the local
 // installation binds its test users by `sub` (REQ-SUBJ-044), and the identity provider makes a user's `sub` when it
 // imports its realm, so the harness reads it there first (tools/harness/upstream-subjects) and this tool fills it in.
+//
+// With -edit it signs nothing and changes the harness's copy of the sources in -config in place, structurally: each -purpose
+// (a JSON object of a KeyPurposePlan) is added to the KeyPlan before the purpose data, and -token-certificate turns the
+// Boundary's token certificate on. The preset `certificate` of the local installation and a board run with the intermediate
+// use it on their copy (deploy/local/local.sh, deploy/boards/prepare.sh):
+//
+//	go run ./tools/harness/sign-config -edit -config .cache/local/config \
+//	    -purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate
 //
 // With -declaration it signs one key revocation declaration with the same publisher key instead (ADR 0041), the file
 // that `sluis key revoke --out` wrote, into -declaration-out, for `sluis key revoke --declaration` on a node:
@@ -37,13 +46,32 @@ func main() {
 	out := flag.String("out", "", "the directory that receives the signed documents <kind>.jws")
 	bootstrapOut := flag.String("bootstrap-out", "", "the path of the bootstrap file to write")
 	kid := flag.String("kid", "publisher-1", "the kid of the publisher key")
-	recipients := flag.String("recipients", "", "a file with the thumbprints of the wrap recipients, one per line (# starts a comment); they replace the empty list of the KeyPlan source")
+	recipients := flag.String("recipients", "", "a file with the thumbprints of the wrap recipients, one per line (# starts a comment); they fill the empty list of the KeyPlan source")
 	subjectsFile := flag.String("subjects", "", "a file with the subjects of the test users, a user and its sub on each line (# starts a comment); each fills the placeholder {{sub:<user>}} of a source")
-	slotMap := flag.String("slot-map", "", "a file with the slot map entries of the nodes, one JSON object per line as key@'s check prints it after \"slot map: \" (# starts a comment); they replace the empty slot map of the KeyPlan source")
+	slotMap := flag.String("slot-map", "", "a file with the slot map entries of the nodes, one JSON object per line as key@'s check prints it after \"slot map: \" (# starts a comment); they fill the empty slot map of the KeyPlan source")
 	seq := flag.Uint64("seq", 0, "the sequence number of every document; 0 is the current time in seconds, which grows with every run")
 	declaration := flag.String("declaration", "", "sign this key revocation declaration (`sluis key revoke --out`) instead of the config sources")
 	declarationOut := flag.String("declaration-out", "", "the path of the signed declaration, with -declaration")
+	edit := flag.Bool("edit", false, "change the copy of the sources in -config in place (-purpose, -token-certificate) and sign nothing")
+	var purposes multi
+	flag.Var(&purposes, "purpose", "with -edit: a KeyPurposePlan as a JSON object, added to the KeyPlan before the purpose data (repeatable)")
+	tokenCert := flag.Bool("token-certificate", false, "with -edit: turn the Boundary's token certificate on")
 	flag.Parse()
+	if *edit {
+		if flag.NArg() != 0 || (len(purposes) == 0 && !*tokenCert) {
+			fmt.Fprintln(os.Stderr, "sign-config: -edit needs -purpose or -token-certificate, and there are no arguments")
+			os.Exit(2)
+		}
+		if err := Edit(*configDir, purposes, *tokenCert); err != nil {
+			fmt.Fprintf(os.Stderr, "sign-config: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(purposes) > 0 || *tokenCert {
+		fmt.Fprintln(os.Stderr, "sign-config: -purpose and -token-certificate go with -edit")
+		os.Exit(2)
+	}
 	if *declaration != "" {
 		signDeclaration(*keyDir, *kid, *seq, *declaration, *declarationOut)
 		return
@@ -90,6 +118,12 @@ func main() {
 	}
 	fmt.Printf("sign-config: %d documents signed as %s with seq %d (%s)\n", len(docs), *kid, n, strings.Join(docs, " "))
 }
+
+// multi is a flag that may be given more than once.
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, " ") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
 // readRecipients reads the thumbprints of a file: one per line, blank lines and # comments left out. A file that
 // holds none lists none.

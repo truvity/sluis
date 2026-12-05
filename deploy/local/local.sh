@@ -19,7 +19,7 @@
 #                            SLUIS_LOCAL_VERSION (the version of the release, 2.0.0-alpha.1, without the v) or
 #                            SLUIS_RELEASE_IMAGES (the release-images.txt of the release, a file or an https URL, which pins
 #                            every image by its digest); SLUIS_IMAGE_PREFIX moves the namespace from ghcr.io/truvity/sluis.
-#                            It also needs SLUIS_RELEASE_CATALOGUE, the audit-catalogue.yaml of the release (a file or an https
+#                            It also needs SLUIS_RELEASE_CATALOGUE, the audit-catalogue.json of the release (a file or an https
 #                            URL), which the harness signs in place of the catalogue of this checkout (release 0.0.0): the
 #                            writer refuses the records of a release newer than its catalogue
 #   SLUIS_LOCAL_SUBNET       the subnet of the project's network (default: a free /24 of 10.99.0.0/16, chosen from the project
@@ -39,7 +39,7 @@
 # the rest waits. Then `up` asks key@ for the thumbprint of its wrapping key (`key check`), keeps it in $state/recipients,
 # signs the KeyPlan again with it, puts the document in the config volume and waits until key@ sees its key in the list.
 # Then it starts everything else. A later `up` of the same run signs the list at once and has one phase. The committed
-# source, tests/installations/local/config/key-plan.yaml, never holds a thumbprint.
+# source, tests/installations/local/config/key-plan.json, never holds a thumbprint.
 #
 # With the preset `certificate`, `up` then hands the boundary's intermediate off (docs/runtimes/local.md, "The hand-off"): the
 # real `sluis key request` against key@, a throwaway root made for the run certifies the request (tools/harness/certifier, which stands in for
@@ -144,18 +144,18 @@ release_version() {
 
 # release_catalogue puts the audit catalogue of the release at $1, in place of the catalogue of this checkout. The emitters of a
 # release report its version in every record, and the writer refuses a record of a release newer than its catalogue
-# (REQ-AUDIT-146); the committed catalogue names 0.0.0. The release ships audit-catalogue.yaml (a file or an https URL in
+# (REQ-AUDIT-146); the committed catalogue names 0.0.0. The release ships audit-catalogue.json (a file or an https URL in
 # SLUIS_RELEASE_CATALOGUE), and the harness signs it here as the operator's pipeline signs it in production. A catalogue for
 # another version than the images' is refused.
 release_catalogue() {
 	local dest=$1 src=${SLUIS_RELEASE_CATALOGUE:-} want got
-	[ -n "$src" ] || { echo "local: SLUIS_LOCAL_IMAGES=release needs SLUIS_RELEASE_CATALOGUE, the audit-catalogue.yaml of the release: the catalogue of this checkout names release 0.0.0, and the writer refuses the records of a newer release" >&2; return 1; }
+	[ -n "$src" ] || { echo "local: SLUIS_LOCAL_IMAGES=release needs SLUIS_RELEASE_CATALOGUE, the audit-catalogue.json of the release: the catalogue of this checkout names release 0.0.0, and the writer refuses the records of a newer release" >&2; return 1; }
 	want=$(release_version) || return 1
 	case "$src" in
 	https://*) curl --fail --silent --show-error --location --output "$dest" "$src" || { echo "local: $src could not be read" >&2; return 1; } ;;
 	*) [ -r "$src" ] || { echo "local: SLUIS_RELEASE_CATALOGUE=$src is not a readable file" >&2; return 1; }; cp "$src" "$dest" ;;
 	esac
-	got=$(sed -nE 's/^  release: *([^ ]+) *$/\1/p' "$dest" | head -n1)
+	got=$(jq -r '.default.release // empty' "$dest" 2>/dev/null) || { echo "local: the catalogue is not the JSON document of an AuditCatalogue" >&2; return 1; }
 	[ "$got" = "$want" ] || { echo "local: the catalogue is for the release '$got', the project runs '$want'" >&2; return 1; }
 }
 
@@ -231,27 +231,19 @@ need_env() {
 # config_source copies the config sources to $state/config. Under the preset `certificate` it adds what only that preset has:
 # the key of the boundary's intermediate in the KeyPlan (the hand-off, below), and the Boundary's switch of the token
 # certificate, which the committed source leaves off as the core does (decision X1 A of 2026-11-18) and the preset turns on,
-# because it runs ca and checks the x5c chain (keyset-check). The committed source is shared with the boards' prepare
-# (deploy/boards/prepare.sh), which signs a plan of its own; a purpose added there would make key@ on a board make a key on
-# its card at the next start, which the board run adds deliberately.
+# because it runs ca and checks the x5c chain (keyset-check). The copy is changed structurally (sign-config -edit), never the
+# committed source, which is shared with the boards' prepare (deploy/boards/prepare.sh), which signs a plan of its own; a
+# purpose added there would make key@ on a board make a key on its card at the next start, which the board run adds deliberately.
 config_source() {
-	local line='    - { purpose: data, algorithm: AES-256-GCM }' t
 	rm -rf "$state/config"
 	mkdir -p "$state/config"
 	cp tests/installations/local/config/* "$state/config/"
 	if [ "$images_mode" = release ]; then
-		release_catalogue "$state/config/audit-catalogue.yaml" || return 1
+		release_catalogue "$state/config/audit-catalogue.json" || return 1
 	fi
 	[ "$preset" = certificate ] || return 0
-	[ "$(grep -cxF -- "$line" "$state/config/key-plan.yaml")" = 1 ] || { echo "local: key-plan.yaml does not hold the line '$line' once; update deploy/local/local.sh" >&2; return 1; }
-	t=$(mktemp)
-	AT=$line NEW='    - { purpose: x509-intermediate, algorithm: ES384, slot: 9c }' awk '$0 == ENVIRON["AT"] { print ENVIRON["NEW"] } { print }' "$state/config/key-plan.yaml" >"$t"
-	cat "$t" >"$state/config/key-plan.yaml"
-	local tenant='  default_tenant: operator'
-	[ "$(grep -cxF -- "$tenant" "$state/config/boundary.yaml")" = 1 ] || { echo "local: boundary.yaml does not hold the line '$tenant' once; update deploy/local/local.sh" >&2; rm -f "$t"; return 1; }
-	AT=$tenant NEW='  token_certificate: true' awk '{ print } $0 == ENVIRON["AT"] { print ENVIRON["NEW"] }' "$state/config/boundary.yaml" >"$t"
-	cat "$t" >"$state/config/boundary.yaml"
-	rm -f "$t"
+	go run ./tools/harness/sign-config -edit -config "$state/config" \
+		-purpose '{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}' -token-certificate
 }
 
 # sign_config signs the config sources, with the recipients of the KeyPlan when the run has learned them.
@@ -280,8 +272,9 @@ prepare() {
 	cp "$state/ca/ca.pem" "$state/ca/leaf.pem" "$state/ca/leaf.key" "$seed/ca/"
 	read_subjects
 	sign_config
-	# The credentials the config documents name: the upstream's client secret from the harness secrets file, and a random
-	# secret for each client of the installation, kept across runs. Nothing is echoed.
+	# The credentials of the items of the config documents, under the names the source derives (ADR 0066: `<segment>--<id>` of
+	# the secret kind): the upstream's client secret from the harness secrets file, and a random secret for each client of the
+	# installation, kept across runs in $state/client-<id>. Nothing is echoed.
 	(
 		set +x
 		umask 077
@@ -290,10 +283,10 @@ prepare() {
 		. "$secrets"
 		set +a
 		[ -n "${SLUIS_LOCAL_CLIENT_SECRET:-}" ] || { echo "local: the secrets file has no SLUIS_LOCAL_CLIENT_SECRET" >&2; exit 1; }
-		printf '%s' "$SLUIS_LOCAL_CLIENT_SECRET" >"$seed/credentials/store/upstream-workforce"
-		for c in client-dev client-example-app; do
-			[ -s "$state/$c" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/$c"
-			cp "$state/$c" "$seed/credentials/store/$c"
+		printf '%s' "$SLUIS_LOCAL_CLIENT_SECRET" >"$seed/credentials/store/upstream-secret--workforce"
+		for c in dev example-app; do
+			[ -s "$state/client-$c" ] || head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/client-$c"
+			cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 		done
 	)
 	chmod -R go-rwx "$state/ca" "$state/publisher" "$seed/credentials"

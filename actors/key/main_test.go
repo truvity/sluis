@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	"go.yaml.in/yaml/v3"
 
 	transportv1alpha1 "github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1"
 	"github.com/truvity/atoom/transport/gen/atoom/transport/v1alpha1/transportv1alpha1connect"
@@ -356,16 +355,16 @@ func TestTheActionTableCoversEveryActionOfKeyd(t *testing.T) {
 // Every action that key@ can emit is in the audit catalogue of the local installation: the writer quarantines a record
 // with another event_code.
 func TestEveryActionOfKeydIsInTheAuditCatalogue(t *testing.T) {
-	b, err := os.ReadFile("../../tests/installations/local/config/audit-catalogue.yaml")
+	b, err := os.ReadFile("../../tests/installations/local/config/audit-catalogue.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
 		Default struct {
-			Actions []string `yaml:"actions"`
-		} `yaml:"default"`
+			Actions []string `json:"actions"`
+		} `json:"default"`
 	}
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Default.Actions) == 0 {

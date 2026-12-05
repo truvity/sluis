@@ -155,9 +155,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [892]
-    tests:
-      - actors/policy/tests/load.rs
-      - actors/store/tests/validate.rs
+    tests: [actors/policy/tests/load.rs, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a policy file, a client requires and a binding each naming an undeclared grant are refused with the path"}
   - id: REQ-POLICY-011
@@ -184,7 +182,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [892]
-    tests: [actors/policy/tests/load.rs, actors/store/tests/config.rs]
+    tests: [actors/policy/tests/load.rs, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "each misplaced wildcard and an empty expansion are refused"}
   - id: REQ-POLICY-013
@@ -198,6 +196,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [892]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a config set without a vocabulary is refused by sluis config check"}
 
@@ -353,9 +352,8 @@ requirements:
       - kits/rust/sluis-vocab/src/vocab.rs
       - kits/go/groupsclaim/groupsclaim_test.go
       - actors/signer/src/claims.rs
-      - actors/store/tests/config.rs
-      - actors/store/tests/validate.rs
       - actors/policy/tests/load.rs
+      - actors/store/src/config/rules.rs
     verification:
       - {kind: test-vectors, ref: "grant-name-vectors.json: three and five segments read into scope, thing and role; two, four, six or more, an empty segment and a wildcard refused"}
       - {kind: integration-test, ref: "a five-segment name is declared, bound, required and named by its thing like one of three; an undeclared one is refused with the path"}

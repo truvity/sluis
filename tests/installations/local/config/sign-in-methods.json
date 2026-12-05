@@ -1,0 +1,7 @@
+{
+  "default": {
+    "passkey_acr": "urn:sluis:acr:passkey",
+    "registration_client": "example-app",
+    "upstream_recheck": "1209600s"
+  }
+}

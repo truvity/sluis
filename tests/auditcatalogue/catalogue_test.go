@@ -7,6 +7,7 @@
 package auditcatalogue
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -18,8 +19,6 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/truvity/sluis/v2/kits/go/audit"
 )
 
@@ -30,16 +29,16 @@ var actionName = regexp.MustCompile(`^[a-z]+(\.[a-z_]+)+$`)
 // catalogue is the action names of the catalogue of the local installation.
 func catalogue(t *testing.T) map[string]bool {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(root, "tests/installations/local/config/audit-catalogue.yaml"))
+	b, err := os.ReadFile(filepath.Join(root, "tests/installations/local/config/audit-catalogue.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
 		Default struct {
-			Actions []string `yaml:"actions"`
-		} `yaml:"default"`
+			Actions []string `json:"actions"`
+		} `json:"default"`
 	}
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Default.Actions) == 0 {
@@ -237,7 +236,7 @@ func TestTheCatalogueOfTheLocalInstallationIsTheTable(t *testing.T) {
 	tb := audit.Sluis()
 	for _, name := range tb.Names() {
 		if !cat[name] {
-			t.Errorf("the row %q is not in tests/installations/local/config/audit-catalogue.yaml: the writer would quarantine it", name)
+			t.Errorf("the row %q is not in tests/installations/local/config/audit-catalogue.json: the writer would quarantine it", name)
 		}
 	}
 	for name := range cat {

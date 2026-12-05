@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-Every data call of a work actor goes to store@ over one generic service ([0005](/decisions/0005-the-store/)). The mechanics are not sluis's. They are atoom's: the [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) (items, versions, time to live, indexes, conditional writes, the change log) and the `state` block (addresses, the kind registry, signed configuration, layers, watch). This page says what sluis adds as the host. Who may write which kind is the generated [Rules](/reference/rules/) page, and the kinds are on [Kinds](/reference/kinds/).
+Every data call of a work actor goes to store@ over one generic service ([0005](/decisions/0005-the-store/)). The mechanics are not sluis's. They are atoom's: the [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) (items, versions, time to live, indexes, conditional writes, the change log) and the [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) (addresses, the kind registry, signed configuration, watch), which store@ links in process and hosts for its boundary ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). This page says what sluis adds as the host. Who may write which kind is the generated [Rules](/reference/rules/) page, and the kinds are on [Kinds](/reference/kinds/).
 
 ## Where each part lives
 
@@ -14,13 +14,13 @@ Every data call of a work actor goes to store@ over one generic service ([0005](
 |---|---|
 | Items, versions, expiry, indexes, conditional writes, the change log and its epoch, the durability a driver declares | atoom's [store port](https://github.com/truvity/atoom/blob/master/store/docs/store-port.md) |
 | Named values from a config or a secret source | atoom's [source port](https://github.com/truvity/atoom/blob/master/source/docs/source-port.md) |
-| Addresses, the kind registry that a product extends, signed configuration and its layers, layered reads, watch and its catching-up claim, the bindings per storage class | atoom's `state` block ([record 0008](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md)). Planned, step B7 of atoom's [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md). Open: the block has no page yet, so store@ implements these in `actors/store` and the sections below are the only description of the service until it does |
+| Addresses, the kind registry that a product extends, signed configuration, secrets by derived name, watch and its catching-up claim, the bindings per storage class | atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md) ([record 0028](https://github.com/truvity/atoom/blob/master/docs/decisions/0028-the-state-block-and-its-registry-of-kinds.md)), which store@ hosts ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). Layered reads with provenance are not designed yet ([atoom #150](https://github.com/truvity/atoom/issues/150)) |
 | Sealing and the envelope of a sealed value | atoom's `seal` block (planned, step B4). Open: no page yet. The purposes sluis declares are on [Keys](/reference/keys/) |
 | The blob contract | Not store@'s. It is atoom's [blob port](https://github.com/truvity/atoom/blob/master/blob/docs/blob-port.md), used by audit |
 
 ## The service
 
-`sluis.store.v2alpha1.StoreService` ([`store.proto`](https://github.com/truvity/sluis/blob/main/proto/sluis/store/v2alpha1/store.proto)) is served by store@ on a Unix socket, an invoke or a pod address, depending on the runtime ([0003](/decisions/0003-units-transports-and-fusion/#transports)).
+store@ serves the block's contract, `atoom.state.v1alpha1.StateService`, on a Unix socket, an invoke or a pod address, depending on the runtime ([0003](/decisions/0003-units-transports-and-fusion/#transports)). Beside it, until step S6 of [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), it serves `sluis.store.v2alpha1.StoreService` ([`store.proto`](https://github.com/truvity/sluis/blob/main/proto/sluis/store/v2alpha1/store.proto)) mapped onto the same block, the bridge, which the actors still call: each call of the bridge is the block's call, with the same rules and the same refusals. No release is tagged while the bridge exists. The methods below are the bridge's; the block's are the same, with `Describe` and `Count`.
 
 | Method | What it does |
 |---|---|
@@ -32,7 +32,8 @@ Every data call of a work actor goes to store@ over one generic service ([0005](
 
 - **The caller is learned from the transport,** never from a field: a peer uid, a Lambda role, a service-account token or a SPIFFE identity. The boundary is the store@ the client is connected to, so a request names none.
 - **A kind is named, never a method.** A new kind adds no method and no generated code on the wire.
-- **Actors use typed clients,** `store.Client[T Kind]` in Go and `Store<K: Kind>` in Rust, generated from the kind's Protobuf message ([0005](/decisions/0005-the-store/#typed-clients)). A client builds the address, and seals and opens a sealed kind at key@ ([Seal and open](/concepts/keys/#seal-and-open)). Both are built, and both pass one conformance suite ([0012](/decisions/0012-the-language-follows-the-executable/)).
+- **Actors use typed clients,** `store.Client[T Kind]` in Go and `Store<K: Kind>` in Rust, generated from the kind's Protobuf message ([0005](/decisions/0005-the-store/#typed-clients)). A client builds the address, and seals and opens a sealed kind at key@ ([Seal and open](/concepts/keys/#seal-and-open)). Both are built, and both pass one conformance suite ([0012](/decisions/0012-the-language-follows-the-executable/)). They move onto atoom's `State<K>` and `state.Client[T]` in steps S4 and S5 of [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/).
+- **`Describe` and `Count` are refused to every caller** (`permission_denied`, `rule`): no rule of the registry names them, and sluis declares no counter kind yet.
 - **Every call carries a deadline and a correlation id,** as every sluis call does ([Contracts and errors](/reference/contracts/#every-call)).
 
 ## The four ports downward
@@ -49,7 +50,7 @@ store@ has one port per storage class, and it is the only holder of the credenti
 - **The drivers are atoom's.** sluis builds none and pins atoom's by release. Where a driver must run behind sluis's socket, peer credentials and command line, a thin host in `drivers/store/` registers atoom's library: the hosts for `file`, `credential` and `rqlite` are built. The AWS-backed drivers are Go libraries that a Lambda function mounts or carries as an extension of the function.
 - **A driver has no owner.** Any actor's host may run an atoom driver, and the rules decide who may call it. For these four ports the rule is that only store@ opens the driver sockets, because it is the only holder of storage credentials; a work actor never sees one.
 - **The platform starts a driver.** On a board it is a systemd service beside the store's unit, on Lambda an extension of the function (every function runs behind the Web Adapter, [0011](/decisions/0011-runtimes-and-installations/)), and on Kubernetes a native sidecar container ([0003](/decisions/0003-units-transports-and-fusion/)).
-- **A driver declares its durability,** `strict` or `lossy`, in atoom's `Capabilities` call (planned, step B3). sluis refuses a `lossy` driver for the durable class. Every driver it selects declares `strict`, for the temp class too, because a temp kind holds rotation state, leases and replay guards. Until the field exists the choice follows each driver's documentation, and `sluis config check` refuses a driver that does not fit the runtime, such as `rqlite` on serverless.
+- **A driver declares its durability,** `strict` or `lossy`, in atoom's `Capabilities` call. The durable and the temp class take a `strict` driver only, because a temp kind holds rotation state, leases and replay guards. At start the block refuses a durable driver that does not declare `strict`, and store@ asks the temp driver and refuses one that declares `lossy` (a driver that has no `Capabilities` call is taken as it was). `sluis config check --runtime` says the same offline from its table of drivers, and also refuses a driver that does not fit the runtime, such as `rqlite` on serverless.
 - **The durable and temp ports may sit on one store.** They stay two ports because the classes differ in backup and in time to live ([Bootstrap file](/reference/bootstrap-file/#the-four-destinations)).
 
 ## Rules
@@ -61,10 +62,11 @@ store@ plugs sluis's rules into the block's rules hook. It checks them on every 
 - **A write to a tenant-scoped address carries a grant** sealed for that tenant. store@ has key@ open it and refuses the write unless it names the address's tenant and allows the verb. key@'s own writes of `DataKeyWrap` and `KeyRevocation` carry none ([0007](/decisions/0007-policy-and-sealed-grants/#two-independent-checks), [0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)).
 - **While `MaintenanceMode` is set, every write is refused** except those of the restore command ([0010](/decisions/0010-backup-and-recovery/#restore)).
 - **A `Lease` carries a typed value** with one field the store reads, `expires_at`, so that store@ holds it to the kind's maximum (10 minutes; 30 seconds by default). Leases and their fencing token are atoom's. The typed message is planned; until then the value is opaque and store@ checks only the TTL asked for.
+- **A lease is created once and then taken over by a conditional update.** Its version is its fencing token, so a `DELETE` and an `APPLY` of a `Lease` are refused to every actor (`permission_denied`, `rule`), as are an update, a delete and an apply of a `KeyRevocation`, which only grows. Since store@ hosts the block, a `Lease` takes an expiry from its TTL in the engine, as every temp kind does: the token only grows while the item lives, and starts again at 1 once the item has expired and the sweeper has removed it. Open: whether a fencing token must outlive its item; no actor holds a lease yet.
 
 ## Address
 
-The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the `state` block. Until the block has a page, store@ and both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/kit/store-address-vectors.json)):
+The address of an item is `<boundary>/<tenant | ->/<kind>/<id>` ([0004](/decisions/0004-the-data-model/#the-address)). Its encoding belongs to the state block ([Addresses](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md#addresses)), and the key at the driver is byte for byte the one store@ wrote before it hosted the block, so no stored item moves ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#stored-data)). Both kits follow these rules, held to one set of vectors ([`store-address-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/kit/store-address-vectors.json)):
 
 - a part is 1 to 128 characters of lower-case letters, digits, `-`, `_` and `.`, never `.` or `..`, and the whole address is at most 300 bytes;
 - the tenant is `-` when the kind has none; the kind is the kebab-case form of its PascalCase name;
@@ -92,19 +94,19 @@ It returns the signed document in force of a config kind, as the config source g
 
 A sealed kind's `value` is the envelope that key@ made. store@ validates its header and size and never opens it ([0005](/decisions/0005-the-store/#the-store-api)).
 
-- **It checks** that the version is known, that the purpose is `data` (the purpose of every sealed kind but one) or `credential` for `StaffPasskey` and no other kind, and that the length reaches the minimum. A value that fails is `invalid_argument` with the reason `schema`.
+- **It checks** that the version is known and that the length reaches the minimum (the block), and that the purpose is `data` (the purpose of every sealed kind but one) or `credential` for `StaffPasskey` and no other kind (store@'s values hook). A value that fails is `invalid_argument` with the reason `schema`.
 - **The index entries of a sealed kind are keyed hashes or dates** that the writer computes, because store@ cannot read the value.
 - **The layout of the envelope, its authenticated data and the test vector are the `seal` block's.** The purposes are sluis's: `data`, `evidence`, `cookie`, `grant`, `chain` and `credential` are declared to it ([Keys](/concepts/keys/#data-keys)).
 - **A hashed kind has no envelope,** and a plain kind is kept as it is. A value from a secret source is neither: it passes through store@ in memory.
 
 ## Refusals
 
-A refusal is a Connect error with the `Refusal` detail and a reason that names the rule ([Contracts and errors](/reference/contracts/#errors)). Every refusal of store@ is audited, on every method and for every reason below, as `store.refused`: it names the calling actor, the kind, the verb and the reason, and never a value of the request. The fact is best effort and counted when it is lost ([audit](https://github.com/truvity/audit/blob/master/docs/decisions/0005-the-security-class.md)).
+A refusal is a Connect error with the `Refusal` detail and a reason that names the rule ([Contracts and errors](/reference/contracts/#errors)). Every refusal of store@ is audited, on every method and for every reason below, as `store.refused`: it names the calling actor, the kind, the verb, the code and the reason, and never a value of the request or an id (a refused read of a secret names no id either). The fact is best effort and counted when it is lost ([audit](https://github.com/truvity/audit/blob/master/docs/decisions/0005-the-security-class.md)).
 
 | Code | Reason | When |
 |---|---|---|
 | `invalid_argument` | `address`, `schema`, `ttl`, `index`, `batch` | The address does not fit the encoding, or a watch names a kind with no change log; the value fails the kind's schema; a TTL is above the kind's maximum; an index entry is undeclared; a batch is too large |
-| `permission_denied` | `rule`, `writer`, `grant` | No rule allows this actor, kind and verb; the caller is not the kind's writer or the actor named in the id; the grant is missing, for another tenant or not allowing the verb |
+| `permission_denied` | `rule`, `writer`, `grant` | No rule allows this actor, kind and verb, or a reader allowed its own ids only lists by an index (path `index`); the caller is not the kind's writer or the actor named in the id; the grant is missing, for another tenant or not allowing the verb |
 | `not_found` | `absent` | No such item, or an expired one |
 | `already_exists` | `taken` | A `CREATE` found the address in use |
 | `aborted` | `version` | An `UPDATE` or `DELETE` named a version that is no longer current |

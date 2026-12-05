@@ -130,8 +130,8 @@ Config reaches the store as **signed config documents**, one per config kind, lo
 - **A cold start refuses on any failure,** and keeps nothing between starts. A failed reload keeps the old snapshot in force.
 - **A document may carry several signatures.** A regulated party's policy carries the publisher's and the party's, and the store requires both (planned).
 - **Only the bootstrap file needs a restart.** It is the one local file store@ reads at start: the boundary, one destination per storage class and the publisher keys that anchor trust. It holds no credential ([bootstrap file](/reference/bootstrap-file/)).
-- **Protobuf is the only schema source.** Each kind is a Protobuf message with protovalidate rules. JSON Schema is generated from it for editors and a binary validates a document against it before decoding ([ADR 0004](/decisions/0004-the-data-model/#schemas-are-protobuf)).
-- **Durations are written with a unit,** one whole number and one of `s`, `m`, `h` or `d`, such as `15m` or `30d` ([Durations](/reference/bootstrap-file/#durations)).
+- **Protobuf is the only schema source.** Each kind is a Protobuf message with protovalidate rules. A config document is JSON in the Protobuf JSON mapping, and the state block parses each item into its message and checks its rules; JSON Schema is generated from the message for editors and the Go kit ([ADR 0004](/decisions/0004-the-data-model/#schemas-are-protobuf), [ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)).
+- **Durations:** a config document writes a duration in seconds, `"900s"`, as the Protobuf JSON mapping does; the bootstrap file writes one whole number and one of `s`, `m`, `h` or `d`, such as `15m` or `30d` ([Durations](/reference/bootstrap-file/#durations)).
 
 ### How `sluis config check` validates an installation
 

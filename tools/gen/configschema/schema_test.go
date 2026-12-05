@@ -36,6 +36,9 @@ func TestTheCommittedSchemasAreWhatTheMessagesMake(t *testing.T) {
 	if len(made) != len(roots) || len(made) == 0 {
 		t.Fatalf("%d schemas for %d roots", len(made), len(roots))
 	}
+	if err := addFrozen(repoRoot, made); err != nil {
+		t.Fatal(err)
+	}
 	if err := compare(repoRoot, made); err != nil {
 		t.Fatal(err)
 	}

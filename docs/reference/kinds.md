@@ -12,7 +12,7 @@ A kind is a type of item that the [store](/decisions/0005-the-store/) keeps. The
 
 Four kinds are audit's: `Meter`, `AuditLog`, `AuditWitnesses` and `AuditCatalogue`. Audit declares them through the `state` registry of [atoom](https://github.com/truvity/atoom) once its code moves (planned); until then they are declared here, and each says so. A kind that is retired but still listed says so too.
 
-`just registry-gen` also writes the registry as the declarations of atoom's state block ([ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)): `sluis.json` with sluis's kinds and `audit.json` with the four of audit, under audit's name until audit's release carries its own, beside `config.binpb`, the descriptor set of the config messages, in [`kits/rust/sluis-registry/declarations`](https://github.com/truvity/sluis/tree/main/kits/rust/sluis-registry/declarations). A `boundary` kind is of the scope `SCOPE_SCOPE` and a `boundary+tenant` kind of `SCOPE_TENANT`, except `DataKeyWrap`, `KeyRevocation` and `RateWindow`, which are `SCOPE_EITHER` because some of their items name no tenant. A kind may be watched when it has `watched_by`, is exportable, or is a config kind. A temp kind whose default lifetime below is prose declares its maximum only, and its writer always names one. A config kind's document is one item of its bytes for `Policy`, `RegulatedPartyPolicy` and `GrantVocabulary`, and a mapping of ids to items for every other; such a kind names its Protobuf message when `sluis.config.v2alpha1` has one of its name. `just registry-check` fails while a written file is stale.
+`just registry-gen` also writes the registry as the declarations of atoom's state block ([ADR 0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)): `sluis.json` with sluis's kinds and `audit.json` with the four of audit, under audit's name until audit's release carries its own, beside `config.binpb`, the descriptor set of the config messages, in [`kits/rust/sluis-registry/declarations`](https://github.com/truvity/sluis/tree/main/kits/rust/sluis-registry/declarations). A `boundary` kind is of the scope `SCOPE_SCOPE` and a `boundary+tenant` kind of `SCOPE_TENANT`, except `DataKeyWrap`, `KeyRevocation` and `RateWindow`, which are `SCOPE_EITHER` because some of their items name no tenant. A kind may be watched when it has `watched_by`, is exportable, or is a config kind. A temp kind whose default lifetime below is prose declares its maximum only, and its writer always names one. A config kind's document is one item of its bytes for `Policy`, `RegulatedPartyPolicy` and `GrantVocabulary`, and a mapping of ids to items for every other; such a kind names its Protobuf message when `sluis.config.v2alpha1` has one of its name. Since store@ hosts the block (step S3), every config kind has a document, the empty mapping `{}` for a kind the boundary does not configure, and a secret kind's item is read from the secret source under the name derived from its segment and id, `<segment>--<id>`, such as `upstream-secret--workforce` ([Signed config](/reference/signed-config/#the-document), [Bootstrap file](/reference/bootstrap-file/#drivers)). `just registry-check` fails while a written file is stale.
 
 The registry is one of the two that generate the rules: see [Rules](/reference/rules/) for the actor, kind and verb matrix and the call graph, and [Keys](/reference/keys/) for the keys that seal a kind. The concepts are on [Data](/concepts/data/). The anchor of a kind is its name in lower case: `/reference/kinds/#datakeywrap`.
 
@@ -246,7 +246,7 @@ Cedar policy files and templates, including the console's operator roles (declar
 
 ### `RegulatedPartyPolicy`
 
-A regulated party's own policy in its boundary; the document needs the party's signature as well as the publisher's: the signed document carries several JWS signatures (general JSON serialisation), the publisher's and the party's.
+A regulated party's own policy in its boundary; the document needs the party's signature as well as the publisher's: the signed document carries several JWS signatures (general JSON serialisation), the publisher's and the party's. Its payload is Cedar text. The state block loads a document of every config kind (ADR 0066), so a boundary with no regulated party publishes one that forbids everything, as the local installation does.
 
 - **Class:** config; scope boundary; plain; profile Tenant-adjustable; product layer core; serves the work family.
 - **Writer:** `pipeline`.
@@ -399,7 +399,7 @@ Read-only secrets, held by the secret source and written by infrastructure as co
 
 ### `UpstreamSecret`
 
-adapter-upstream-oidc exchanges the code at the upstream and returns the verified assertion to signin, so signin reads no upstream secret.
+The id is the upstream's id, and the secret source holds the value under the name derived from the kind and the id, `upstream-secret--<id>` (ADR 0066); no config field names it. adapter-upstream-oidc exchanges the code at the upstream and returns the verified assertion to signin, so signin reads no upstream secret.
 
 - **Class:** secret; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.
@@ -417,7 +417,7 @@ adapter-upstream-oidc exchanges the code at the upstream and returns the verifie
 
 ### `InstallationClientSecret`
 
-A client secret provided by IaC (the generated kind is ClientSecret). The id is the client id, and the value is the secret exactly as the secret source holds it. The InstallationClient of that id names the credential in its `secret` field, which is where the config names the secret. Only store@ reads the source; signin and exchange get the value through store@ and compare it in constant time.
+A client secret provided by IaC (the generated kind is ClientSecret). The id is the client id, and the value is the secret exactly as the secret source holds it, under the name derived from the kind and the id, `installation-client-secret--<client id>` (ADR 0066); no config field names it. Only store@ reads the source; signin and exchange get the value through store@ and compare it in constant time.
 
 - **Class:** secret; scope boundary; plain; profile Fixed; product layer core; serves the work family.
 - **Writer:** `IaC`.

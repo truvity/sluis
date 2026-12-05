@@ -1,5 +1,5 @@
 {
- "description": "Test vectors of the signed config document (docs/reference/signed-config.md, 'Test vectors'), run by store@ (Rust, actors/store/tests/vectors.rs) and by kits/go/signedconfig (Go). A case gives the document text exactly (or its bytes, in document_base64, where they are not UTF-8), the publishers pinned in the bootstrap file, and the verdict: read (the seq, the SHA-384 of the payload and the payload) or refused at a step. Every document names the kind Boundary in its protected header. Both keys are the test keys of the page; their private halves were discarded after signing.",
+ "description": "Test vectors of the signed config document (docs/reference/signed-config.md, 'Test vectors'), run by store@'s verifier, atoom's signed-document crate (Rust, actors/store/tests/signed_vectors.rs), and by kits/go/signedconfig (Go). A case gives the document text exactly (or its bytes, in document_base64, where they are not UTF-8), the publishers pinned in the bootstrap file, and the verdict: read (the seq, the SHA-384 of the payload and the payload) or refused at a step. Every document names the kind Boundary in its protected header. Both keys are the test keys of the page; their private halves were discarded after signing.",
  "kind": "Boundary",
  "publisher_sets": {
   "both": [

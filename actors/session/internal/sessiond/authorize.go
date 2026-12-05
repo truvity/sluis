@@ -430,10 +430,12 @@ func plausibleNonce(n string) bool {
 }
 
 // takesNonce says whether the client's declaration lets a code be held by the nonce in place of PKCE: a confidential client that
-// names its secret and says `pkce: nonce`. The config loader refuses the setting for any other client; this is the same rule
-// where the setting is used, so that a declaration that got past the loader still cannot reach it from a public client.
+// says `pkce: nonce`. The config loader refuses the setting for any other client; this is the same rule where the setting is used,
+// so that a declaration that got past the loader still cannot reach it from a public client. A confidential client's secret is
+// in the secret source under a name derived from its id (ADR 0066), so the declaration no longer names it: a client whose secret
+// the source does not hold proves nothing at the token endpoint and redeems no code.
 func takesNonce(cl *configv2alpha1.InstallationClient) bool {
-	return cl.GetKind() == kindConfidential && cl.GetPkce() == "nonce" && cl.GetSecret() != ""
+	return cl.GetKind() == kindConfidential && cl.GetPkce() == "nonce"
 }
 
 // validChallenge is an S256 challenge: 43 characters of base64url without padding (RFC 7636 section 4.2).

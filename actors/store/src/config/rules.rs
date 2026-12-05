@@ -1,0 +1,2470 @@
+//! store@'s rules of a config set, as the hook of atoom's state block (ADR 0066, step S3; atoom record 0032).
+//!
+//! The block loads every signed document itself: it verifies it, parses each item of a typed kind into the kind's message,
+//! applies the message's protovalidate rules (proto/sluis/config/v2alpha1/config.proto) and serves the item as the message's
+//! bytes. An opaque kind (Policy, GrantVocabulary) is one item, `default`, with the payload as it is. Every config kind has a
+//! document, and an empty one (`{}`, no item) is a kind the boundary does not configure. Before the block serves a snapshot,
+//! and before every reload swap, it asks [`SetRules`]: this module holds what a message cannot state.
+//!
+//! - The rules of one item that its annotations do not say: a URL with user information, a thumbprint in its canonical
+//!   form, a lifetime within its built-in cap, a client's profile that fits its kind, and the like (signed-config.md "The
+//!   payload", step 6).
+//! - The rules that span kinds (signed-config.md "The snapshot"): the boundary is the one of the bootstrap file, a declared
+//!   kind has its items, the URL floors of the environment, the names a client requires are the vocabulary's, and the acr
+//!   values a set asks for are the ones the Boundary lists.
+//!
+//! A refusal names the kind, the item, the path and the rule, never a value.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use atoom_blocks_state::address::valid_part;
+use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
+use buffa::Message;
+use buffa_types::google::protobuf::Duration as PbDuration;
+use sluis_proto::sluis::config::v2alpha1 as pb;
+use sluis_registry::Class;
+use sluis_store::ratebound;
+
+/// The id of the one item of a singleton kind (decision D-17).
+pub const SINGLETON_ID: &str = "default";
+/// The built-in cap of an access token (kinds.yaml, group TokenLifetime): config sits inside it.
+pub const ACCESS_TOKEN_CAP: Duration = Duration::from_secs(3600);
+/// The built-in cap of a person's session and of the idle limit of its refresh token (ADR 0018, "Human sessions": 24
+/// hours, v1's absolute limit); config sits inside it. session holds the same maximum (`maxSession` in
+/// actors/session) and cuts a value above it, so a file the check passes is read as written.
+pub const SESSION_CAP: Duration = Duration::from_secs(24 * 3600);
+/// The built-in maximum of key@'s cache of opened data keys (ADR 0006, "The cache" and "Floors in code"): a KeyPlan
+/// may shorten it and never lengthen it. key@'s reader of the payload holds the same maximum (`maxCacheTTL` in
+/// actors/key), and the shared KeyPlan vectors (`cache_ttl_max_seconds`) tie the two (REQ-KEYS-039).
+pub const KEY_CACHE_TTL_MAX: Duration = Duration::from_secs(3600);
+
+/// The config kinds store@ has rules for: the skeleton's kinds. A Boundary that declares another kind is refused.
+pub const CHECKED: [&str; 13] = [
+    "Boundary",
+    "KeyPlan",
+    "TokenLifetime",
+    "GrantVocabulary",
+    "Policy",
+    "AuditLog",
+    "AuditCatalogue",
+    "ExchangeTrust",
+    "Upstream",
+    "InstallationClient",
+    "FrontHost",
+    "SignInMethods",
+    "RateBound",
+];
+
+/// The kinds keyed by name; every other kind of [`CHECKED`] has one item, [`SINGLETON_ID`].
+const KEYED: [&str; 3] = ["Upstream", "InstallationClient", "FrontHost"];
+
+/// The opaque kinds of [`CHECKED`]: one item `default`, the payload as it is.
+const OPAQUE: [&str; 2] = ["Policy", "GrantVocabulary"];
+
+/// Client ids that the actors use for no client: `unregistered` stands for the client of a request that names none that is
+/// registered (session), `unknown-audience` for an audience that is no client (exchange). A document declares no client of
+/// either name.
+const RESERVED_CLIENT_IDS: [&str; 2] = ["unregistered", "unknown-audience"];
+
+/// The key purpose of the ID tokens of an audience that needs RS256 (docs/architecture/keys.yaml).
+const RS256_PURPOSE: &str = "token-signing-rs256";
+
+/// The config kinds of a snapshot as the rules read them: by segment, the items by id.
+pub trait View {
+    fn items(&self, segment: &str) -> Option<&BTreeMap<String, Vec<u8>>>;
+}
+
+impl View for Snapshot {
+    fn items(&self, segment: &str) -> Option<&BTreeMap<String, Vec<u8>>> {
+        Snapshot::items(self, segment)
+    }
+}
+
+impl View for BTreeMap<String, BTreeMap<String, Vec<u8>>> {
+    fn items(&self, segment: &str) -> Option<&BTreeMap<String, Vec<u8>>> {
+        self.get(segment)
+    }
+}
+
+/// store@'s rules of a config set (the hook of the block).
+pub struct SetRules {
+    boundary: String,
+}
+
+impl SetRules {
+    /// The rules for the boundary of the bootstrap file.
+    #[must_use]
+    pub fn new(boundary: impl Into<String>) -> Self {
+        Self {
+            boundary: boundary.into(),
+        }
+    }
+}
+
+impl ConfigSet for SetRules {
+    fn check(&self, s: &Snapshot) -> Result<(), String> {
+        check(&self.boundary, s)
+    }
+}
+
+/// Checks a config set for the boundary `boundary`: every item of the kinds of [`CHECKED`] first, then the rules of the set.
+///
+/// # Errors
+///
+/// The rule broken, as "<Kind> <id>: <field path>: <rule>", "<Kind> <id>: <rule>" for an item as a whole, or "<Kind>: <rule>";
+/// never a value.
+pub fn check(boundary: &str, v: &dyn View) -> Result<(), String> {
+    for kind in CHECKED {
+        let listed = listed(v, kind);
+        if !KEYED.contains(&kind)
+            && !(listed.is_empty() || (listed.len() == 1 && listed[0].0 == SINGLETON_ID))
+        {
+            return Err(format!(
+                "{kind}: a singleton kind has one item, with the id default"
+            ));
+        }
+        for (id, bytes) in listed {
+            // An id is one address part: the block takes an id of several, which no kind of store@'s uses.
+            if !valid_part(id) {
+                return Err(format!("{kind}: an item's id is not one address part"));
+            }
+            item(kind, id, bytes).map_err(|f| at(kind, id, &f.path, &f.rule))?;
+        }
+    }
+    set(boundary, v)
+}
+
+/// A rule of one item that is broken: the path in the item and the rule.
+struct Fault {
+    path: String,
+    rule: String,
+}
+
+type F<T = ()> = Result<T, Fault>;
+
+fn no<T>(path: impl Into<String>, rule: impl Into<String>) -> F<T> {
+    Err(Fault {
+        path: path.into(),
+        rule: rule.into(),
+    })
+}
+
+/// The refusal of an item: `<Kind> <id>: <path>: <rule>`, or `<Kind> <id>: <rule>` when the path is empty.
+fn at(kind: &str, id: &str, path: &str, rule: &str) -> String {
+    if path.is_empty() {
+        format!("{kind} {id}: {rule}")
+    } else {
+        format!("{kind} {id}: {path}: {rule}")
+    }
+}
+
+fn segment(kind: &str) -> &'static str {
+    // The names are the registry's own: a missing one is a build whose registry changed.
+    sluis_registry::kind_by_name(kind)
+        .map(|k| k.segment)
+        .unwrap_or_else(|| unreachable!("the kind {kind} is not in the registry"))
+}
+
+/// The items of a kind, by id; none for a kind with no document. An opaque kind's item counts only when it is configured.
+fn listed<'a>(v: &'a dyn View, kind: &str) -> Vec<(&'a str, &'a [u8])> {
+    let Some(items) = v.items(segment(kind)) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .map(|(id, b)| (id.as_str(), b.as_slice()))
+        .filter(|(_, b)| !OPAQUE.contains(&kind) || configured(b))
+        .collect()
+}
+
+/// Whether the payload of an opaque kind configures it: anything but blank text or the empty mapping that stands for a kind
+/// the boundary does not configure.
+fn configured(payload: &[u8]) -> bool {
+    let t = payload.trim_ascii();
+    !t.is_empty() && t != b"{}"
+}
+
+/// The payload of an opaque kind, when it is configured.
+fn opaque<'a>(v: &'a dyn View, kind: &str) -> Option<&'a [u8]> {
+    listed(v, kind)
+        .into_iter()
+        .find(|(id, _)| *id == SINGLETON_ID)
+        .map(|(_, b)| b)
+}
+
+fn decode<M: Message>(bytes: &[u8]) -> F<M> {
+    M::decode_from_slice(bytes).or_else(|_| no("", "is not the kind's message"))
+}
+
+/// The messages of a typed kind, by id. The items were decoded once already, so a failure here is the same refusal.
+fn messages<'a, M: Message>(v: &'a dyn View, kind: &str) -> Result<Vec<(&'a str, M)>, String> {
+    listed(v, kind)
+        .into_iter()
+        .map(|(id, b)| {
+            decode::<M>(b)
+                .map(|m| (id, m))
+                .map_err(|f| at(kind, id, &f.path, &f.rule))
+        })
+        .collect()
+}
+
+// ---- The rules of one item ------------------------------------------------------------------------------------------
+
+fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
+    match kind {
+        "Boundary" => boundary(&decode(bytes)?),
+        "KeyPlan" => key_plan(&decode(bytes)?),
+        "TokenLifetime" => token_lifetime(&decode(bytes)?),
+        // The block holds every rule of an AuditLog (its annotations); a decode failure is still a refusal.
+        "AuditLog" => decode::<pb::AuditLog>(bytes).map(|_| ()),
+        "AuditCatalogue" => audit_catalogue(&decode(bytes)?),
+        "ExchangeTrust" => exchange_trust(&decode(bytes)?),
+        "Upstream" => upstream(id, &decode(bytes)?),
+        "InstallationClient" => installation_client(id, &decode(bytes)?),
+        "FrontHost" => front_host(&decode(bytes)?),
+        "SignInMethods" => sign_in_methods(&decode(bytes)?),
+        "RateBound" => rate_bound(&decode(bytes)?),
+        // Cedar text (signed-config.md "The payload"): policy parses it and refuses what is not Cedar.
+        "Policy" => std::str::from_utf8(bytes)
+            .map(|_| ())
+            .or_else(|_| no("", "not UTF-8")),
+        // The vocabulary is policy's to read; store@ reads it with the same reader, so that one policy refuses cannot load.
+        "GrantVocabulary" => sluis_vocab::Vocabulary::parse(bytes)
+            .map(|_| ())
+            .or_else(|e| no("", format!("is not a vocabulary policy reads: {e}"))),
+        _ => Ok(()),
+    }
+}
+
+/// The length of a duration that is above zero.
+fn duration(d: Option<&PbDuration>, path: &str) -> F<Duration> {
+    let Some(d) = d else {
+        return no(path, "required");
+    };
+    if d.seconds < 0 || d.nanos < 0 || (d.seconds == 0 && d.nanos == 0) {
+        return no(path, "must be above zero");
+    }
+    match (u64::try_from(d.seconds), u32::try_from(d.nanos)) {
+        (Ok(s), Ok(n)) if n < 1_000_000_000 => Ok(Duration::new(s, n)),
+        _ => no(path, "is not a duration"),
+    }
+}
+
+/// A URL a client or the boundary is reached at: `https`, or `http` (the floor of an environment is the set's to check). The
+/// block holds the scheme (`^https?://.`); this adds what a pattern does not say.
+fn check_url(s: &str) -> Result<(), &'static str> {
+    let rest = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"));
+    match rest {
+        Some(r) if !r.is_empty() && !s.chars().any(|c| c.is_whitespace() || c.is_control()) => {
+            // User information in the authority (`user:password@host`) is a credential in a document that is
+            // printed, logged and reviewed as text; no issuer, key set or redirect needs it.
+            if has_userinfo(r) {
+                return Err("must not hold user information before the host");
+            }
+            Ok(())
+        }
+        _ => Err("must be an http or https URL"),
+    }
+}
+
+/// Whether the authority of a URL (what follows `scheme://` up to the first `/`, `?` or `#`) holds an `@`.
+#[must_use]
+pub fn has_userinfo(after_scheme: &str) -> bool {
+    let end = after_scheme
+        .find(['/', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    after_scheme[..end].contains('@')
+}
+
+/// A client's redirect URI (REQ-AUTHN-004): `https`, or `http` on a loopback IP literal, `127.0.0.1` or `[::1]`, with
+/// any port or none (RFC 8252 section 7.3). `localhost` is a name that may not resolve to loopback (RFC 8252 section
+/// 8.3), so it is refused like any other host. This holds for every client kind and every environment.
+fn check_redirect(s: &str) -> Result<(), &'static str> {
+    check_url(s)?;
+    if !(s.starts_with("https://") || loopback_http(s)) {
+        return Err("must be https, or http on a loopback IP literal");
+    }
+    if !authority_is_an_origin(s) {
+        return Err(
+            "the host must be an IP literal or a name of ASCII letters, digits, '-' and '.' (write an internationalized name in its xn-- form), with an optional port",
+        );
+    }
+    Ok(())
+}
+
+/// Whether the authority of a URL that `check_url` has accepted (so it has no user information) is a host and an optional
+/// port that `entry` can put in the `form-action` of a form_post page (REQ-AUTHN-079): a name of ASCII letters, digits,
+/// `-` and `.`, an IPv4 address, or a bracketed IPv6 address, then nothing or `:` and a port of 1 to 65535. A host that
+/// is not (a name in Unicode, an underscore) would make every form_post answer to the client a server error, so it is
+/// refused where the client is registered. The same rule is `form_post_policy` in `actors/entry/src/headers.rs`.
+fn authority_is_an_origin(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let (host_ok, port) = if let Some(v6) = authority.strip_prefix('[') {
+        let Some((addr, after)) = v6.split_once(']') else {
+            return false;
+        };
+        let ok = addr.contains(':')
+            && addr
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() || c == b':' || c == b'.');
+        let port = match after {
+            "" => Some(None),
+            _ => after.strip_prefix(':').map(Some),
+        };
+        (ok, port)
+    } else {
+        let (host, port) = authority
+            .split_once(':')
+            .map_or((authority, None), |(h, p)| (h, Some(p)));
+        let ok = !host.is_empty()
+            && host.len() <= 253
+            && host
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.');
+        (ok, Some(port))
+    };
+    let port_ok = match port {
+        None => false,
+        Some(None) => true,
+        Some(Some(p)) => {
+            !p.is_empty()
+                && p.bytes().all(|c| c.is_ascii_digit())
+                && p.parse::<u16>().is_ok_and(|n| n != 0)
+        }
+    };
+    host_ok && port_ok
+}
+
+/// Whether `s` is an `http` URL whose host is the loopback IP literal `127.0.0.1` or `[::1]`, with an optional port
+/// of 1 to 65535, followed by nothing, a path, a query or a fragment. A userinfo part or any other host is not.
+#[must_use]
+pub fn loopback_http(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("http://") else {
+        return false;
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let port = authority
+        .strip_prefix("127.0.0.1")
+        .or_else(|| authority.strip_prefix("[::1]"));
+    match port {
+        Some("") => true,
+        Some(p) => p.strip_prefix(':').is_some_and(|n| {
+            !n.is_empty()
+                && n.bytes().all(|c| c.is_ascii_digit())
+                && n.parse::<u16>().is_ok_and(|n| n != 0)
+        }),
+        None => false,
+    }
+}
+
+fn boundary(b: &pb::Boundary) -> F {
+    check_url(&b.issuer).or_else(|r| no("issuer", r))?;
+    // The pinned uids of the block must exist (REQ-ISO-073): a block past the end of the uid space gives no actor a uid.
+    if !sluis_registry::uid_block_in_range(b.uid_block) {
+        return no("uid_block", "the block gives a pinned name no uid");
+    }
+    for (i, k) in b.declared_kinds.iter().enumerate() {
+        if sluis_registry::kind_by_name(k).is_none_or(|k| k.class != Class::Config) {
+            return no(
+                format!("declared_kinds[{i}]"),
+                "not a config kind of the registry",
+            );
+        }
+    }
+    // Decision D-4: the one tenant of the skeleton until Tenant items exist; empty, or a store part.
+    if !b.default_tenant.is_empty() && !valid_part(&b.default_tenant) {
+        return no("default_tenant", "not a valid tenant id");
+    }
+    Ok(())
+}
+
+/// A wrap recipient is named by the RFC 7638 thumbprint of its wrapping key (ADR 0006, "Who may receive a wrap"):
+/// SHA-256, so 43 characters of unpadded base64url. The last character carries 4 bits, so only 16 of its 64 values
+/// are the canonical encoding of 32 bytes.
+fn is_thumbprint(s: &str) -> bool {
+    s.len() == 43
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+        && matches!(
+            s.as_bytes()[42],
+            b'A' | b'E'
+                | b'I'
+                | b'M'
+                | b'Q'
+                | b'U'
+                | b'Y'
+                | b'c'
+                | b'g'
+                | b'k'
+                | b'o'
+                | b's'
+                | b'w'
+                | b'0'
+                | b'4'
+                | b'8'
+        )
+}
+
+/// The longest node name, as key@ and the card driver bound it (`pinrelease.MaxNodeChars`).
+const NODE_MAX: usize = 64;
+
+fn key_plan(p: &pb::KeyPlan) -> F {
+    let cache_ttl = duration(p.cache_ttl.as_option(), "cache_ttl")?;
+    if cache_ttl > KEY_CACHE_TTL_MAX {
+        return no("cache_ttl", "above the built-in maximum of one hour");
+    }
+    for (i, r) in p.recipients.iter().enumerate() {
+        if !is_thumbprint(r) {
+            return no(format!("recipients[{i}]"), "not an RFC 7638 thumbprint");
+        }
+    }
+    // The slot map (D20b), read for its shape as key@ reads it (plan.go `decodeSlotMap`): a node is an address part listed
+    // once, a slot is listed once per node, a purpose is listed once per node, and an attestation comes with its signer.
+    // What a key or an attestation says is key@'s check where it uses the entry.
+    let mut nodes: Vec<&str> = Vec::new();
+    for (n, node) in p.slot_map.iter().enumerate() {
+        let at = format!("slot_map[{n}]");
+        if !valid_part(&node.node) || node.node.len() > NODE_MAX {
+            return no(format!("{at}.node"), "not a node name");
+        }
+        if nodes.contains(&node.node.as_str()) {
+            return no(format!("{at}.node"), "listed twice");
+        }
+        nodes.push(&node.node);
+        let mut slots: Vec<&str> = Vec::new();
+        let mut purposes: Vec<&str> = Vec::new();
+        for (s, k) in node.slots.iter().enumerate() {
+            let at = format!("{at}.slots[{s}]");
+            if slots.contains(&k.slot.as_str()) {
+                return no(format!("{at}.slot"), "listed twice");
+            }
+            if purposes.contains(&k.purpose.as_str()) {
+                return no(format!("{at}.purpose"), "listed twice in the node");
+            }
+            if k.attestation.is_empty() != k.attestation_signer.is_empty() {
+                return no(
+                    format!("{at}.attestation_signer"),
+                    "an attestation comes with its signer",
+                );
+            }
+            slots.push(&k.slot);
+            purposes.push(&k.purpose);
+        }
+    }
+    Ok(())
+}
+
+fn token_lifetime(t: &pb::TokenLifetime) -> F {
+    let id_token = duration(t.id_token.as_option(), "id_token")?;
+    let access_token = duration(t.access_token.as_option(), "access_token")?;
+    let absolute = duration(
+        t.human_session_absolute.as_option(),
+        "human_session_absolute",
+    )?;
+    let refresh_idle = duration(t.refresh_idle.as_option(), "refresh_idle")?;
+    // ADR 0020 "Lifetimes" and ADR 0018 "Configuration": a value is at or below its built-in maximum, the idle limit is at or
+    // below the absolute limit, and a token never outlives the longest session (v1: "absolute is positive and at least
+    // token"), so the file that says otherwise is refused here and not cut at run time (REQ-TOKEN-038, REQ-TOKEN-050).
+    for (key, d) in [("id_token", id_token), ("access_token", access_token)] {
+        if d > ACCESS_TOKEN_CAP {
+            return no(key, "above the built-in cap of one hour");
+        }
+        if d > absolute {
+            return no(key, "above human_session_absolute");
+        }
+    }
+    if absolute > SESSION_CAP {
+        return no(
+            "human_session_absolute",
+            "above the built-in cap of 24 hours",
+        );
+    }
+    if refresh_idle > absolute {
+        return no("refresh_idle", "above human_session_absolute");
+    }
+    Ok(())
+}
+
+/// The most schema documents one AuditCatalogue holds, the most bytes of one, and of all of them. The document as a whole is
+/// bounded by the block; these keep one catalogue from filling it.
+const SCHEMAS_MAX: usize = 512;
+const SCHEMA_MAX: usize = 64 << 10;
+const SCHEMAS_TOTAL_MAX: usize = 1 << 20;
+
+fn audit_catalogue(c: &pb::AuditCatalogue) -> F {
+    if !sluis_audit::valid_release(&c.release) {
+        return no("release", "not a semantic version");
+    }
+    // The policy the documents were made to: a reader refuses one above its own, by name, so a generator that needs more than
+    // the readers allow fails here and early (ADR 0030, "The catalogue is held to a policy").
+    if c.policy == 0 {
+        return no("policy", "required");
+    }
+    if c.policy > sluis_audit::POLICY_VERSION {
+        return no("policy", "needs a newer reader");
+    }
+    // The bound comes before the scan for a name twice, which is quadratic.
+    if c.actions.len() > SCHEMAS_MAX {
+        return no("actions", "too many");
+    }
+    for (i, a) in c.actions.iter().enumerate() {
+        if c.actions[..i].contains(a) {
+            return no(format!("actions[{i}]"), "twice");
+        }
+    }
+    let mut total = 0;
+    for (i, s) in c.schemas.iter().enumerate() {
+        let at = format!("schemas[{i}]");
+        if s.name.is_empty() {
+            return no(format!("{at}.name"), "required");
+        }
+        if s.json.is_empty() {
+            return no(format!("{at}.json"), "required");
+        }
+        if c.schemas[..i].iter().any(|x| x.name == s.name) {
+            return no(format!("{at}.name"), "twice");
+        }
+        if s.json.len() > SCHEMA_MAX {
+            return no(format!("{at}.json"), "too long");
+        }
+        total += s.json.len();
+    }
+    if c.schemas.len() > SCHEMAS_MAX || total > SCHEMAS_TOTAL_MAX {
+        return no("schemas", "too large");
+    }
+    // The table and its schemas move together: every action has its schema, and no schema is left without its action.
+    if c.schemas.is_empty() {
+        return no("schemas", "required");
+    }
+    for a in &c.actions {
+        let want = format!("{a}.schema.json");
+        if !c.schemas.iter().any(|s| s.name == want) {
+            return no("schemas", "an action has no schema");
+        }
+    }
+    for s in &c.schemas {
+        let known = s.name == sluis_audit::DEFS_NAME
+            || s.name
+                .strip_suffix(".schema.json")
+                .is_some_and(|a| c.actions.iter().any(|x| x == a));
+        if !known {
+            return no("schemas", "a schema has no action");
+        }
+    }
+    let docs: Vec<(String, String)> = c
+        .schemas
+        .iter()
+        .map(|s| (s.name.clone(), s.json.clone()))
+        .collect();
+    // The reason names the document; a value of a schema is the file's own text and is not repeated.
+    sluis_audit::check_documents(&docs).or_else(|_| no("schemas", "a schema does not compile"))
+}
+
+fn exchange_trust(t: &pb::ExchangeTrust) -> F {
+    for (i, issuer) in t.issuers.iter().enumerate() {
+        check_url(&issuer.issuer).or_else(|r| no(format!("issuers[{i}].issuer"), r))?;
+        // An empty `jwks_uri` is allowed (the keys come by the issuer's metadata).
+        if !issuer.jwks_uri.is_empty() {
+            check_url(&issuer.jwks_uri).or_else(|r| no(format!("issuers[{i}].jwks_uri"), r))?;
+        }
+    }
+    Ok(())
+}
+
+/// The name a message carries must be its item's id, or absent.
+fn named(given: &str, id: &str, key: &str) -> F {
+    if given.is_empty() || given == id {
+        Ok(())
+    } else {
+        no(key, "is not the id of the item")
+    }
+}
+
+/// The ID-token claims an upstream's `subject_claim` may not name: the e-mail address (OpenID Connect Core 1.0
+/// section 5.1 `email`), the user name (`preferred_username`, which section 5.1 says "MAY be any valid JSON string" and
+/// "MUST NOT rely upon ... being unique"), Microsoft's `upn` and the display `name`.
+const MUTABLE_CLAIMS: [&str; 4] = ["email", "preferred_username", "upn", "name"];
+
+fn upstream(id: &str, u: &pb::Upstream) -> F {
+    named(&u.name, id, "name")?;
+    check_url(&u.issuer).or_else(|r| no("issuer", r))?;
+    // A person is the pair of the issuer and this claim's value, with no fallback (ADR 0019, "Linking an upstream
+    // account"). A claim that changes for a person would make a renamed account a new person, so the claims that do
+    // are refused here, in every environment (REQ-SUBJ-044).
+    if MUTABLE_CLAIMS.contains(&u.subject_claim.as_str()) {
+        return no(
+            "subject_claim",
+            "is a claim that changes for a person; name a stable one such as sub or oid",
+        );
+    }
+    Ok(())
+}
+
+/// A grant name, `<scope>:<thing>:<role>` or `<scope>:<vendor>:<project>:<customer>:<role>`: three parts or five, each 1 to
+/// 64 ASCII letters, digits, `-` and `_` (docs/reference/policy.md "Format", ADR 0055). The rule is the vocabulary kit's, so
+/// store@ and `policy` read a name the same way.
+fn grant_name(s: &str) -> bool {
+    sluis_vocab::GrantName::split(s).is_some()
+}
+
+fn installation_client(id: &str, c: &pb::InstallationClient) -> F {
+    named(&c.id, id, "id")?;
+    for (i, r) in c.redirects.iter().enumerate() {
+        check_redirect(r).or_else(|rule| no(format!("redirects[{i}]"), rule))?;
+    }
+    // What a client asks of a person is never left out: an empty list admits nobody, and a client that nobody can sign in to
+    // is a slip that should stop the load, not wait for the first request (ADR 0021, "The fields added at parity";
+    // REQ-CLIENT-050).
+    if c.requires.is_empty() {
+        return no("requires", "must name at least one grant");
+    }
+    for (i, r) in c.requires.iter().enumerate() {
+        // A wildcard in `requires` would admit by pattern, where the rule should name the thing (ADR 0020, "Grant
+        // names and the vocabulary"; REQ-POLICY-012). Whether the name is declared is checked with the vocabulary.
+        let at = format!("requires[{i}]");
+        if r.contains('*') {
+            return no(at, "a wildcard is not allowed in requires");
+        }
+        if !grant_name(r) {
+            return no(
+                at,
+                "is not a grant name, <scope>:<thing>:<role> or <scope>:<vendor>:<project>:<customer>:<role>",
+            );
+        }
+    }
+    // A client lowers its tokens with `ttl_cap` and never raises them past the built-in cap (ADR 0020; REQ-TOKEN-038).
+    if let Some(d) = c.ttl_cap.as_option()
+        && duration(Some(d), "ttl_cap")? > ACCESS_TOKEN_CAP
+    {
+        return no("ttl_cap", "above the built-in cap of one hour");
+    }
+    // The profile is a public client's alone (ADR 0021, "The client declaration"): `browser`, whose redirects are exact https
+    // addresses, or `native`, an app on the person's own host with the loopback redirects of RFC 8252. Left out, a public
+    // client is a browser's. A confidential client is the `service` profile and an exchange client the `machine` profile by
+    // their kind, so they say none (REQ-CLIENT-051).
+    if c.kind == "public" {
+        if !["", "browser", "native"].contains(&c.profile.as_str()) {
+            return no("profile", "a public client is browser or native");
+        }
+    } else if !c.profile.is_empty() {
+        return no("profile", "only a public client has a profile");
+    }
+    // The algorithm of the client's ID tokens: ES384 when it is left out (ADR 0006, "Named exceptions"). An exchange client
+    // is given access tokens only, so it has no ID token to sign (REQ-CLIENT-046). That the KeyPlan lists the RS256 purpose
+    // is a rule of the set.
+    if !c.signing_alg.is_empty() && c.kind == "exchange" {
+        return no("signing_alg", "an exchange client gets no ID token");
+    }
+    // How a code is bound to the client that asked for it: PKCE with S256 unless the client says `nonce`, which only a
+    // confidential client can say (RFC 9700 section 2.1.1; REQ-AUTHN-102). The same rule is run again where the code is
+    // issued and redeemed, in case this one is bypassed.
+    if c.pkce == "nonce" && c.kind != "confidential" {
+        return no(
+            "pkce",
+            "only a confidential client can take the nonce in place of PKCE",
+        );
+    }
+    // An exchange client never asks for a person's code, so it has nothing to bind (REQ-CLIENT-020).
+    if !c.pkce.is_empty() && c.kind == "exchange" {
+        return no("pkce", "an exchange client is given no code to bind");
+    }
+    // The things whose grant names the client's tokens carry in every scope and role, beyond the pairs of `requires`
+    // (ADR 0020, "The claims of a token"; REQ-CLIENT-049). A thing is a name of the vocabulary, which is checked with the
+    // set; a wildcard and a grant name are no thing, and a thing named twice is a slip that would read as two.
+    for (i, g) in c.groups.iter().enumerate() {
+        let at = format!("groups[{i}]");
+        if g.contains('*') {
+            return no(at, "a wildcard is not allowed in groups");
+        }
+        if !sluis_vocab::valid_thing(g) {
+            return no(at, "is not a thing name");
+        }
+        if c.groups[..i].contains(g) {
+            return no(at, "names a thing twice");
+        }
+    }
+    Ok(())
+}
+
+/// FrontHost (ADR 0017 "Passkeys", ADR 0035): the relying-party ID, its display name and the exact web origins that may
+/// complete a ceremony. An origin is as a browser serializes it, so a document that spells it another way (a default port, a
+/// path, upper case) is refused rather than left to never match. The block holds the form, the bound and the repeat.
+fn front_host(f: &pb::FrontHost) -> F {
+    if !host_name(&f.rp_id) {
+        return no("rp_id", "is not a lower-case host name");
+    }
+    if f.rp_name.chars().any(char::is_control) {
+        return no("rp_name", "must have no control character");
+    }
+    for (i, origin) in f.origins.iter().enumerate() {
+        let at = format!("origins[{i}]");
+        let Some(host) = web_origin(origin) else {
+            return no(at, "not a web origin, https://host[:port]");
+        };
+        // A page can claim a relying-party ID that is its own host or a parent of it (WebAuthn section 5.1.3).
+        if host != f.rp_id && !host.ends_with(&format!(".{}", f.rp_id)) {
+            return no(at, "is not the rp_id or a host below it");
+        }
+    }
+    Ok(())
+}
+
+/// A host name of lower-case letters, digits and hyphens in labels of 1 to 63 characters, at most 253 in all, with no IP
+/// address (a relying-party ID is never one) and no trailing dot.
+fn host_name(h: &str) -> bool {
+    !h.is_empty()
+        && h.len() <= 253
+        && !h.bytes().all(|c| c.is_ascii_digit() || c == b'.')
+        && h.split('.').all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        })
+}
+
+/// The host of a web origin as a browser serializes it: `https://host` or `https://host:port`, with a port that is not the
+/// default one, and `http` only for `localhost` (a secure context, WebAuthn section 5.1.3). None when `s` is anything else.
+fn web_origin(s: &str) -> Option<&str> {
+    let (scheme, rest) = s.split_once("://")?;
+    let (host, port) = match rest.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (rest, None),
+    };
+    if !host_name(host) {
+        return None;
+    }
+    match scheme {
+        "https" => {}
+        "http" if host == "localhost" => {}
+        _ => return None,
+    }
+    if let Some(p) = port {
+        let n: u32 = if p.len() <= 5 && p.bytes().all(|c| c.is_ascii_digit()) && !p.starts_with('0')
+        {
+            p.parse().ok()?
+        } else {
+            return None;
+        };
+        if n == 0 || n > 65535 || (scheme == "https" && n == 443) || (scheme == "http" && n == 80) {
+            return None;
+        }
+    }
+    Some(host)
+}
+
+/// The shortest and longest time a passkey sign-in may go without a sign-in at the upstream.
+const RECHECK_MIN: Duration = Duration::from_secs(3600);
+const RECHECK_MAX: Duration = Duration::from_secs(90 * 86400);
+
+/// SignInMethods (ADR 0017 "The passkey class"): the acr a passkey sign-in states, the client a registration is admitted for,
+/// and how long a passkey sign-in goes without the upstream. That the acr is listed and the client signs people in is the
+/// set's to check.
+fn sign_in_methods(m: &pb::SignInMethods) -> F {
+    if !valid_part(&m.registration_client) {
+        return no("registration_client", "is not a client id");
+    }
+    if let Some(d) = m.upstream_recheck.as_option() {
+        let d = duration(Some(d), "upstream_recheck")?;
+        if !(RECHECK_MIN..=RECHECK_MAX).contains(&d) {
+            return no("upstream_recheck", "must be between 1 hour and 90 days");
+        }
+    }
+    Ok(())
+}
+
+/// RateBound (ADR 0036 "Inside sluis"): the limits of the token buckets that `entry` keeps. Each limit that is named is held
+/// to the bounds the release builds in (`sluis_store::ratebound`); a limit that is left out keeps its default.
+fn rate_bound(r: &pb::RateBound) -> F {
+    for (key, limit) in [
+        ("token_client", &r.token_client),
+        ("token_address", &r.token_address),
+        ("authorize_client", &r.authorize_client),
+        ("authorize_address", &r.authorize_address),
+        ("recovery_address", &r.recovery_address),
+    ] {
+        let Some(l) = limit.as_option() else {
+            continue;
+        };
+        if !(1..=ratebound::LIMIT_MAX).contains(&l.limit) {
+            return no(format!("{key}.limit"), "must be between 1 and 100000");
+        }
+        let window = duration(l.window.as_option(), &format!("{key}.window"))?;
+        if !(ratebound::WINDOW_MIN..=ratebound::WINDOW_MAX).contains(&window) {
+            return no(
+                format!("{key}.window"),
+                "must be between 1 second and 1 hour",
+            );
+        }
+    }
+    Ok(())
+}
+
+// ---- The rules of the set -------------------------------------------------------------------------------------------
+
+/// The checks that span documents (signed-config.md "The snapshot", step 3 of the set).
+fn set(boundary: &str, v: &dyn View) -> Result<(), String> {
+    let Some((_, b)) = messages::<pb::Boundary>(v, "Boundary")?.into_iter().next() else {
+        return Err("Boundary: the set has no Boundary".into());
+    };
+    if b.name != boundary {
+        return Err(at(
+            "Boundary",
+            SINGLETON_ID,
+            "name",
+            "is not the boundary of the bootstrap file",
+        ));
+    }
+    declared(&b, v)?;
+    // An installation declares its grant vocabulary, so that a name nobody declared cannot load (ADR 0020, REQ-POLICY-013).
+    if !b.declared_kinds.iter().any(|k| k == "GrantVocabulary") {
+        return Err(at(
+            "Boundary",
+            SINGLETON_ID,
+            "declared_kinds",
+            "must declare GrantVocabulary",
+        ));
+    }
+    floors(&b, v)?;
+    clients(v)?;
+    acr_values(&b, v)?;
+    key_plans(&b, v)
+}
+
+/// The kinds the Boundary declares (the loader's `declared_kinds` of old): each is a kind store@ has rules for, and has its
+/// items. A kind the Boundary does not declare may have items too (an optional kind such as RateBound, whose `{"default": {}}`
+/// keeps every default); they were checked above, as the block serves them.
+fn declared(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    for (i, name) in b.declared_kinds.iter().enumerate() {
+        if name == "Boundary" {
+            continue;
+        }
+        if !CHECKED.contains(&name.as_str()) {
+            return Err(at(
+                "Boundary",
+                SINGLETON_ID,
+                &format!("declared_kinds[{i}]"),
+                "is a kind store@ has no rules for",
+            ));
+        }
+        if listed(v, name).is_empty() {
+            return Err(format!(
+                "{name}: the Boundary declares the kind, and its document has no item"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A development difference is configuration checked against a floor in code (ADR 0011, "The local installation"). Plain
+/// HTTP is for a development boundary only, and there only on a loopback IP literal, `127.0.0.1` or `[::1]`, never a name such
+/// as `localhost` and never another address (REQ-SEC-037; RFC 8252 section 8.3). The one exception outside development is the
+/// loopback redirect of a public client with the `native` profile (ADR 0021; RFC 8252 section 7.3): an app on the person's
+/// own host. A browser, confidential or exchange client has no such case. The rule of one item has already refused every
+/// plain-http redirect that is not on loopback (REQ-AUTHN-004).
+fn floors(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    let development = b.environment == "development";
+    let why = if development {
+        "must be https, or http on a loopback IP literal"
+    } else {
+        "must be https outside development"
+    };
+    // A URL sluis publishes or fetches: https, or in development http on a loopback IP literal.
+    let bad = |u: &str| !u.starts_with("https://") && !(development && loopback_http(u));
+    if bad(&b.issuer) {
+        return Err(at("Boundary", SINGLETON_ID, "issuer", why));
+    }
+    for (id, u) in messages::<pb::Upstream>(v, "Upstream")? {
+        if bad(&u.issuer) {
+            return Err(at("Upstream", id, "issuer", why));
+        }
+    }
+    for (id, t) in messages::<pb::ExchangeTrust>(v, "ExchangeTrust")? {
+        for (i, issuer) in t.issuers.iter().enumerate() {
+            if bad(&issuer.issuer) {
+                return Err(at(
+                    "ExchangeTrust",
+                    id,
+                    &format!("issuers[{i}].issuer"),
+                    why,
+                ));
+            }
+            // An empty `jwks_uri` is allowed (the keys come by the issuer's metadata).
+            if !issuer.jwks_uri.is_empty() && bad(&issuer.jwks_uri) {
+                return Err(at(
+                    "ExchangeTrust",
+                    id,
+                    &format!("issuers[{i}].jwks_uri"),
+                    why,
+                ));
+            }
+        }
+    }
+    if !development {
+        for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
+            let native = c.kind == "public" && c.profile == "native";
+            if let Some(i) = c
+                .redirects
+                .iter()
+                .position(|r| !r.starts_with("https://") && !(native && loopback_http(r)))
+            {
+                return Err(at(
+                    "InstallationClient",
+                    id,
+                    &format!("redirects[{i}]"),
+                    "must be https outside development",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The clients against the vocabulary and the KeyPlan.
+fn clients(v: &dyn View) -> Result<(), String> {
+    // A grant name that a client requires is a name the boundary's vocabulary declares, so a typo stops the load instead of
+    // leaving a client that nobody can satisfy or, worse, a weaker one (ADR 0020; REQ-POLICY-010). The vocabulary is read as
+    // `policy` reads it, by the one reader of the kit, and read whether or not a client is declared: the rule of one item
+    // has refused one that `policy` would refuse.
+    let Some(document) = opaque(v, "GrantVocabulary") else {
+        return Err(
+            "GrantVocabulary: the Boundary declares the kind, and its document has no item".into(),
+        );
+    };
+    let vocabulary = sluis_vocab::Vocabulary::parse(document).map_err(|e| {
+        at(
+            "GrantVocabulary",
+            SINGLETON_ID,
+            "",
+            &format!("is not a vocabulary policy reads: {e}"),
+        )
+    })?;
+    // The things it declares, for the `groups` override of a client.
+    let things: BTreeSet<String> = vocabulary
+        .grants()
+        .into_iter()
+        .map(|(g, _)| g.thing)
+        .collect();
+    // Whether the KeyPlan lists the RS256 purpose: a client that wants its ID tokens signed with RS256 needs a key for it, and
+    // the key exists only where the plan enables the purpose (ADR 0006, "Key purposes": enabled on use).
+    let rs256_key = messages::<pb::KeyPlan>(v, "KeyPlan")?.iter().any(|(_, p)| {
+        p.purposes
+            .iter()
+            .any(|p| p.purpose == RS256_PURPOSE && p.algorithm == "RS256")
+    });
+    for (id, c) in messages::<pb::InstallationClient>(v, "InstallationClient")? {
+        let refuse = |path: &str, rule: &str| Err(at("InstallationClient", id, path, rule));
+        if c.signing_alg == "RS256" && !rs256_key {
+            return refuse(
+                "signing_alg",
+                &format!("RS256 needs the KeyPlan to list the purpose {RS256_PURPOSE}"),
+            );
+        }
+        // A client id that the actors use for no client at all is not a client's. session audits a request that names a
+        // client which is not registered under the pseudonym of `unregistered`, and exchange asks policy about a stand-in
+        // named `unknown-audience`; a registered client of either name would make its records look like those refusals
+        // (ADR 0030, "The OCSF attributes a class requires").
+        if RESERVED_CLIENT_IDS.contains(&id) {
+            return refuse("", "a client id that the actors use for no client");
+        }
+        if let Some(i) = c
+            .requires
+            .iter()
+            .position(|r| vocabulary.parse_name(r).is_none())
+        {
+            return refuse(
+                &format!("requires[{i}]"),
+                "not a grant name the vocabulary declares",
+            );
+        }
+        // A thing that the client's `groups` override names is a thing the vocabulary declares, for the same reason (ADR 0020,
+        // "The claims of a token"; REQ-CLIENT-049).
+        if let Some(i) = c.groups.iter().position(|t| !things.contains(t)) {
+            return refuse(
+                &format!("groups[{i}]"),
+                "not a thing the vocabulary declares",
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The acr values a set asks for are values the Boundary lists in `acr_values_supported`, the one list that `entry` shows in
+/// discovery and `session` enforces `acr_values` against (REQ-AUTHN-009). `session` ignores a value it does not list, so a
+/// passkey page that no request can reach, or a step-up rule whose challenge nothing enforces, is a set that looks right and
+/// does not work: it is refused here, where the Boundary, the SignInMethods and the Policy are all in hand (no one actor reads
+/// all three).
+fn acr_values(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    let clients = messages::<pb::InstallationClient>(v, "InstallationClient")?;
+    for (id, m) in messages::<pb::SignInMethods>(v, "SignInMethods")? {
+        if !b.acr_values_supported.contains(&m.passkey_acr) {
+            return Err(at(
+                "SignInMethods",
+                id,
+                "passkey_acr",
+                "is not in the Boundary's acr_values_supported",
+            ));
+        }
+        // The client a registration is admitted for is one the installation declares and that signs people in: session
+        // answers a registration for any other with the fixed page, so passkeys would look on and add nothing. The refusal
+        // does not say which of the two it is.
+        let signs_in = clients.iter().any(|(cid, c)| {
+            *cid == m.registration_client && (c.kind == "public" || c.kind == "confidential")
+        });
+        if !signs_in {
+            return Err(at(
+                "SignInMethods",
+                id,
+                "registration_client",
+                "is not a client of the installation that signs people in",
+            ));
+        }
+    }
+    if let Some(cedar) = opaque(v, "Policy") {
+        let cedar =
+            std::str::from_utf8(cedar).map_err(|_| at("Policy", SINGLETON_ID, "", "not UTF-8"))?;
+        if let Some(i) = super::stepup::acr_values(cedar)
+            .iter()
+            .position(|a| !b.acr_values_supported.contains(a))
+        {
+            return Err(at(
+                "Policy",
+                SINGLETON_ID,
+                "",
+                &format!(
+                    "the acr_values of the @step_up number {n} is not in the Boundary's acr_values_supported",
+                    n = i + 1
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The card slot map of the KeyPlan: no two purposes in one slot, no enabled purpose without one (ADR 0006, "The slot plan").
+/// key@ applies the same rules at its start, on the same vectors (REQ-PKI-037, REQ-PKI-038, REQ-PKI-042). And the token
+/// certificate, when the Boundary turns it on (decision X1 A, ADR 0006 "Amendment of 2026-11-18"), is made by the node's
+/// intermediate for the token-signing key: a plan without an ES384 key for each of the two is a set that publishes no chain and
+/// says it does. Off, the plan needs no intermediate.
+fn key_plans(b: &pb::Boundary, v: &dyn View) -> Result<(), String> {
+    for (id, plan) in messages::<pb::KeyPlan>(v, "KeyPlan")? {
+        let purposes: Vec<_> = plan
+            .purposes
+            .iter()
+            .map(|p| super::slotplan::Purpose {
+                name: &p.purpose,
+                algorithm: &p.algorithm,
+                slot: &p.slot,
+            })
+            .collect();
+        super::slotplan::check("purposes", &purposes).map_err(|why| at("KeyPlan", id, "", &why))?;
+        if b.token_certificate {
+            let es384 = |name: &str| {
+                plan.purposes
+                    .iter()
+                    .any(|p| p.purpose == name && p.algorithm == "ES384")
+            };
+            if !es384("x509-intermediate") || !es384("token-signing") {
+                return Err(at(
+                    "KeyPlan",
+                    id,
+                    "purposes",
+                    "the Boundary turns the token certificate on, and the plan lists no ES384 key for both x509-intermediate and token-signing",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    //! The rules held to the local installation (tests/installations/local/config, read as the block reads it) and to one
+    //! change of it at a time: each rule passes a set and refuses one. A refusal is asserted by its kind, item, path and rule,
+    //! never by a value.
+
+    use super::*;
+
+    type Set = BTreeMap<String, BTreeMap<String, Vec<u8>>>;
+
+    macro_rules! local {
+        ($file:literal) => {
+            include_str!(concat!(
+                "../../../../tests/installations/local/config/",
+                $file
+            ))
+        };
+    }
+
+    /// The items of a typed kind's JSON document, each parsed into the message (the Protobuf JSON mapping) and encoded.
+    fn typed<M: Message + serde::de::DeserializeOwned>(json: &str) -> BTreeMap<String, Vec<u8>> {
+        let items: BTreeMap<String, serde_json::Value> = serde_json::from_str(json).unwrap();
+        items
+            .into_iter()
+            .map(|(id, v)| (id, serde_json::from_value::<M>(v).unwrap().encode_to_vec()))
+            .collect()
+    }
+
+    fn opaque_doc(payload: &str) -> BTreeMap<String, Vec<u8>> {
+        BTreeMap::from([(SINGLETON_ID.to_owned(), payload.as_bytes().to_vec())])
+    }
+
+    /// The local installation as the block serves it: every config kind has a document, an unconfigured one with no item.
+    fn local() -> Set {
+        let mut s = Set::new();
+        s.insert(
+            "boundary".into(),
+            typed::<pb::Boundary>(local!("boundary.json")),
+        );
+        s.insert(
+            "key-plan".into(),
+            typed::<pb::KeyPlan>(local!("key-plan.json")),
+        );
+        s.insert(
+            "token-lifetime".into(),
+            typed::<pb::TokenLifetime>(local!("token-lifetime.json")),
+        );
+        s.insert(
+            "audit-log".into(),
+            typed::<pb::AuditLog>(local!("audit-log.json")),
+        );
+        s.insert(
+            "audit-catalogue".into(),
+            typed::<pb::AuditCatalogue>(local!("audit-catalogue.json")),
+        );
+        s.insert(
+            "exchange-trust".into(),
+            typed::<pb::ExchangeTrust>(local!("exchange-trust.json")),
+        );
+        s.insert(
+            "upstream".into(),
+            typed::<pb::Upstream>(local!("upstream.json")),
+        );
+        s.insert(
+            "installation-client".into(),
+            typed::<pb::InstallationClient>(local!("installation-client.json")),
+        );
+        s.insert(
+            "front-host".into(),
+            typed::<pb::FrontHost>(local!("front-host.json")),
+        );
+        s.insert(
+            "sign-in-methods".into(),
+            typed::<pb::SignInMethods>(local!("sign-in-methods.json")),
+        );
+        s.insert(
+            "rate-bound".into(),
+            typed::<pb::RateBound>(local!("rate-bound.json")),
+        );
+        s.insert("policy".into(), opaque_doc(local!("policy.cedar")));
+        s.insert(
+            "grant-vocabulary".into(),
+            opaque_doc(local!("grant-vocabulary.yaml")),
+        );
+        for k in sluis_registry::kinds() {
+            if k.class == Class::Config {
+                s.entry(k.segment.to_owned()).or_default();
+            }
+        }
+        s
+    }
+
+    /// Changes the item `id` of the kind `kind` (adding it when it is not there).
+    fn edit<M: Message>(s: &mut Set, kind: &str, id: &str, f: impl FnOnce(&mut M)) {
+        let bytes = s
+            .get_mut(segment(kind))
+            .unwrap()
+            .entry(id.to_owned())
+            .or_default();
+        let mut m = M::decode_from_slice(bytes).unwrap();
+        f(&mut m);
+        *bytes = m.encode_to_vec();
+    }
+
+    /// The local set with one item changed.
+    fn with<M: Message>(kind: &str, id: &str, f: impl FnOnce(&mut M)) -> Set {
+        let mut s = local();
+        edit(&mut s, kind, id, f);
+        s
+    }
+
+    #[track_caller]
+    fn passes(s: &Set) {
+        if let Err(e) = check("dev", s) {
+            panic!("refused: {e}");
+        }
+    }
+
+    /// The refusal of `s`, which begins with `head` (the kind, the item and the path) and holds `rule`.
+    #[track_caller]
+    fn refused(s: &Set, head: &str, rule: &str) -> String {
+        let e = check("dev", s).expect_err("the set must be refused");
+        assert!(e.starts_with(head) && e.contains(rule), "{e}");
+        e
+    }
+
+    fn secs(n: i64) -> buffa::MessageField<PbDuration, buffa::Inline<PbDuration>> {
+        buffa::MessageField::some(PbDuration {
+            seconds: n,
+            ..PbDuration::default()
+        })
+    }
+
+    fn purpose(name: &str, algorithm: &str) -> pb::KeyPurposePlan {
+        pb::KeyPurposePlan {
+            purpose: name.into(),
+            algorithm: algorithm.into(),
+            ..pb::KeyPurposePlan::default()
+        }
+    }
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    // ---- The local installation and the hook -------------------------------------------------------------------------
+
+    #[test]
+    fn the_local_installation_passes() {
+        passes(&local());
+        // Its RateBound is `{"default": {}}` and not declared: the kind is optional, and every limit keeps its default.
+        let s = local();
+        assert_eq!(s["rate-bound"].len(), 1);
+        let b = pb::Boundary::decode_from_slice(&s["boundary"][SINGLETON_ID]).unwrap();
+        assert!(!b.declared_kinds.iter().any(|k| k == "RateBound"));
+    }
+
+    #[test]
+    fn the_hook_reads_the_blocks_snapshot() {
+        // The block's snapshot of no document: no Boundary, so the set is refused.
+        let e = SetRules::new("dev")
+            .check(&Snapshot::default())
+            .unwrap_err();
+        assert!(e.starts_with("Boundary:"), "{e}");
+    }
+
+    // ---- The shape of a document -------------------------------------------------------------------------------------
+
+    #[test]
+    fn an_item_that_is_not_the_kinds_message_is_refused() {
+        let mut s = local();
+        s.get_mut("boundary")
+            .unwrap()
+            .insert(SINGLETON_ID.into(), vec![0x0a, 0x05]);
+        refused(&s, "Boundary default: ", "is not the kind's message");
+    }
+
+    #[test]
+    fn a_singleton_has_one_item_default_and_a_keyed_kind_uses_names() {
+        let mut s = local();
+        let plan = s["key-plan"][SINGLETON_ID].clone();
+        s.get_mut("key-plan").unwrap().insert("other".into(), plan);
+        refused(
+            &s,
+            "KeyPlan: ",
+            "a singleton kind has one item, with the id default",
+        );
+
+        let mut s = local();
+        let plan = s.get_mut("key-plan").unwrap().remove(SINGLETON_ID).unwrap();
+        s.get_mut("key-plan").unwrap().insert("plan".into(), plan);
+        refused(&s, "KeyPlan: ", "a singleton kind");
+
+        // Several clients, each by its name, pass (the local set has four); an id of two parts does not.
+        let mut s = local();
+        let c = s["installation-client"]["example-app"].clone();
+        s.get_mut("installation-client")
+            .unwrap()
+            .insert("a/b".into(), c);
+        let e = refused(
+            &s,
+            "InstallationClient: ",
+            "an item's id is not one address part",
+        );
+        assert!(!e.contains("a/b"), "{e}");
+    }
+
+    // ---- Boundary ----------------------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_boundary_url_without_user_information_and_space_passes_and_one_with_is_refused() {
+        passes(&with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.issuer = "https://sluis.dev.local.test/path?q=a@b".into();
+        }));
+        let e = refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.issuer = "https://admin:hunter2@sluis.dev.local.test".into();
+            }),
+            "Boundary default: issuer: ",
+            "must not hold user information before the host",
+        );
+        assert!(!e.contains("hunter2"), "{e}");
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.issuer = "https://sluis.dev .local.test".into();
+            }),
+            "Boundary default: issuer: ",
+            "must be an http or https URL",
+        );
+    }
+
+    /// verifies: REQ-ISO-073
+    #[test]
+    fn a_uid_block_past_the_uid_space_is_refused() {
+        passes(&with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.uid_block = 1;
+        }));
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.uid_block = u32::MAX;
+            }),
+            "Boundary default: uid_block: ",
+            "the block gives a pinned name no uid",
+        );
+    }
+
+    #[test]
+    fn a_declared_kind_is_a_config_kind_of_the_registry() {
+        for name in ["Nothing", "UpstreamSecret"] {
+            refused(
+                &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                    b.declared_kinds.insert(0, name.into());
+                }),
+                "Boundary default: declared_kinds[0]: ",
+                "not a config kind of the registry",
+            );
+        }
+    }
+
+    #[test]
+    fn a_default_tenant_is_empty_or_one_address_part() {
+        passes(&with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.default_tenant.clear();
+        }));
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.default_tenant = "..".into();
+            }),
+            "Boundary default: default_tenant: ",
+            "not a valid tenant id",
+        );
+    }
+
+    // ---- KeyPlan -----------------------------------------------------------------------------------------------------
+
+    #[test]
+    fn a_key_cache_ttl_at_the_maximum_passes_and_one_second_over_or_zero_is_refused() {
+        passes(&with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+            p.cache_ttl = secs(3600);
+        }));
+        refused(
+            &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                p.cache_ttl = secs(3601);
+            }),
+            "KeyPlan default: cache_ttl: ",
+            "above the built-in maximum of one hour",
+        );
+        refused(
+            &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                p.cache_ttl = secs(0);
+            }),
+            "KeyPlan default: cache_ttl: ",
+            "must be above zero",
+        );
+    }
+
+    #[test]
+    fn a_recipient_is_a_thumbprint_in_its_canonical_form() {
+        let canonical = format!("{}A", "a".repeat(42));
+        passes(&with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+            p.recipients = vec![canonical.clone(), format!("{}8", "-".repeat(42))];
+        }));
+        let e = refused(
+            &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                p.recipients = vec![canonical.clone(), format!("{}B", "a".repeat(42))];
+            }),
+            "KeyPlan default: recipients[1]: ",
+            "not an RFC 7638 thumbprint",
+        );
+        assert!(!e.contains("aaaa"), "{e}");
+    }
+
+    fn slot(slot: &str, purpose: &str) -> pb::SlotKey {
+        pb::SlotKey {
+            slot: slot.into(),
+            purpose: purpose.into(),
+            public_key: vec![1, 2, 3],
+            ..pb::SlotKey::default()
+        }
+    }
+
+    fn node(name: &str, slots: Vec<pb::SlotKey>) -> pb::NodeSlotMap {
+        pb::NodeSlotMap {
+            node: name.into(),
+            slots,
+            ..pb::NodeSlotMap::default()
+        }
+    }
+
+    #[test]
+    fn a_slot_map_names_each_node_slot_and_purpose_once_and_an_attestation_with_its_signer() {
+        let mut attested = slot("9c", "x509-intermediate");
+        attested.attestation = vec![4];
+        attested.attestation_signer = vec![5];
+        let good = vec![
+            node(
+                "node-1",
+                vec![slot("9a", "token-signing"), attested.clone()],
+            ),
+            node("node-2", vec![slot("9a", "token-signing")]),
+        ];
+        passes(&with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+            p.slot_map = good.clone();
+        }));
+        let mut unsigned = attested.clone();
+        unsigned.attestation_signer.clear();
+        for (map, head, rule) in [
+            (
+                vec![node("..", vec![])],
+                "KeyPlan default: slot_map[0].node: ",
+                "not a node name",
+            ),
+            (
+                vec![node("node-1", vec![]), node("node-1", vec![])],
+                "KeyPlan default: slot_map[1].node: ",
+                "listed twice",
+            ),
+            (
+                vec![node(
+                    "node-1",
+                    vec![slot("9a", "token-signing"), slot("9a", "wrapping")],
+                )],
+                "KeyPlan default: slot_map[0].slots[1].slot: ",
+                "listed twice",
+            ),
+            (
+                vec![node(
+                    "node-1",
+                    vec![slot("9a", "token-signing"), slot("9c", "token-signing")],
+                )],
+                "KeyPlan default: slot_map[0].slots[1].purpose: ",
+                "listed twice in the node",
+            ),
+            (
+                vec![node("node-1", vec![unsigned])],
+                "KeyPlan default: slot_map[0].slots[0].attestation_signer: ",
+                "an attestation comes with its signer",
+            ),
+        ] {
+            refused(
+                &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                    p.slot_map = map;
+                }),
+                head,
+                rule,
+            );
+        }
+    }
+
+    // ---- TokenLifetime -----------------------------------------------------------------------------------------------
+
+    /// verifies: REQ-TOKEN-038, REQ-TOKEN-050
+    #[test]
+    fn the_lifetimes_hold_together_and_within_their_caps() {
+        passes(&with(
+            "TokenLifetime",
+            SINGLETON_ID,
+            |t: &mut pb::TokenLifetime| {
+                t.id_token = secs(3600);
+                t.access_token = secs(3600);
+                t.human_session_absolute = secs(86400);
+                t.refresh_idle = secs(86400);
+            },
+        ));
+        type Change = fn(&mut pb::TokenLifetime);
+        let cases: [(Change, &str, &str); 6] = [
+            (
+                |t| t.id_token = secs(3601),
+                "TokenLifetime default: id_token: ",
+                "above the built-in cap of one hour",
+            ),
+            (
+                |t| t.access_token = secs(3601),
+                "TokenLifetime default: access_token: ",
+                "above the built-in cap of one hour",
+            ),
+            (
+                |t| {
+                    t.human_session_absolute = secs(500);
+                    t.refresh_idle = secs(500);
+                },
+                "TokenLifetime default: id_token: ",
+                "above human_session_absolute",
+            ),
+            (
+                |t| t.human_session_absolute = secs(86401),
+                "TokenLifetime default: human_session_absolute: ",
+                "above the built-in cap of 24 hours",
+            ),
+            (
+                |t| t.refresh_idle = secs(43201),
+                "TokenLifetime default: refresh_idle: ",
+                "above human_session_absolute",
+            ),
+            (
+                |t| t.access_token = secs(-1),
+                "TokenLifetime default: access_token: ",
+                "must be above zero",
+            ),
+        ];
+        for (change, head, rule) in cases {
+            refused(&with("TokenLifetime", SINGLETON_ID, change), head, rule);
+        }
+    }
+
+    // ---- AuditCatalogue ----------------------------------------------------------------------------------------------
+
+    #[test]
+    fn an_audit_catalogue_the_writer_could_not_use_is_refused_with_its_path() {
+        type Change = Box<dyn FnOnce(&mut pb::AuditCatalogue)>;
+        let cases: Vec<(Change, &str, &str)> = vec![
+            (
+                Box::new(|c| c.release = "latest".into()),
+                "AuditCatalogue default: release: ",
+                "not a semantic version",
+            ),
+            (
+                Box::new(|c| c.release = "v0.0.0".into()),
+                "AuditCatalogue default: release: ",
+                "not a semantic version",
+            ),
+            (
+                Box::new(|c| c.policy = 0),
+                "AuditCatalogue default: policy: ",
+                "required",
+            ),
+            (
+                Box::new(|c| c.policy = sluis_audit::POLICY_VERSION + 1),
+                "AuditCatalogue default: policy: ",
+                "needs a newer reader",
+            ),
+            (
+                Box::new(|c| {
+                    let first = c.actions[0].clone();
+                    c.actions.insert(1, first);
+                }),
+                "AuditCatalogue default: actions[1]: ",
+                "twice",
+            ),
+            (
+                Box::new(|c| c.actions = (0..=SCHEMAS_MAX).map(|i| format!("x.a{i}")).collect()),
+                "AuditCatalogue default: actions: ",
+                "too many",
+            ),
+            (
+                Box::new(|c| c.actions.push("key.nothing".into())),
+                "AuditCatalogue default: schemas: ",
+                "an action has no schema",
+            ),
+            (
+                Box::new(|c| {
+                    c.actions.remove(0);
+                }),
+                "AuditCatalogue default: schemas: ",
+                "a schema has no action",
+            ),
+            (
+                Box::new(|c| c.schemas.clear()),
+                "AuditCatalogue default: schemas: ",
+                "required",
+            ),
+            (
+                Box::new(|c| {
+                    let first = c.schemas[0].clone();
+                    c.schemas.push(first);
+                }),
+                "AuditCatalogue default: schemas[",
+                ".name: twice",
+            ),
+            (
+                Box::new(|c| c.schemas[1].json = " ".repeat(SCHEMA_MAX + 1)),
+                "AuditCatalogue default: schemas[1].json: ",
+                "too long",
+            ),
+            (
+                Box::new(|c| c.schemas[1].name.clear()),
+                "AuditCatalogue default: schemas[1].name: ",
+                "required",
+            ),
+            (
+                Box::new(|c| {
+                    let s = c
+                        .schemas
+                        .iter_mut()
+                        .find(|s| s.name != sluis_audit::DEFS_NAME)
+                        .unwrap();
+                    s.json = s
+                        .json
+                        .replacen("\"type\":\"object\"", "\"type\":\"nonsense\"", 1);
+                }),
+                "AuditCatalogue default: schemas: ",
+                "a schema does not compile",
+            ),
+        ];
+        for (change, head, rule) in cases {
+            refused(&with("AuditCatalogue", SINGLETON_ID, change), head, rule);
+        }
+        // The local catalogue at the policy of this reader passes (the local set above).
+        passes(&with(
+            "AuditCatalogue",
+            SINGLETON_ID,
+            |c: &mut pb::AuditCatalogue| {
+                c.policy = sluis_audit::POLICY_VERSION;
+            },
+        ));
+    }
+
+    // ---- ExchangeTrust and Upstream ----------------------------------------------------------------------------------
+
+    fn trusted(issuer: &str, jwks_uri: &str) -> pb::TrustedIssuer {
+        pb::TrustedIssuer {
+            issuer: issuer.into(),
+            audiences: strings(&["sluis"]),
+            proof_kind: "jwt".into(),
+            jwks_uri: jwks_uri.into(),
+            ..pb::TrustedIssuer::default()
+        }
+    }
+
+    #[test]
+    fn an_exchange_issuer_and_its_key_set_are_urls_without_user_information() {
+        passes(&with(
+            "ExchangeTrust",
+            SINGLETON_ID,
+            |t: &mut pb::ExchangeTrust| {
+                t.issuers = vec![
+                    trusted("https://ci.example.com", ""),
+                    trusted("https://idp.example.com", "https://idp.example.com/keys"),
+                ];
+            },
+        ));
+        refused(
+            &with(
+                "ExchangeTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ExchangeTrust| {
+                    t.issuers = vec![trusted("https://u:p@ci.example.com", "")];
+                },
+            ),
+            "ExchangeTrust default: issuers[0].issuer: ",
+            "must not hold user information",
+        );
+        refused(
+            &with(
+                "ExchangeTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ExchangeTrust| {
+                    t.issuers = vec![trusted(
+                        "https://ci.example.com",
+                        "https://ci.example.com/a b",
+                    )];
+                },
+            ),
+            "ExchangeTrust default: issuers[0].jwks_uri: ",
+            "must be an http or https URL",
+        );
+    }
+
+    /// verifies: REQ-SUBJ-044
+    #[test]
+    fn an_upstream_is_named_by_its_id_and_its_subject_claim_is_stable() {
+        passes(&with("Upstream", "workforce", |u: &mut pb::Upstream| {
+            u.name = "workforce".into();
+            u.subject_claim = "oid".into();
+        }));
+        refused(
+            &with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.name = "other".into();
+            }),
+            "Upstream workforce: name: ",
+            "is not the id of the item",
+        );
+        for claim in MUTABLE_CLAIMS {
+            let e = refused(
+                &with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                    u.subject_claim = claim.into();
+                }),
+                "Upstream workforce: subject_claim: ",
+                "is a claim that changes for a person",
+            );
+            // The whole refusal is the place and the rule: the claim is not named.
+            assert_eq!(
+                e,
+                "Upstream workforce: subject_claim: is a claim that changes for a person; name a stable one such as sub or oid"
+            );
+        }
+        refused(
+            &with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.issuer = "http://u@127.0.0.1:8180/realms/x".into();
+            }),
+            "Upstream workforce: issuer: ",
+            "must not hold user information",
+        );
+    }
+
+    // ---- InstallationClient ------------------------------------------------------------------------------------------
+
+    fn client(f: impl FnOnce(&mut pb::InstallationClient)) -> Set {
+        with("InstallationClient", "example-app", f)
+    }
+
+    #[test]
+    fn a_client_is_named_by_its_id() {
+        passes(&client(|c| c.id = "example-app".into()));
+        refused(
+            &client(|c| c.id = "other".into()),
+            "InstallationClient example-app: id: ",
+            "is not the id of the item",
+        );
+    }
+
+    /// verifies: REQ-AUTHN-004
+    #[test]
+    fn a_redirect_is_https_or_http_on_a_loopback_ip_literal_with_a_host_form_action_can_name() {
+        passes(&client(|c| {
+            c.redirects = strings(&[
+                "https://app.local.test/cb",
+                "https://app.local.test:8443/cb?x=1",
+                "http://127.0.0.1:8080/cb",
+                "http://[::1]/cb",
+                "https://[2001:db8::1]:443/cb",
+            ]);
+        }));
+        for (bad, rule) in [
+            (
+                "http://app.local.test/cb",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "http://localhost/cb",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "http://127.0.0.1:0/cb",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "http://127.0.0.2/cb",
+                "must be https, or http on a loopback IP literal",
+            ),
+            (
+                "https://app_x.local.test/cb",
+                "the host must be an IP literal or a name",
+            ),
+            (
+                "https://app.local.test:99999/cb",
+                "the host must be an IP literal or a name",
+            ),
+            (
+                "https://user@app.local.test/cb",
+                "must not hold user information",
+            ),
+            ("ftp://app.local.test/cb", "must be an http or https URL"),
+        ] {
+            let e = refused(
+                &client(|c| c.redirects = strings(&["https://app.local.test/cb", bad])),
+                "InstallationClient example-app: redirects[1]: ",
+                rule,
+            );
+            assert!(!e.contains("app.local.test"), "{e}");
+        }
+    }
+
+    /// verifies: REQ-CLIENT-050, REQ-POLICY-012, REQ-POLICY-025
+    #[test]
+    fn a_client_requires_grant_names_without_a_wildcard() {
+        passes(&client(|c| {
+            c.requires = strings(&["dev:example-app:user", "acme:example-app:admin"])
+        }));
+        refused(
+            &client(|c| c.requires.clear()),
+            "InstallationClient example-app: requires: ",
+            "must name at least one grant",
+        );
+        for bad in ["*:example-app:user", "dev:*:user", "dev:example-app:us*"] {
+            refused(
+                &client(|c| c.requires = strings(&["dev:example-app:user", bad])),
+                "InstallationClient example-app: requires[1]: ",
+                "a wildcard is not allowed in requires",
+            );
+        }
+        for bad in [
+            "dev:example-app",
+            "dev:example-app:user:extra",
+            "dev::user",
+            "devel:shared::example-a:act-as",
+            "dev:example-app:user ",
+        ] {
+            let e = refused(
+                &client(|c| c.requires = strings(&[bad])),
+                "InstallationClient example-app: requires[0]: ",
+                "is not a grant name",
+            );
+            assert!(!e.contains("extra") && !e.contains("example-a:"), "{e}");
+        }
+        // Five segments are a grant name (ADR 0055): the item passes, and the set refuses it as a name the local vocabulary
+        // does not declare.
+        refused(
+            &client(|c| c.requires = strings(&["devel:shared:keycloak:example-a:act-as"])),
+            "InstallationClient example-app: requires[0]: ",
+            "not a grant name the vocabulary declares",
+        );
+    }
+
+    /// verifies: REQ-TOKEN-038
+    #[test]
+    fn a_ttl_cap_lowers_a_token_and_never_raises_it() {
+        passes(&client(|c| c.ttl_cap = secs(3600)));
+        refused(
+            &client(|c| c.ttl_cap = secs(3601)),
+            "InstallationClient example-app: ttl_cap: ",
+            "above the built-in cap of one hour",
+        );
+        refused(
+            &client(|c| c.ttl_cap = secs(0)),
+            "InstallationClient example-app: ttl_cap: ",
+            "must be above zero",
+        );
+    }
+
+    /// verifies: REQ-CLIENT-020, REQ-CLIENT-051
+    #[test]
+    fn only_a_public_client_has_a_profile_browser_or_native() {
+        passes(&with(
+            "InstallationClient",
+            "sluis-cli",
+            |c: &mut pb::InstallationClient| {
+                c.profile.clear();
+                c.redirects = strings(&["https://cli.local.test/cb"]);
+            },
+        ));
+        refused(
+            &with(
+                "InstallationClient",
+                "sluis-cli",
+                |c: &mut pb::InstallationClient| {
+                    c.profile = "desktop".into();
+                },
+            ),
+            "InstallationClient sluis-cli: profile: ",
+            "a public client is browser or native",
+        );
+        refused(
+            &client(|c| c.profile = "browser".into()),
+            "InstallationClient example-app: profile: ",
+            "only a public client has a profile",
+        );
+    }
+
+    fn exchange(f: impl FnOnce(&mut pb::InstallationClient)) -> Set {
+        with(
+            "InstallationClient",
+            "ci",
+            |c: &mut pb::InstallationClient| {
+                c.kind = "exchange".into();
+                c.requires = strings(&["dev:example-app:user"]);
+                f(c);
+            },
+        )
+    }
+
+    /// verifies: REQ-CLIENT-020, REQ-CLIENT-046
+    #[test]
+    fn an_exchange_client_gets_no_id_token_and_no_code() {
+        passes(&exchange(|_| {}));
+        refused(
+            &exchange(|c| c.signing_alg = "ES384".into()),
+            "InstallationClient ci: signing_alg: ",
+            "an exchange client gets no ID token",
+        );
+        refused(
+            &exchange(|c| c.pkce = "required".into()),
+            "InstallationClient ci: pkce: ",
+            "an exchange client is given no code to bind",
+        );
+    }
+
+    /// verifies: REQ-AUTHN-102, REQ-CLIENT-020
+    #[test]
+    fn only_a_confidential_client_can_take_the_nonce_in_place_of_pkce() {
+        passes(&client(|c| c.pkce = "nonce".into()));
+        refused(
+            &with(
+                "InstallationClient",
+                "sluis-cli",
+                |c: &mut pb::InstallationClient| {
+                    c.pkce = "nonce".into();
+                },
+            ),
+            "InstallationClient sluis-cli: pkce: ",
+            "only a confidential client can take the nonce in place of PKCE",
+        );
+        refused(
+            &exchange(|c| c.pkce = "nonce".into()),
+            "InstallationClient ci: pkce: ",
+            "only a confidential client",
+        );
+    }
+
+    /// verifies: REQ-CLIENT-049
+    #[test]
+    fn the_groups_override_is_a_list_of_thing_names_each_once() {
+        passes(&client(|c| c.groups = strings(&["example-app"])));
+        for (groups, head, rule) in [
+            (
+                &["example-app", "ex*"][..],
+                "InstallationClient example-app: groups[1]: ",
+                "a wildcard is not allowed in groups",
+            ),
+            (
+                &["dev:example-app"][..],
+                "InstallationClient example-app: groups[0]: ",
+                "is not a thing name",
+            ),
+            (
+                &["example-app", "example-app"][..],
+                "InstallationClient example-app: groups[1]: ",
+                "names a thing twice",
+            ),
+        ] {
+            refused(&client(|c| c.groups = strings(groups)), head, rule);
+        }
+    }
+
+    // ---- FrontHost, SignInMethods, RateBound -------------------------------------------------------------------------
+
+    fn front(f: impl FnOnce(&mut pb::FrontHost)) -> Set {
+        with("FrontHost", SINGLETON_ID, f)
+    }
+
+    #[test]
+    fn origins_a_browser_serializes_below_the_rp_id_pass_and_others_are_refused() {
+        passes(&front(|f| {
+            f.origins = strings(&[
+                "https://local.test",
+                "https://sluis.dev.local.test:8443",
+                "https://audit.dev.local.test",
+            ]);
+        }));
+        passes(&front(|f| {
+            f.rp_id = "localhost".into();
+            f.origins = strings(&["http://localhost:8080"]);
+        }));
+        for (bad, rule) in [
+            ("http://sluis.dev.local.test", "not a web origin"),
+            ("https://sluis.dev.local.test:443", "not a web origin"),
+            ("https://sluis.dev.local.test:0", "not a web origin"),
+            ("https://sluis.dev.local.test:08443", "not a web origin"),
+            ("https://other.test", "is not the rp_id or a host below it"),
+            (
+                "https://notlocal.test",
+                "is not the rp_id or a host below it",
+            ),
+        ] {
+            let e = refused(
+                &front(|f| f.origins = strings(&["https://local.test", bad])),
+                "FrontHost default: origins[1]: ",
+                rule,
+            );
+            assert!(!e.contains("other.test") && !e.contains(":443"), "{e}");
+        }
+    }
+
+    #[test]
+    fn rp_id_is_a_lower_case_host_name_and_never_an_address_and_rp_name_has_no_control_character() {
+        refused(
+            &front(|f| {
+                f.rp_id = "10.0.0.1".into();
+                f.origins = strings(&["https://10.0.0.1"]);
+            }),
+            "FrontHost default: rp_id: ",
+            "is not a lower-case host name",
+        );
+        passes(&front(|f| f.rp_name = "sluis, local: é".into()));
+        refused(
+            &front(|f| f.rp_name = "sluis\u{7}local".into()),
+            "FrontHost default: rp_name: ",
+            "must have no control character",
+        );
+    }
+
+    #[test]
+    fn the_recheck_is_between_an_hour_and_ninety_days_and_the_registration_client_is_a_client_id() {
+        for n in [3600, 90 * 86400] {
+            passes(&with(
+                "SignInMethods",
+                SINGLETON_ID,
+                |m: &mut pb::SignInMethods| {
+                    m.upstream_recheck = secs(n);
+                },
+            ));
+        }
+        passes(&with(
+            "SignInMethods",
+            SINGLETON_ID,
+            |m: &mut pb::SignInMethods| {
+                m.upstream_recheck = buffa::MessageField::none();
+            },
+        ));
+        for n in [3599, 90 * 86400 + 1] {
+            refused(
+                &with(
+                    "SignInMethods",
+                    SINGLETON_ID,
+                    |m: &mut pb::SignInMethods| {
+                        m.upstream_recheck = secs(n);
+                    },
+                ),
+                "SignInMethods default: upstream_recheck: ",
+                "must be between 1 hour and 90 days",
+            );
+        }
+        refused(
+            &with(
+                "SignInMethods",
+                SINGLETON_ID,
+                |m: &mut pb::SignInMethods| {
+                    m.registration_client = "..".into();
+                },
+            ),
+            "SignInMethods default: registration_client: ",
+            "is not a client id",
+        );
+    }
+
+    fn limit(
+        n: u32,
+        window: i64,
+    ) -> buffa::MessageField<pb::RateLimit, buffa::Inline<pb::RateLimit>> {
+        buffa::MessageField::some(pb::RateLimit {
+            limit: n,
+            window: secs(window),
+            ..pb::RateLimit::default()
+        })
+    }
+
+    /// verifies: REQ-SEC-046
+    #[test]
+    fn a_rate_limit_is_within_the_bounds_the_release_builds_in() {
+        passes(&with("RateBound", SINGLETON_ID, |r: &mut pb::RateBound| {
+            r.token_client = limit(1, 1);
+            r.recovery_address = limit(100_000, 3600);
+        }));
+        for (l, head, rule) in [
+            (
+                limit(0, 60),
+                "RateBound default: token_address.limit: ",
+                "must be between 1 and 100000",
+            ),
+            (
+                limit(100_001, 60),
+                "RateBound default: token_address.limit: ",
+                "must be between 1 and 100000",
+            ),
+            (
+                limit(10, 3601),
+                "RateBound default: token_address.window: ",
+                "must be between 1 second and 1 hour",
+            ),
+            (
+                limit(10, 0),
+                "RateBound default: token_address.window: ",
+                "must be above zero",
+            ),
+        ] {
+            refused(
+                &with("RateBound", SINGLETON_ID, |r: &mut pb::RateBound| {
+                    r.token_address = l;
+                }),
+                head,
+                rule,
+            );
+        }
+    }
+
+    // ---- Policy and GrantVocabulary ----------------------------------------------------------------------------------
+
+    #[test]
+    fn a_policy_is_utf8_and_a_vocabulary_is_one_policy_reads() {
+        let mut s = local();
+        s.insert(
+            "policy".into(),
+            opaque_doc("permit (principal, action, resource);\n"),
+        );
+        passes(&s);
+        s.get_mut("policy")
+            .unwrap()
+            .insert(SINGLETON_ID.into(), vec![0xff, 0xfe]);
+        refused(&s, "Policy default: ", "not UTF-8");
+
+        let mut s = local();
+        s.insert("grant-vocabulary".into(), opaque_doc("not: a vocabulary\n"));
+        refused(
+            &s,
+            "GrantVocabulary default: ",
+            "is not a vocabulary policy reads",
+        );
+    }
+
+    // ---- The rules of the set ----------------------------------------------------------------------------------------
+
+    #[test]
+    fn the_boundary_is_the_one_of_the_bootstrap_file() {
+        let e = check("prod", &local()).unwrap_err();
+        assert_eq!(
+            e,
+            "Boundary default: name: is not the boundary of the bootstrap file"
+        );
+        let mut s = local();
+        s.get_mut("boundary").unwrap().clear();
+        refused(&s, "Boundary: ", "the set has no Boundary");
+    }
+
+    #[test]
+    fn a_declared_kind_has_items_and_is_one_store_has_rules_for() {
+        // A declared kind whose document is empty is a kind that is not configured.
+        let mut s = local();
+        s.get_mut("upstream").unwrap().clear();
+        refused(
+            &s,
+            "Upstream: ",
+            "the Boundary declares the kind, and its document has no item",
+        );
+        let mut s = local();
+        s.insert("policy".into(), opaque_doc(" \n"));
+        refused(&s, "Policy: ", "the Boundary declares the kind");
+        // Not declared, it may be empty, and a Policy that is not configured is not read.
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.declared_kinds
+                .retain(|k| k != "Upstream" && k != "Policy");
+        });
+        s.get_mut("upstream").unwrap().clear();
+        s.insert("policy".into(), opaque_doc("{}"));
+        passes(&s);
+        // RateBound declared: its `{"default": {}}` passes, and an empty document does not.
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.declared_kinds.push("RateBound".into());
+        });
+        passes(&s);
+        s.get_mut("rate-bound").unwrap().clear();
+        refused(&s, "RateBound: ", "the Boundary declares the kind");
+        // A config kind store@ has no rules for.
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.declared_kinds.push("Branding".into());
+            }),
+            "Boundary default: declared_kinds[11]: ",
+            "is a kind store@ has no rules for",
+        );
+    }
+
+    /// verifies: REQ-POLICY-013
+    #[test]
+    fn a_set_that_declares_no_grant_vocabulary_is_refused() {
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.declared_kinds.retain(|k| k != "GrantVocabulary");
+            }),
+            "Boundary default: declared_kinds: ",
+            "must declare GrantVocabulary",
+        );
+    }
+
+    /// verifies: REQ-SEC-037
+    #[test]
+    fn plain_http_is_for_development_and_only_on_a_loopback_ip_literal() {
+        // Development: the local upstream on 127.0.0.1 passes; one on a name does not.
+        refused(
+            &with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.issuer = "http://keycloak.local.test/realms/x".into();
+            }),
+            "Upstream workforce: issuer: ",
+            "must be https, or http on a loopback IP literal",
+        );
+        refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.issuer = "http://localhost:8443".into();
+            }),
+            "Boundary default: issuer: ",
+            "must be https, or http on a loopback IP literal",
+        );
+        refused(
+            &with(
+                "ExchangeTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ExchangeTrust| {
+                    t.issuers = vec![trusted("http://ci.local.test", "")];
+                },
+            ),
+            "ExchangeTrust default: issuers[0].issuer: ",
+            "must be https, or http",
+        );
+        refused(
+            &with(
+                "ExchangeTrust",
+                SINGLETON_ID,
+                |t: &mut pb::ExchangeTrust| {
+                    t.issuers = vec![trusted(
+                        "https://ci.local.test",
+                        "http://ci.local.test/keys",
+                    )];
+                },
+            ),
+            "ExchangeTrust default: issuers[0].jwks_uri: ",
+            "must be https, or http",
+        );
+
+        // Staging: https everywhere, but the loopback redirect of a public native client.
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.environment = "staging".into();
+        });
+        refused(
+            &s,
+            "Upstream workforce: issuer: ",
+            "must be https outside development",
+        );
+        edit(&mut s, "Upstream", "workforce", |u: &mut pb::Upstream| {
+            u.issuer = "https://idp.example.com".into();
+        });
+        passes(&s);
+        edit(
+            &mut s,
+            "InstallationClient",
+            "sluis-cli",
+            |c: &mut pb::InstallationClient| {
+                c.profile = "browser".into();
+            },
+        );
+        refused(
+            &s,
+            "InstallationClient sluis-cli: redirects[0]: ",
+            "must be https outside development",
+        );
+        let mut s = local();
+        edit(&mut s, "Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.environment = "production".into();
+            b.issuer = "http://127.0.0.1".into();
+        });
+        refused(
+            &s,
+            "Boundary default: issuer: ",
+            "must be https outside development",
+        );
+    }
+
+    /// verifies: REQ-CLIENT-047, REQ-DATA-082
+    #[test]
+    fn a_client_that_wants_rs256_needs_the_key_plan_to_list_the_purpose() {
+        let mut s = client(|c| c.signing_alg = "RS256".into());
+        refused(
+            &s,
+            "InstallationClient example-app: signing_alg: ",
+            "RS256 needs the KeyPlan to list the purpose token-signing-rs256",
+        );
+        // The purpose listed under another algorithm is no RS256 key either.
+        let mut other = s.clone();
+        edit(
+            &mut other,
+            "KeyPlan",
+            SINGLETON_ID,
+            |p: &mut pb::KeyPlan| {
+                p.purposes.push(purpose("token-signing-rs256", "ES384"));
+            },
+        );
+        refused(
+            &other,
+            "InstallationClient example-app: signing_alg: ",
+            "RS256 needs the KeyPlan to list the purpose token-signing-rs256",
+        );
+        edit(&mut s, "KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+            p.purposes.push(purpose("token-signing-rs256", "RS256"));
+        });
+        passes(&s);
+    }
+
+    #[test]
+    fn a_client_of_a_reserved_id_is_refused() {
+        for id in RESERVED_CLIENT_IDS {
+            let mut s = local();
+            let c = s["installation-client"]["example-app"].clone();
+            s.get_mut("installation-client")
+                .unwrap()
+                .insert(id.into(), c);
+            refused(
+                &s,
+                &format!("InstallationClient {id}: "),
+                "a client id that the actors use for no client",
+            );
+        }
+    }
+
+    /// verifies: REQ-CLIENT-049, REQ-POLICY-010, REQ-DATA-082
+    #[test]
+    fn a_client_names_grants_and_things_the_vocabulary_declares() {
+        refused(
+            &client(|c| c.requires = strings(&["dev:example-app:user", "dev:billing:user"])),
+            "InstallationClient example-app: requires[1]: ",
+            "not a grant name the vocabulary declares",
+        );
+        refused(
+            &client(|c| c.groups = strings(&["billing"])),
+            "InstallationClient example-app: groups[0]: ",
+            "not a thing the vocabulary declares",
+        );
+    }
+
+    #[test]
+    fn the_passkey_acr_is_listed_and_the_registration_client_signs_people_in() {
+        refused(
+            &with(
+                "SignInMethods",
+                SINGLETON_ID,
+                |m: &mut pb::SignInMethods| {
+                    m.passkey_acr = "urn:sluis:acr:other".into();
+                },
+            ),
+            "SignInMethods default: passkey_acr: ",
+            "is not in the Boundary's acr_values_supported",
+        );
+        // A public client signs people in, as the local confidential one does.
+        passes(&with(
+            "SignInMethods",
+            SINGLETON_ID,
+            |m: &mut pb::SignInMethods| {
+                m.registration_client = "sluis-cli".into();
+            },
+        ));
+        refused(
+            &with(
+                "SignInMethods",
+                SINGLETON_ID,
+                |m: &mut pb::SignInMethods| {
+                    m.registration_client = "nobody".into();
+                },
+            ),
+            "SignInMethods default: registration_client: ",
+            "is not a client of the installation that signs people in",
+        );
+        let mut s = exchange(|_| {});
+        edit(
+            &mut s,
+            "SignInMethods",
+            SINGLETON_ID,
+            |m: &mut pb::SignInMethods| {
+                m.registration_client = "ci".into();
+            },
+        );
+        refused(
+            &s,
+            "SignInMethods default: registration_client: ",
+            "is not a client of the installation that signs people in",
+        );
+    }
+
+    #[test]
+    fn every_step_up_acr_of_the_policy_is_one_the_boundary_lists() {
+        // The Boundary drops the acr that the local policy's step-up rule asks for.
+        let e = refused(
+            &with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+                b.acr_values_supported
+                    .retain(|a| a != "urn:example:acr:mfa");
+            }),
+            "Policy default: ",
+            "the acr_values of the @step_up number 1 is not in the Boundary's acr_values_supported",
+        );
+        assert!(!e.contains("urn:example"), "{e}");
+        let rule = |acr: &str| {
+            format!(
+                "@id(\"extra\")\n@step_up(\"acr_values={acr} max_age=300\")\nforbid (principal is Person, action == Action::\"token.issue\", resource is Client);\n"
+            )
+        };
+        let mut s = local();
+        s.insert(
+            "policy".into(),
+            opaque_doc(&format!(
+                "{}\n{}",
+                local!("policy.cedar"),
+                rule("urn:sluis:acr:unlisted")
+            )),
+        );
+        refused(
+            &s,
+            "Policy default: ",
+            "the acr_values of the @step_up number 2",
+        );
+        // A rule for a listed acr, and an unlisted one in a comment, pass: the comment is not an annotation.
+        s.insert(
+            "policy".into(),
+            opaque_doc(&format!(
+                "{}\n{}// {}",
+                local!("policy.cedar"),
+                rule("urn:sluis:acr:passkey"),
+                rule("urn:sluis:acr:unlisted").replace('\n', " ")
+            )),
+        );
+        passes(&s);
+    }
+
+    #[test]
+    fn the_slot_map_of_the_key_plan_has_one_purpose_per_slot() {
+        let e = refused(
+            &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                let mut pin = purpose("pin-release", "ES384");
+                pin.slot = "9a".into();
+                p.purposes.push(pin);
+            }),
+            "KeyPlan default: card slot map: purposes[4].slot: ",
+            "shared with",
+        );
+        assert!(!e.contains("9a"), "{e}");
+        refused(
+            &with("KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+                p.purposes.push(purpose("custom", "ES256"));
+            }),
+            "KeyPlan default: card slot map: purposes[4]: ",
+            "no slot",
+        );
+    }
+
+    /// verifies: REQ-PKI-058, REQ-PKI-059, REQ-DATA-082
+    #[test]
+    fn the_token_certificate_needs_the_intermediate_only_when_it_is_on() {
+        let mut s = with("Boundary", SINGLETON_ID, |b: &mut pb::Boundary| {
+            b.token_certificate = true;
+        });
+        refused(
+            &s,
+            "KeyPlan default: purposes: ",
+            "the Boundary turns the token certificate on",
+        );
+        edit(&mut s, "KeyPlan", SINGLETON_ID, |p: &mut pb::KeyPlan| {
+            p.purposes.push(purpose("x509-intermediate", "ES384"));
+        });
+        passes(&s);
+        // Off, the intermediate is not needed (the local set has none).
+        passes(&local());
+    }
+}

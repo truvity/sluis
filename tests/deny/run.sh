@@ -73,10 +73,11 @@ go run ./tools/harness/sign-config -config tests/installations/local/config -boo
 	. "$secrets"
 	set +a
 	[ -n "${SLUIS_LOCAL_CLIENT_SECRET:-}" ] || { echo "deny: the secrets file has no SLUIS_LOCAL_CLIENT_SECRET" >&2; exit 1; }
-	printf '%s' "$SLUIS_LOCAL_CLIENT_SECRET" >"$seed/credentials/store/upstream-workforce"
-	for c in client-dev client-example-app; do
-		head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/$c"
-		cp "$state/$c" "$seed/credentials/store/$c"
+	# The names are derived by the secret source (ADR 0066): `<segment>--<id>` of the secret kind.
+	printf '%s' "$SLUIS_LOCAL_CLIENT_SECRET" >"$seed/credentials/store/upstream-secret--workforce"
+	for c in dev example-app; do
+		head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d '=' >"$state/client-$c"
+		cp "$state/client-$c" "$seed/credentials/store/installation-client-secret--$c"
 	done
 )
 chmod -R go-rwx "$state/ca" "$state/publisher" "$seed/credentials"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -190,7 +191,7 @@ func TestVectorsAreBuiltFromTheExamples(t *testing.T) {
 // The release pipeline's step: the AuditCatalogue document of a release holds the release, every action of the table and the
 // schema document of each, with the definitions; it differs from the local installation's document in the release only.
 func TestTheCatalogueDocumentOfARelease(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "catalogue.yaml")
+	out := filepath.Join(t.TempDir(), "catalogue.json")
 	if err := runCatalogue(root, out, "2.1.0-rc.1"); err != nil {
 		t.Fatal(err)
 	}
@@ -200,15 +201,15 @@ func TestTheCatalogueDocumentOfARelease(t *testing.T) {
 	}
 	var doc struct {
 		Default struct {
-			Release string   `yaml:"release"`
-			Actions []string `yaml:"actions"`
+			Release string   `json:"release"`
+			Actions []string `json:"actions"`
 			Schemas []struct {
-				Name string `yaml:"name"`
-				JSON string `yaml:"json"`
-			} `yaml:"schemas"`
-		} `yaml:"default"`
+				Name string `json:"name"`
+				JSON string `json:"json"`
+			} `json:"schemas"`
+		} `json:"default"`
 	}
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
 	tf, err := load(filepath.Join(root, tablePath))
@@ -232,7 +233,7 @@ func TestTheCatalogueDocumentOfARelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Replace(string(b), "release: 2.1.0-rc.1", "release: "+localRelease, 1) != string(local) {
+	if strings.Replace(string(b), `"release": "2.1.0-rc.1"`, `"release": "`+localRelease+`"`, 1) != string(local) {
 		t.Error("the document of a release differs from the local installation's in more than the release")
 	}
 	for _, bad := range []string{"", "v1.0.0", "1.0", "latest", "01.0.0"} {

@@ -156,7 +156,7 @@ func TestTheBuildRecipeMakesTheCatalogueAndFailsWhenTheGeneratorFails(t *testing
 	if ok.fail {
 		t.Fatalf("the build recipe fails with every step passing: %v", ok.log)
 	}
-	gen := lineStarts(ok.log, "go run ./tools/gen/audit -catalogue dist/release/audit-catalogue.yaml -release 2.0.0-alpha.1")
+	gen := lineStarts(ok.log, "go run ./tools/gen/audit -catalogue dist/release/audit-catalogue.json -release 2.0.0-alpha.1")
 	chk := lineStarts(ok.log, "go run ./tools/release check-dist")
 	if gen < 0 || chk < 0 || gen < chk {
 		t.Fatalf("the catalogue is not made for the version after the archives are checked: %v", ok.log)

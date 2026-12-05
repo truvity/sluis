@@ -1,0 +1,50 @@
+{
+  "sluis-cli": {
+    "kind": "public",
+    "redirects": [
+      "http://127.0.0.1/callback"
+    ],
+    "profile": "native",
+    "requires": [
+      "dev:example-app:user",
+      "acme:example-app:user"
+    ]
+  },
+  "example-app": {
+    "kind": "confidential",
+    "redirects": [
+      "https://app.local.test/callback"
+    ],
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
+  "oidf-suite": {
+    "kind": "public",
+    "redirects": [
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-config/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-basic/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-basic-pages/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost-pages/callback"
+    ],
+    "profile": "browser",
+    "requires": [
+      "dev:example-app:user"
+    ]
+  },
+  "oidf-suite-2": {
+    "kind": "public",
+    "redirects": [
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-config/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-basic/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-basic-pages/callback",
+      "https://localhost.emobix.co.uk:8443/test/a/sluis-formpost-pages/callback"
+    ],
+    "profile": "browser",
+    "requires": [
+      "dev:example-app:user"
+    ]
+  }
+}

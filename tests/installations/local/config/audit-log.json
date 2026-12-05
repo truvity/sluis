@@ -1,0 +1,18 @@
+{
+  "default": {
+    "project": "sluis",
+    "lock_mode": "none",
+    "logs": [
+      {
+        "kind": "audit",
+        "id": "main",
+        "origin": "sluis.local.test/dev/sluis/audit/main"
+      },
+      {
+        "kind": "usage",
+        "id": "main",
+        "origin": "sluis.local.test/dev/sluis/usage/main"
+      }
+    ]
+  }
+}

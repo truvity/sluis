@@ -102,7 +102,7 @@ requirements:
       - {id: ST-14, section: "2.1", depth: Full}
       - {id: ST-04, section: "8.3", depth: Full}
     issues: [775, 786]
-    tests: [actors/store/tests/config.rs, actors/session/internal/sessiond/authorize_test.go]
+    tests: [actors/session/internal/sessiond/authorize_test.go, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "policy-load negative test"}
   - id: REQ-AUTHN-005
@@ -1234,6 +1234,7 @@ requirements:
     rationale: "A client must not be configured for a flow that sluis does not serve (ADR 0017)."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: store@'s YAML loader, which read the config section of the client vectors, left; the rule is held by the client's message, which the block applies, and store@'s rules of a set
     status: done
     milestone: core
     runtimes: all
@@ -1241,9 +1242,9 @@ requirements:
       - {id: ST-32, section: "2", depth: Partial}
       - {id: ST-35, section: "4", depth: Partial}
     issues: [789, 1819]
-    tests: [actors/store/tests/config.rs]
+    tests: [actors/store/tests/validate.rs]
     verification:
-      - {kind: test-vectors, ref: "client-vectors.json (kits/conformance/token), config: a client that declares either address is refused at the key, whose value is never printed"}
+      - {kind: integration-test, ref: "store check --validate, under sluis config check: a client that declares either address fails its document at the item, since its message has no field for it, and the value is never printed"}
   - id: REQ-AUTHN-063
     area: AUTHN
     statement: "sluis MAY serve client-initiated backchannel authentication in poll mode after the parity milestone, once a real consumer exists."
@@ -1656,18 +1657,20 @@ requirements:
 
   - id: REQ-AUTHN-102
     area: AUTHN
-    statement: "`sluis config check` MUST refuse the PKCE setting `nonce` for a client that is not confidential or that names no secret."
+    statement: "`sluis config check` MUST refuse the PKCE setting `nonce` for a client that is not confidential."
     rationale: "RFC 9700 allows the nonce in place of PKCE for a confidential OpenID Connect client only, and a public client's code can be redeemed by whoever steals it."
     level: MUST
     source: design-decision
+    # ADR 0066 S3: a client names no secret any more (it is installation-client-secret--<id> in the source), so the clause on naming one left the statement
     status: done
     milestone: core
     runtimes: all
     standards:
       - {id: ST-14, section: "2.1.1", depth: Full}
     issues: [775]
+    tests: [actors/store/src/config/rules.rs]
     verification:
-      - {kind: integration-test, ref: "the setting on a public, an exchange and a confidential client with and without a secret, at load"}
+      - {kind: integration-test, ref: "store@'s rules of a set: the setting on a confidential client passes, and on a public and an exchange client it is refused at the field"}
 
   - id: REQ-AUTHN-103
     area: AUTHN
@@ -1680,6 +1683,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [775]
+    tests: [actors/store/tests/validate.rs]
     verification:
       - {kind: integration-test, ref: "explain prints the setting of the client that turned it on and none for the one that did not"}
 

@@ -281,7 +281,7 @@ func keyStatusSmoke(cli string) error {
 				return fmt.Errorf("key %s: level %q, not_after %q, certificate %q: want no certificate and no warning", k.Purpose, k.Level, k.NotAfter, k.Certificate)
 			}
 		}
-		// The asymmetric purposes of the local KeyPlan (tests/installations/local/config/key-plan.yaml), in its order, and the
+		// The asymmetric purposes of the local KeyPlan (tests/installations/local/config/key-plan.json), in its order, and the
 		// intermediate when the plan has one.
 		if strings.Join(slices.DeleteFunc(slices.Clone(purposes), func(p string) bool { return p == "x509-intermediate" }), ",") != "wrapping,token-signing,audit-log" {
 			return fmt.Errorf("the keys are %v", purposes)

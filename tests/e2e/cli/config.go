@@ -237,7 +237,7 @@ func configExplainSmoke(e *env) error {
 	explain := func(set string, more ...string) (ran, error) {
 		return onHost(e.cli, append([]string{"config", "explain", set, "--bootstrap", bootstrap, "--helper", helper, "--output", "json"}, more...)...)
 	}
-	// A setting of the bootstrap file, and one of a signed document (tests/installations/local/config/token-lifetime.yaml).
+	// A setting of the bootstrap file, and one of a signed document (tests/installations/local/config/token-lifetime.json).
 	for _, c := range []struct{ path, value, class, layer string }{
 		{"durable.driver", "rqlite", "-", "bootstrap"},
 		{"TokenLifetime.default.access_token", "10m", "config", "config"},

@@ -48,12 +48,13 @@ fn key_revocation_ok(tenant: &str, id: &str, bytes: &[u8]) -> bool {
     let want = match m.target_kind.as_str() {
         "kid" | "recipient" => sluis_store::revocation::thumbprint_label(&m.target)
             .map(|l| format!("{}/{l}", m.target_kind)),
-        "purpose" => crate::address::valid_part(&m.target).then(|| format!("purpose/{}", m.target)),
+        "purpose" => atoom_blocks_state::address::valid_part(&m.target)
+            .then(|| format!("purpose/{}", m.target)),
         "generation" => m
             .target
             .split_once('/')
             .is_some_and(|(p, n)| {
-                crate::address::valid_part(p)
+                atoom_blocks_state::address::valid_part(p)
                     && !n.is_empty()
                     && !n.starts_with('0')
                     && n.bytes().all(|b| b.is_ascii_digit())

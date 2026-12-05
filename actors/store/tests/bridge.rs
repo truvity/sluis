@@ -1,0 +1,378 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // a failed unwrap in a test is the failure
+//! The bridge (ADR 0066, Q1 B): `sluis.store.v2alpha1.StoreService` mapped onto the state block, served on the same socket as
+//! the block's own `atoom.state.v1alpha1.StateService`. What one contract writes the other reads, field for field; the grant
+//! of the one is the authorization of the other; a refusal is the block's in both, and one audit fact; and the values that
+//! the block serves raw (a secret, an opaque document) come back through the bridge as the messages sluis's readers decode.
+
+mod common;
+
+use std::time::Duration;
+
+use atoom_blocks_state::atoom::state::v1alpha1 as st;
+use buffa::Message as _;
+use common::*;
+use connectrpc::error::ErrorCode;
+use sluis_proto::sluis::config::v2alpha1 as pb;
+use sluis_proto::sluis::store::v2alpha1::Verb;
+
+const WRITES: [&str; 4] = ["create", "update", "delete", "apply"];
+
+fn state_addr(kind: &str, tenant: &str, id: &str) -> st::Address {
+    st::Address {
+        tenant: tenant.into(),
+        kind: kind.into(),
+        id: id.into(),
+        ..st::Address::default()
+    }
+}
+
+/// A `Get` through the block's own contract.
+async fn state_get(f: &F, kind: &str, tenant: &str, id: &str) -> Result<st::Item, String> {
+    f.state
+        .get(st::GetRequest {
+            address: state_addr(kind, tenant, id).into(),
+            ..st::GetRequest::default()
+        })
+        .await
+        .map(|r| r.into_owned().item.into_option().expect("an item"))
+        .map_err(|e| format!("{}/{}", e.code.as_str(), reason(&e)))
+}
+
+/// A `Write` of one create through the block's own contract, with `authorization`.
+async fn state_create(
+    f: &F,
+    kind: &str,
+    tenant: &str,
+    id: &str,
+    value: &[u8],
+    authorization: &[u8],
+) -> Result<st::WriteResponse, connectrpc::ConnectError> {
+    f.state
+        .write(st::WriteRequest {
+            operations: vec![st::Operation {
+                verb: st::Verb::CREATE.into(),
+                address: state_addr(kind, tenant, id).into(),
+                value: value.to_vec(),
+                ..st::Operation::default()
+            }],
+            authorization: authorization.to_vec(),
+            ..st::WriteRequest::default()
+        })
+        .await
+        .map(|r| r.into_owned())
+}
+
+/// An item written through the bridge is read back through the block's own client on the same socket, and one written
+/// through the block's client is read through the bridge: the address, the version and the value are the same, and the
+/// sealed grant of the bridge is the block's `authorization`.
+#[tokio::test]
+async fn what_one_contract_writes_the_other_reads() {
+    let f = F::new().await;
+    f.as_("session");
+    let grant = f.grant("session", &["acme"], &WRITES, 60);
+    let mut v1 = sealed();
+    v1[20] = 7;
+    let done = f
+        .write(vec![op(Verb::CREATE, "person", "acme", "p1", &v1)], &grant)
+        .await
+        .unwrap();
+    assert_eq!(done.items[0].address.id, "p1");
+    let read = state_get(&f, "person", "acme", "p1").await.unwrap();
+    let a = read.address.as_option().unwrap();
+    assert_eq!(
+        (a.tenant.as_str(), a.kind.as_str(), a.id.as_str()),
+        ("acme", "person", "p1")
+    );
+    assert_eq!((read.version, read.value), (1, v1));
+
+    // The other way: the block's client, with the same grant as its authorization.
+    let mut v2 = sealed();
+    v2[20] = 9;
+    let written = state_create(&f, "person", "acme", "p2", &v2, &grant)
+        .await
+        .unwrap();
+    assert_eq!(written.items[0].version, 1);
+    let read = f.get("person", "acme", "p2").await.unwrap().item;
+    assert_eq!(
+        (
+            read.address.tenant.as_str(),
+            read.address.kind.as_str(),
+            read.address.id.as_str()
+        ),
+        ("acme", "person", "p2")
+    );
+    assert_eq!((read.version, read.value.clone()), (1, v2));
+
+    // A listing through either contract names the same items at the same versions.
+    let bridged = f.list_of("person", "acme").await.unwrap();
+    let direct = f
+        .state
+        .list(st::ListRequest {
+            kind: "person".into(),
+            tenant: "acme".into(),
+            ..st::ListRequest::default()
+        })
+        .await
+        .unwrap()
+        .into_owned();
+    let bridged_ids: Vec<(String, u64)> = bridged
+        .items
+        .iter()
+        .map(|i| (i.address.id.clone(), i.version))
+        .collect();
+    let direct_ids: Vec<(String, u64)> = direct
+        .items
+        .iter()
+        .map(|i| (i.address.as_option().unwrap().id.clone(), i.version))
+        .collect();
+    assert_eq!(bridged_ids, direct_ids);
+    assert_eq!(bridged.items.len(), 2);
+
+    // An update through the bridge at the version the block's client read.
+    let mut u = op(Verb::UPDATE, "person", "acme", "p2", &sealed());
+    u.if_version = 1;
+    assert_eq!(f.write(vec![u], &grant).await.unwrap().items[0].version, 2);
+    assert_eq!(
+        state_get(&f, "person", "acme", "p2").await.unwrap().version,
+        2
+    );
+}
+
+/// A refusal is the block's whichever contract carries the call: the same code and reason, and one audit fact each. A write
+/// with no authorization through the block's client is refused for the grant, as a write with no grant through the bridge.
+#[tokio::test]
+async fn a_refusal_is_the_same_through_either_contract_and_one_fact_each() {
+    let f = F::new().await;
+    f.as_("session");
+    refused(
+        f.write(
+            vec![op(Verb::CREATE, "person", "acme", "p1", &sealed())],
+            &[],
+        )
+        .await,
+        ErrorCode::PermissionDenied,
+        "grant",
+    );
+    let e = state_create(&f, "person", "acme", "p1", &sealed(), &[])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.code, reason(&e)),
+        (ErrorCode::PermissionDenied, "grant".to_owned())
+    );
+    // A caller with no rule, through each.
+    f.as_("ssh-ca");
+    refused(
+        f.get("person", "acme", "p1").await,
+        ErrorCode::PermissionDenied,
+        "rule",
+    );
+    assert_eq!(
+        state_get(&f, "person", "acme", "p1").await.unwrap_err(),
+        "permission_denied/rule"
+    );
+    let facts = f.audit();
+    assert_eq!(facts.len(), 4, "{facts:?}");
+    assert_eq!(facts[0].fields, facts[1].fields);
+    assert_eq!(facts[2].fields, facts[3].fields);
+    assert_eq!(facts[2].fields[0], ("caller", "ssh-ca".to_owned()));
+}
+
+/// The next change of a watch through the bridge, skipping bookmarks.
+async fn bridged_change(w: &mut Watcher) -> (String, String, Vec<u8>) {
+    let m = w.msg().await;
+    (
+        m.item.address.tenant.clone(),
+        m.item.address.id.clone(),
+        m.item.value.clone(),
+    )
+}
+
+/// The next change of a watch through the block's own client, skipping bookmarks.
+macro_rules! direct_change {
+    ($s:expr) => {
+        loop {
+            let m = tokio::time::timeout(Duration::from_secs(5), $s.message())
+                .await
+                .expect("the watch said nothing in five seconds")
+                .unwrap()
+                .expect("the stream ended")
+                .to_owned_message();
+            if let Some(i) = m.item.into_option() {
+                let a = i.address.into_option().unwrap();
+                break (a.tenant, a.id, i.value);
+            }
+        }
+    };
+}
+
+/// A watch through the bridge sees a change written through the block's client, and a watch through the block's client sees
+/// a change written through the bridge.
+#[tokio::test]
+async fn a_watch_of_either_contract_sees_a_write_of_the_other() {
+    let f = F::new().await;
+    f.as_("key");
+    assert!(sluis_registry::store_allows(
+        "key",
+        "data-key-wrap",
+        "watch"
+    ));
+    let mut bridged = f.watch("data-key-wrap", "acme").await.unwrap();
+    let mut direct = f
+        .state
+        .watch(st::WatchRequest {
+            kind: "data-key-wrap".into(),
+            tenant: "acme".into(),
+            ..st::WatchRequest::default()
+        })
+        .await
+        .unwrap();
+
+    state_create(&f, "data-key-wrap", "acme", "data/1/n-1", b"wrap-1", &[])
+        .await
+        .unwrap();
+    let want = (
+        "acme".to_owned(),
+        "data/1/n-1".to_owned(),
+        b"wrap-1".to_vec(),
+    );
+    assert_eq!(bridged_change(&mut bridged).await, want);
+    assert_eq!(direct_change!(direct), want);
+
+    f.write(
+        vec![op(
+            Verb::CREATE,
+            "data-key-wrap",
+            "acme",
+            "data/1/n-2",
+            b"wrap-2",
+        )],
+        &[],
+    )
+    .await
+    .unwrap();
+    let want = (
+        "acme".to_owned(),
+        "data/1/n-2".to_owned(),
+        b"wrap-2".to_vec(),
+    );
+    assert_eq!(bridged_change(&mut bridged).await, want);
+    assert_eq!(direct_change!(direct), want);
+}
+
+/// `GetSignedConfig` gives the document exactly as the source gave it through either contract, to a reader of the kind, and
+/// refuses it alike to one that is not.
+#[tokio::test]
+async fn the_signed_document_is_the_same_through_either_contract() {
+    let f = F::new().await;
+    let jws = std::fs::read(f.docs.path().join("key-plan.jws")).unwrap();
+    f.as_("key");
+    assert_eq!(f.get_signed_config("key-plan").await.unwrap().document, jws);
+    let direct = f
+        .state
+        .get_signed_config(st::GetSignedConfigRequest {
+            kind: "key-plan".into(),
+            ..st::GetSignedConfigRequest::default()
+        })
+        .await
+        .unwrap()
+        .into_owned();
+    assert_eq!(direct.document, jws);
+    f.as_("session");
+    refused(
+        f.get_signed_config("key-plan").await,
+        ErrorCode::PermissionDenied,
+        "rule",
+    );
+    let e = f
+        .state
+        .get_signed_config(st::GetSignedConfigRequest {
+            kind: "key-plan".into(),
+            ..st::GetSignedConfigRequest::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.code, reason(&e)),
+        (ErrorCode::PermissionDenied, "rule".to_owned())
+    );
+}
+
+/// The first caller of store@ that may read the kind.
+fn reader_of(segment: &str) -> &'static str {
+    sluis_registry::callers_of("store")
+        .iter()
+        .copied()
+        .find(|c| sluis_registry::store_allows(c, segment, "get"))
+        .unwrap_or_else(|| panic!("nobody reads {segment}"))
+}
+
+const SECRET: &[u8] = b"a raw secret \x00\xff";
+
+/// The block serves a secret as the raw bytes of its source, and an opaque document as its payload. The bridge gives
+/// sluis's readers what they decode: `InstallationClientSecret{client, secret}` and `UpstreamSecret{upstream, secret}` for a
+/// secret, `Policy{id, cedar}` for a policy and `GrantVocabulary{document}` for the vocabulary.
+#[tokio::test]
+async fn the_bridge_wraps_the_raw_values_of_the_block_into_sluis_messages() {
+    let f = F::with(|p| {
+        p.secrets.put("installation-client-secret--app", SECRET);
+        p.secrets.put("upstream-secret--workforce", SECRET);
+    })
+    .await;
+
+    f.as_("session");
+    let raw = state_get(&f, "installation-client-secret", "", "app")
+        .await
+        .unwrap();
+    assert_eq!(raw.value, SECRET);
+    let item = f
+        .get("installation-client-secret", "", "app")
+        .await
+        .unwrap()
+        .item;
+    let s = pb::InstallationClientSecret::decode_from_slice(&item.value).unwrap();
+    assert_eq!((s.client.as_str(), s.secret.as_slice()), ("app", SECRET));
+    assert_eq!(item.version, raw.version);
+
+    f.as_("adapter-upstream-oidc");
+    let item = f
+        .get("upstream-secret", "", "workforce")
+        .await
+        .unwrap()
+        .item;
+    let s = pb::UpstreamSecret::decode_from_slice(&item.value).unwrap();
+    assert_eq!(
+        (s.upstream.as_str(), s.secret.as_slice()),
+        ("workforce", SECRET)
+    );
+
+    let cedar = config_support::local("policy");
+    f.as_(reader_of("policy"));
+    let raw = state_get(&f, "policy", "", "default").await.unwrap();
+    assert_eq!(raw.value, cedar.as_bytes());
+    let p =
+        pb::Policy::decode_from_slice(&f.get("policy", "", "default").await.unwrap().item.value)
+            .unwrap();
+    assert_eq!((p.id.as_str(), p.cedar.as_str()), ("default", cedar));
+
+    let vocabulary = config_support::local("grant-vocabulary");
+    f.as_(reader_of("grant-vocabulary"));
+    let raw = state_get(&f, "grant-vocabulary", "", "default")
+        .await
+        .unwrap();
+    assert_eq!(raw.value, vocabulary.as_bytes());
+    let listed = f.list_of("grant-vocabulary", "").await.unwrap();
+    assert_eq!(listed.items.len(), 1);
+    let g = pb::GrantVocabulary::decode_from_slice(&listed.items[0].value).unwrap();
+    assert_eq!(g.document, vocabulary.as_bytes());
+
+    // Any other value passes as the block serves it: a typed config kind's message.
+    f.as_("key");
+    assert_eq!(
+        f.get("key-plan", "", "default").await.unwrap().item.value,
+        state_get(&f, "key-plan", "", "default")
+            .await
+            .unwrap()
+            .value
+    );
+}

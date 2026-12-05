@@ -1099,7 +1099,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [863, 1419]
-    tests: [actors/store/tests/validate.rs, cli/sluis/configcheck_test.go]
+    tests: [cli/sluis/configcheck_test.go, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a block past the last uid block that fits is refused with the field path of the Boundary, and the number is not printed"}
   - id: REQ-ISO-118

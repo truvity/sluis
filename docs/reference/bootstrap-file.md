@@ -8,7 +8,7 @@ sidebar:
 
 The bootstrap file is the one local file store@ reads at start. It says where things are: the boundary, one driver socket for each of store@'s four ports, and the public keys of the publishers that sign config. Everything else is a signed config document ([Signed config](/reference/signed-config/)). The reasons and the roads not taken are in [0005](/decisions/0005-the-store/#the-bootstrap-file); this page fixes the shape of the file, schema v1.
 
-The file is sluis's. How a source driver reads a file, and the strict profile that reads it, belong to atoom ([Format](#format)). There is no environment-variable configuration driver: configuration comes through the source port, and the environment carries start-up settings only ([atoom 0010](https://github.com/truvity/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md)).
+The file is sluis's, and so is the strict profile that reads it ([Format](#format)). How a source driver reads a file belongs to atoom. There is no environment-variable configuration driver: configuration comes through the source port, and the environment carries start-up settings only ([atoom 0010](https://github.com/truvity/atoom/blob/master/docs/decisions/0010-distribution-per-driver-and-lambda.md)).
 
 Schema v1 has only the keys that code of the core reads ([principle 8](/principles/#8-nothing-without-a-consumer)). A key joins the schema with the pull request that reads it. Adding a key or a value is compatible; removing or changing one is a new schema version beside v1 ([0013](/decisions/0013-release-train-packaging-and-distribution/#compatibility-between-releases)).
 
@@ -36,13 +36,13 @@ Every Lambda function runs behind the Web Adapter ([0011](/decisions/0011-runtim
 
 ## Format
 
-- **YAML that is plain JSON data, read by one strict profile.** Go and Rust read YAML with different parsers ([Approved libraries](/reference/approved-libraries/#yaml-reader)), and a parser as it comes does not give the same document in both. The profile removes the choice. It belongs to atoom's loading of configuration; Open: atoom has no page for it yet (the `state` block is planned, [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md)), so the vectors that hold both readers to it are sluis's: [`yaml-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/config/yaml-vectors.json).
+- **YAML that is plain JSON data, read by one strict profile.** Go and Rust read YAML with different parsers ([Approved libraries](/reference/approved-libraries/#yaml-reader)), and a parser as it comes does not give the same document in both. The profile removes the choice. A signed config document is not read by it: its payload is JSON in the Protobuf JSON mapping, which atoom's state block reads ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), [Signed config](/reference/signed-config/#the-payload)). The profile reads this file and the YAML that sluis still reads (the grant vocabulary, a key revocation declaration), and the vectors that hold both readers to it are sluis's: [`yaml-vectors.json`](https://github.com/truvity/sluis/blob/main/kits/conformance/config/yaml-vectors.json).
 - **What a writer must know:** one document; no anchors, aliases, merge keys, tags or duplicate keys; no tab. A plain scalar is `null`, `true`, `false` or a number that matches the JSON grammar, and any other plain scalar is a string, so `yes`, `010`, `0x1F` and `2026-11-01` are strings and a field that wants a number refuses them. A quoted scalar is always a string. A hash is written quoted.
 - **An error names the path or the line and column, never the value.**
 
 ### Durations
 
-- **A duration is written with a unit:** one whole number followed by one unit, `s`, `m`, `h` or `d`, such as `30s`, `15m`, `12h` or `30d`, in this file and in every config document ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). There are no fractions and no compounds such as `1h30m`, and an ISO 8601 string is refused. The loader converts it to a Protobuf `Duration`, and the generated JSON Schema checks the pattern `^[0-9]+(s|m|h|d)$`. Write the unit that reads best: `12h`, not `43200s`.
+- **A duration is written with a unit:** one whole number followed by one unit, `s`, `m`, `h` or `d`, such as `30s`, `15m`, `12h` or `30d`, in this file ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). A signed config document writes a duration as the Protobuf JSON mapping does, in seconds (`"900s"`; [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)). There are no fractions and no compounds such as `1h30m`, and an ISO 8601 string is refused. The loader converts it to a Protobuf `Duration`, and the generated JSON Schema checks the pattern `^[0-9]+(s|m|h|d)$`. Write the unit that reads best: `12h`, not `43200s`.
 - **Bounds are not in the format.** The range of a duration, such as the one hour of a token lifetime, is a protovalidate rule and is checked at load ([Schema and validation](#schema-and-validation)).
 
 ## Schema and validation
@@ -88,6 +88,9 @@ The drivers are atoom's. Each port has one driver until a second real installati
 | `durable`, `temp` | `rqlite` | `dynamodb`, with the serverless installation; `postgres`, with the Kubernetes installation |
 
 `sluis config check --runtime serverless` refuses a driver that does not fit the runtime, such as `rqlite`. An in-memory engine exists for tests only and is not a value of this file in a release.
+
+- **The durable and temp drivers are `strict`.** A driver declares its durability in atoom's `Capabilities` call. At start the state block refuses a durable driver that does not declare `strict`, and store@ asks the temp driver and refuses one that declares `lossy`, because a temp kind holds rotation state, leases and replay guards ([0005](/decisions/0005-the-store/#drivers)). `sluis config check --runtime` refuses a `lossy` driver offline, from the same table of drivers as the runtime check. Every value above is `strict`.
+- **A secret's name in the secret source is derived** from its kind and id, `<segment>--<id>`: the `UpstreamSecret` of the upstream `workforce` is `upstream-secret--workforce`, and the `InstallationClientSecret` of the client `dev` is `installation-client-secret--dev` ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#what-sluis-adopts-from-atooms-choices)). The id is one kebab-case part, and the whole name at most 63 characters. With the `credential` driver the name is the name of the systemd credential; no config document names a secret.
 
 ### Publishers
 

@@ -56,7 +56,7 @@ func newCandidate(t *testing.T) *candidateFixture {
 	write(f.nodes, "# the systems\nubuntu-26.04\tdeb\tubuntu:26.04@sha256:"+hexOf([]byte("u"))+"\timages/ubuntu.Dockerfile\n"+
 		"rocky-10\trpm\trocky:10@sha256:"+hexOf([]byte("r"))+"\timages/rocky.Dockerfile\n"+
 		"al2023\trpm\tal:2023@sha256:"+hexOf([]byte("a"))+"\timages/al2023.Dockerfile\n")
-	for _, n := range []string{"sluis_" + candVersion + "_linux_amd64.tar.gz", "sluis_" + candVersion + "_linux_arm64.tar.gz", "SHA256SUMS", "metadata.json", "audit-catalogue.yaml"} {
+	for _, n := range []string{"sluis_" + candVersion + "_linux_amd64.tar.gz", "sluis_" + candVersion + "_linux_arm64.tar.gz", "SHA256SUMS", "metadata.json", "audit-catalogue.json"} {
 		write(filepath.Join(f.dist, n), "content of "+n)
 	}
 	mk := func(version string, dir string) []evidence.Package {
@@ -175,7 +175,7 @@ func TestOneChangedByteOfAnyFileOfTheCandidateIsRefused(t *testing.T) {
 	}{
 		"a byte of an archive":               {flip("release/sluis_" + candVersion + "_linux_arm64.tar.gz"), "sluis_" + candVersion + "_linux_arm64.tar.gz has the digest"},
 		"a byte of the release's SHA256SUMS": {flip("release/SHA256SUMS"), "release directory: SHA256SUMS has the digest"},
-		"a byte of the audit catalogue":      {flip("release/audit-catalogue.yaml"), "audit-catalogue.yaml has the digest"},
+		"a byte of the audit catalogue":      {flip("release/audit-catalogue.json"), "audit-catalogue.json has the digest"},
 		"a byte of a .deb":                   {flip("packages/" + pkgFile("sluis-key", candVersion, "deb", "arm64")), "packages: " + pkgFile("sluis-key", candVersion, "deb", "arm64") + " has the digest"},
 		"a byte of an .rpm":                  {flip("packages/" + pkgFile("sluis", candVersion, "rpm", "amd64")), "packages: " + pkgFile("sluis", candVersion, "rpm", "amd64") + " has the digest"},
 		"a byte of the packages' sums":       {flip("packages/SHA256SUMS"), "the evidence says the packages it tested had"},

@@ -23,7 +23,7 @@ import (
 // The boards' installation (docs/runtimes/bare-metal.md, "Deploy and prove on three boards"). These are the public names of the harness, not of any host.
 const (
 	boundary = "dev"
-	tenant   = "operator" // the default tenant of the boundary, the operator's own (ADR 0058) (tests/installations/local/config/boundary.yaml)
+	tenant   = "operator" // the default tenant of the boundary, the operator's own (ADR 0058) (tests/installations/local/config/boundary.json)
 	host     = "sluis.dev.boards.test"
 	audience = "sluis-cli" // an InstallationClient of the config
 	// batchWait is the writer's batch interval (5 s) with margin.

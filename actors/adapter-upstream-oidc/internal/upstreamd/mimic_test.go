@@ -28,7 +28,7 @@ func TestTheAdapterFederatesToAMimicIssuer(t *testing.T) {
 			issuer := m.Issuer(c.profile, c.tenant)
 			up := &configv2alpha1.Upstream{
 				Name: "workforce", Kind: "oidc", Issuer: issuer, ClientId: "rp-" + c.tenant,
-				SubjectClaim: "sub", Scopes: []string{"profile", "email"}, Secret: "upstream-workforce",
+				SubjectClaim: "sub", Scopes: []string{"profile", "email"},
 			}
 			if c.org != "" {
 				up.OrgClaim = "hd" // Google's hosted domain, the test domain on mimic

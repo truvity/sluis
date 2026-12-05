@@ -8,7 +8,7 @@
 //	check-public     pull every image of release-images.txt by digest, without a credential: a private package fails, and the page that makes it public is named
 //	release-images   write release-images.txt from the digests
 //	check-images     the release test of the images against the registry (-fresh for the throwaway one)
-//	check-catalogue  the release ships audit-catalogue.yaml for its own version and equal to the tagged tree's schemas and actions (without it the writer refuses the release's records)
+//	check-catalogue  the release ships audit-catalogue.json for its own version and equal to the tagged tree's schemas and actions (without it the writer refuses the release's records)
 //	check-sboms      the SPDX documents of the archives and the images
 //	rust-changed     the Cargo packages with a binary that a change can affect (they are checked alone: the release builds each alone)
 //	sums-add         append files of dist to SHA256SUMS

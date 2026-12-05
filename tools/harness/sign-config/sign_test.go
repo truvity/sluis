@@ -213,8 +213,8 @@ const (
 	idB = "S6so4ozvKppaEWY0wKql5mscesqW7SqnwqkfyQ_fabw"
 )
 
-func TestRecipientsReplaceTheEmptyListOfTheKeyPlan(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(repoConfig, "key-plan.yaml"))
+func TestRecipientsFillTheEmptyListOfTheKeyPlan(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoConfig, "key-plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,12 +222,12 @@ func TestRecipientsReplaceTheEmptyListOfTheKeyPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "  recipients:\n    - " + idA + "\n    - " + idB + "\n"
-	if !strings.Contains(string(got), want) || strings.Contains(string(got), "recipients: []") {
-		t.Fatalf("the list was not replaced:\n%s", got)
+	want := "\"recipients\": [\n      \"" + idA + "\",\n      \"" + idB + "\"\n    ],\n"
+	if !strings.Contains(string(got), want) || strings.Contains(string(got), `"recipients": []`) {
+		t.Fatalf("the list was not filled:\n%s", got)
 	}
-	// Nothing else changed: the source and the result differ by that one line.
-	if strings.Replace(string(src), "  recipients: []\n", want, 1) != string(got) {
+	// Nothing else changed: the source and the result differ by that list.
+	if strings.Replace(string(src), "\"recipients\": [],\n", want, 1) != string(got) {
 		t.Fatal("more than the list changed")
 	}
 	for name, ids := range map[string][]string{
@@ -240,8 +240,15 @@ func TestRecipientsReplaceTheEmptyListOfTheKeyPlan(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if _, err := WithRecipients([]byte("default:\n  cache_ttl: 15m\n"), []string{idA}); err == nil {
-		t.Error("a source with no empty list was accepted")
+	for name, doc := range map[string]string{
+		"no list":        `{"default": {"cache_ttl": "900s"}}`,
+		"a filled list":  `{"default": {"recipients": ["` + idA + `"]}}`,
+		"no item":        `{"other": {"recipients": []}}`,
+		"YAML, not JSON": "default:\n  recipients: []\n",
+	} {
+		if _, err := WithRecipients([]byte(doc), []string{idB}); err == nil {
+			t.Errorf("a source with %s was accepted", name)
+		}
 	}
 }
 
@@ -269,7 +276,7 @@ func TestRunSignsTheRecipientsIntoTheKeyPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload, _, err := Verify(doc, &k.PublicKey, "KeyPlan")
-	if err != nil || !strings.Contains(string(payload), "    - "+idB+"\n") {
+	if err != nil || !strings.Contains(string(payload), "\"recipients\": [\n      \""+idB+"\"\n    ]") {
 		t.Fatalf("the signed KeyPlan does not list the recipient: %v\n%s", err, payload)
 	}
 }
@@ -387,8 +394,8 @@ func TestSignDeclarationFileUsesTheExistingPublisherKey(t *testing.T) {
 	}
 }
 
-func TestTheSlotMapReplacesTheEmptyMapOfTheKeyPlan(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join(repoConfig, "key-plan.yaml"))
+func TestTheSlotMapFillsTheEmptyMapOfTheKeyPlan(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoConfig, "key-plan.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,21 +405,119 @@ func TestTheSlotMapReplacesTheEmptyMapOfTheKeyPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "  slot_map:\n    - " + a + "\n    - " + b + "\n"
-	if strings.Replace(string(src), "  slot_map: []\n", want, 1) != string(got) {
-		t.Fatalf("the map was not replaced, or more changed:\n%s", got)
+	want := `"slot_map": [
+      {
+        "node": "board-a",
+        "slots": [
+          {
+            "slot": "87",
+            "purpose": "pin-release",
+            "public_key": "AQID"
+          }
+        ]
+      },
+      {
+        "node": "board-b",
+        "slots": []
+      }
+    ],
+`
+	if strings.Replace(string(src), "\"slot_map\": [],\n", want, 1) != string(got) {
+		t.Fatalf("the map was not filled, or more changed:\n%s", got)
 	}
 	for name, entries := range map[string][]string{
 		"not JSON":     {"node: board-a"},
 		"no node":      {`{"slots":[]}`},
 		"no slots":     {`{"node":"board-a"}`},
 		"a node twice": {a, a},
+		"two lines":    {"{\"node\":\"board-a\",\n\"slots\":[]}"},
 	} {
 		if _, err := WithSlotMap(src, entries); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if _, err := WithSlotMap([]byte("default:\n  cache_ttl: 15m\n"), []string{a}); err == nil {
+	if _, err := WithSlotMap([]byte(`{"default": {"cache_ttl": "900s"}}`), []string{a}); err == nil {
 		t.Error("a source with no empty map was accepted")
+	}
+}
+
+// A subject in a JSON source is filled in the strings it stands in, structurally, and a source without one is signed byte
+// for byte.
+func TestTheSubjectsOfAJSONSourceAreFilledInItsStrings(t *testing.T) {
+	src := []byte("{\n  \"default\": {\n    \"first\": [\n      \"workforce/{{sub:alice}}\"\n    ]\n  }\n}\n")
+	used := map[string]bool{}
+	got, err := fillJSON(src, "first-admin", Options{Subjects: map[string]string{"alice": aliceSub}}, used)
+	if err != nil || !used["alice"] || string(got) != strings.Replace(string(src), "{{sub:alice}}", aliceSub, 1) {
+		t.Fatalf("fillJSON: %v, used %v\n%s", err, used, got)
+	}
+	plain := []byte(`{"default":{"a":1}}`) // not in the committed layout: kept as it is when nothing is filled
+	if got, err := fillJSON(plain, "tunables", Options{}, map[string]bool{}); err != nil || string(got) != string(plain) {
+		t.Fatalf("a source without a placeholder changed: %v %s", err, got)
+	}
+	if _, err := fillJSON(src, "first-admin", Options{}, map[string]bool{}); err == nil {
+		t.Fatal("an unfilled subject was signed")
+	}
+}
+
+// A YAML source of a kind of items is the format before ADR 0066: it is refused, not signed.
+func TestRunRefusesAYAMLSourceOfAKindOfItems(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "src")
+	if err := os.MkdirAll(cfg, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg, "token-lifetime.yaml"), []byte("default:\n  id_token: 10m\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Run(Options{
+		ConfigDir: cfg, BootstrapTemplate: repoBootstrap, KeyDir: filepath.Join(dir, "key"),
+		Out: filepath.Join(dir, "out"), BootstrapOut: filepath.Join(dir, "b.yaml"), KID: "publisher-1", Seq: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "tools/configjson") {
+		t.Fatalf("a YAML TokenLifetime: %v", err)
+	}
+}
+
+// The preset `certificate` and a board run with the intermediate change their copy of the sources structurally: the key of the
+// intermediate before the purpose data, and the token certificate on, after the default tenant.
+func TestEditAddsAPurposeAndTurnsTheTokenCertificateOn(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"key-plan.json", "boundary.json"} {
+		b, err := os.ReadFile(filepath.Join(repoConfig, f)) //nolint:gosec // a file of the repository
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), b, 0o600); err != nil { //nolint:gosec // a fixed name in the test's directory
+			t.Fatal(err)
+		}
+	}
+	pin := `{"purpose": "pin-release", "algorithm": "ES384", "slot": "87"}`
+	inter := `{"purpose": "x509-intermediate", "algorithm": "ES384", "slot": "9c"}`
+	if err := Edit(dir, []string{pin, inter}, true); err != nil {
+		t.Fatal(err)
+	}
+	plan, _ := os.ReadFile(filepath.Join(dir, "key-plan.json"))     //nolint:gosec // the test's own file
+	boundary, _ := os.ReadFile(filepath.Join(dir, "boundary.json")) //nolint:gosec // the test's own file
+	order := []string{`"purpose": "audit-log"`, `"purpose": "pin-release"`, `"purpose": "x509-intermediate"`, `"purpose": "data"`}
+	last := -1
+	for _, w := range order {
+		i := strings.Index(string(plan), w)
+		if i <= last {
+			t.Fatalf("%s is not in its place:\n%s", w, plan)
+		}
+		last = i
+	}
+	if !strings.Contains(string(boundary), "\"default_tenant\": \"operator\",\n    \"token_certificate\": true,\n") {
+		t.Fatalf("the token certificate is not on after the default tenant:\n%s", boundary)
+	}
+	// A second edit is refused: the purpose is listed and the switch is set.
+	if err := Edit(dir, []string{inter}, false); err == nil {
+		t.Error("a purpose the plan lists was added again")
+	}
+	if err := Edit(dir, nil, true); err == nil {
+		t.Error("the token certificate was set twice")
+	}
+	if err := Edit(dir, []string{`{"algorithm": "ES384"}`}, false); err == nil {
+		t.Error("a purpose without its name was added")
 	}
 }
