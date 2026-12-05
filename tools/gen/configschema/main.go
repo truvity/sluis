@@ -85,6 +85,14 @@ func run(root string, check bool) error {
 	if err != nil {
 		return err
 	}
+	for _, rel := range frozen {
+		p := filepath.Join(schemaDir, filepath.FromSlash(rel))
+		src, err := os.ReadFile(filepath.Join(root, p)) //nolint:gosec // a committed schema of the repository
+		if err != nil {
+			return fmt.Errorf("the frozen schema %s: %w", rel, err)
+		}
+		made[p] = src
+	}
 	if check {
 		return compare(root, made)
 	}

@@ -57,8 +57,16 @@ const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../../schema/upstream/v1/upstream.schema.json"),
     ),
     (
+        "upstream/v2/upstream.schema.json",
+        include_str!("../../../../schema/upstream/v2/upstream.schema.json"),
+    ),
+    (
         "installation-client/v1/installation-client.schema.json",
         include_str!("../../../../schema/installation-client/v1/installation-client.schema.json"),
+    ),
+    (
+        "installation-client/v2/installation-client.schema.json",
+        include_str!("../../../../schema/installation-client/v2/installation-client.schema.json"),
     ),
     (
         "front-host/v1/front-host.schema.json",
@@ -74,9 +82,10 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The identifier of the schema of the payload of a signed config document of the kind, if the kind has one: the kind name
-/// in lower-case words joined by hyphens, below its version (`KeyPlan` is `key-plan/v1/key-plan.schema.json`). `Policy`
-/// and `GrantVocabulary`, whose payload is not a mapping of items, have none.
+/// The identifier of the newest schema of the payload of a signed config document of the kind, if the kind has one: the kind
+/// name in lower-case words joined by hyphens, below its version (`KeyPlan` is `key-plan/v1/key-plan.schema.json`,
+/// `Upstream` is `upstream/v2/upstream.schema.json`). `Policy` and `GrantVocabulary`, whose payload is not a mapping of
+/// items, have none.
 #[must_use]
 pub fn payload_id(kind: &str) -> Option<&'static str> {
     let mut name = String::new();
@@ -90,8 +99,10 @@ pub fn payload_id(kind: &str) -> Option<&'static str> {
             name.push(c);
         }
     }
-    let id = format!("{name}/v1/{name}.schema.json");
-    SCHEMAS.iter().find(|(i, _)| *i == id).map(|(i, _)| *i)
+    ["v2", "v1"].iter().find_map(|v| {
+        let id = format!("{name}/{v}/{name}.schema.json");
+        SCHEMAS.iter().find(|(i, _)| *i == id).map(|(i, _)| *i)
+    })
 }
 
 /// The identifiers of every schema, for a test that holds them to the files of `schema/`.
