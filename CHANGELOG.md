@@ -2,7 +2,7 @@
 
 ### Changed
 
-- **ADR 0082 proposes that the GitHub controller adopts an organisation setting it did not create.** A variable or security configuration GitHub already holds is adopted when it equals the document's, with no write to GitHub; a secret is adopted only with `adopt: overwrite`. Every pass would report one row per declared setting, and each adoption would be audited as `roster.github_org_setting.adopted`. An adopted name is then fully managed, so dropping it from the document removes it from GitHub. Amends ADR 0080 D8 (sluis#2058). Proposed; no code change, and no release is needed for it. **Upgrade:** none.
+- **ADR 0082 records that the GitHub controller adopts an organisation setting it did not create.** A variable or security configuration GitHub already holds is adopted when it equals the document's, with no write to GitHub; a secret is adopted only with `adopt: overwrite`. Every pass will report one row per declared setting, and each adoption will be audited as `roster.github_org_setting.adopted`. An adopted name is then fully managed, so dropping it from the document removes it from GitHub. Amends ADR 0080 D8 (sluis#2058). Accepted 2026-12-06; the code follows in its own pull request, and no release is needed for this record. **Upgrade:** none.
 
 ### Fixed
 

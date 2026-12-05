@@ -1,6 +1,6 @@
 # 0082 — The GitHub controller adopts an organisation setting it did not create, on a match or on an explicit overwrite
 
-**Status:** Proposed (2026-12-05). Amends [0080](0080-the-github-controller-reconciles-an-organisations-settings-from-a-document-it-reads-at-run-time.md)
+**Status:** Accepted (2026-12-06; proposed 2026-12-05). Amends [0080](0080-the-github-controller-reconciles-an-organisations-settings-from-a-document-it-reads-at-run-time.md)
 (D8: the controller touches only what it created, and the one exception to it). Tracked in
 [sluis#2058](https://github.com/truvity/sluis/issues/2058).
 **Date:** 2026-12-05
