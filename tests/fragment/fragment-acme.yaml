@@ -77,6 +77,7 @@ org:
     ACME_DEPLOY_KEY:
       parameter: /acme/sluis/credentials/deploy-key
       visibility: private
+      adopt: overwrite
   security_configurations:
     baseline:
       description: Scanning on for every repository.

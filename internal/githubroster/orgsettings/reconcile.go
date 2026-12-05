@@ -78,6 +78,11 @@ type Input struct {
 // Result is what a pass found or did, and the record to keep.
 type Result struct {
 	Changes []status.SettingChange
+	// Rows are one row for each declared setting, and one for each name the
+	// pass removes or holds the removal of.
+	Rows []status.SettingRow
+	// Held counts the rows that wait on somebody.
+	Held    int
 	Managed status.Managed
 }
 
@@ -86,10 +91,15 @@ type Result struct {
 // nothing was changed; a change that GitHub refuses is a row of the result
 // and the pass goes on.
 //
-// A name GitHub holds that the controller did not write is the organisation's
-// and not the controller's: it is reported as a conflict and never written,
-// adopted or removed, except for the installation's own variables. A pass
-// that would remove most of what the controller wrote removes none of it.
+// A name the document declares and GitHub holds, that the controller did not
+// write, is adopted when it equals the document's: nothing is written, and the
+// name joins the record, so from the next pass it is managed as if the
+// controller had created it (ADR 0082). A secret cannot be compared, so it is
+// adopted only when its declaration says `adopt: overwrite`, and then the
+// pass writes the document's value over GitHub's. A name that differs, or a
+// secret without that field, is held: never written, adopted or removed. The
+// installation's own variables are written whatever GitHub holds. A pass that
+// would remove most of what the controller wrote removes none of it.
 func Reconcile(ctx context.Context, in Input) (Result, error) {
 	in.Desired = folded(in.Desired)
 	in.Previous = foldedRecord(in.Previous)
@@ -129,7 +139,20 @@ func Reconcile(ctx context.Context, in Input) (Result, error) {
 		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Action, b.Action))
 	})
 
-	return Result{Changes: r.changes, Managed: r.managed}, nil
+	slices.SortStableFunc(r.rows, func(a, b status.SettingRow) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+	})
+
+	held := 0
+
+	for _, row := range r.rows {
+		switch row.State {
+		case status.RowAdoptHeld, status.RowRemovalHeld, status.RowHeld:
+			held++
+		}
+	}
+
+	return Result{Changes: r.changes, Rows: r.rows, Held: held, Managed: r.managed}, nil
 }
 
 func setOf(names []string) map[string]bool {
@@ -190,6 +213,7 @@ type run struct {
 	enforce bool
 	managed status.Managed
 	changes []status.SettingChange
+	rows    []status.SettingRow
 	// wrote are the variables and configurations of the record.
 	wrote struct{ vars, cfgs map[string]bool }
 
@@ -210,9 +234,18 @@ type run struct {
 func (r *run) org() githubapp.Org { return r.in.Target.Org }
 func (r *run) tok() string        { return r.in.Target.Token }
 
-// conflict is the reason of a setting GitHub holds that the controller did
-// not write.
-const conflict = "GitHub holds it and the controller did not write it: remove it on GitHub to let the controller manage it"
+// The reasons of a setting GitHub holds, that the controller did not write and
+// does not adopt. A name that differs is adopted by the pass after somebody makes
+// GitHub or the document match; a secret's value cannot be compared at all.
+const (
+	conflictDiffers = "GitHub holds it and the controller did not write it, and it differs from the document (%s): " +
+		"make GitHub or the document match, and the next pass adopts it"
+	conflictSecret = "GitHub holds it and the controller did not write it, and a secret cannot be compared: " +
+		"add adopt: overwrite to the declaration to write the document's value over it, or remove it on GitHub"
+)
+
+// reasonDiffers is the reason of a held adoption by the fields that differ.
+func reasonDiffers(fields []string) string { return "differs " + strings.Join(fields, ", ") }
 
 // read takes everything the pass compares against, or fails whole: a
 // partial read acted on is how a setting is wrongly created or removed.
@@ -307,6 +340,66 @@ func (r *run) record(kind, name, action, state, reason string) {
 	r.changes = append(r.changes, status.SettingChange{Kind: kind, Name: name, Action: action, State: state, Reason: reason})
 }
 
+// row says what the pass found of one setting.
+func (r *run) row(kind, name, state, reason string, stale bool) {
+	r.rows = append(r.rows, status.SettingRow{Kind: kind, Name: name, State: state, Reason: reason, AdoptStale: stale})
+}
+
+// rowFrom puts the row of a setting from the changes the pass recorded for it
+// since mark: a failed write, a held one, a create, a removal or an update, and
+// `in sync` when it recorded none. A configuration's attachments and default
+// are rows of the configuration.
+func (r *run) rowFrom(kind, name string, mark int, stale bool) {
+	state, reason := status.RowInSync, ""
+	rank := map[string]int{status.RowInSync: 0, status.RowUpdate: 1, status.RowRemove: 2, status.RowCreate: 3, status.RowHeld: 4, status.RowFailed: 5}
+
+	for _, c := range r.changes[mark:] {
+		if c.Kind != kind || (c.Name != name && c.Name != name+defaultSuffix) {
+			continue
+		}
+
+		next := status.RowUpdate
+
+		switch {
+		case c.State == status.SettingFailed:
+			next = status.RowFailed
+		case c.State == status.SettingHeld:
+			next = status.RowHeld
+		case c.Action == status.SettingCreate:
+			next = status.RowCreate
+		case c.Action == status.SettingDelete:
+			next = status.RowRemove
+		}
+
+		if rank[next] > rank[state] {
+			state, reason = next, c.Reason
+		}
+	}
+
+	r.row(kind, name, state, reason, stale)
+}
+
+// adopt records the adoption of a name the controller did not create: in
+// report mode it says what would be done, and in enforce mode it puts the name
+// in the record. how is [status.AdoptedMatched] or [status.AdoptedOverwrite].
+func (r *run) adopt(kind, name, how string, record func()) {
+	if !r.enforce {
+		r.row(kind, name, status.RowWouldAdopt, how, false)
+
+		return
+	}
+
+	record()
+	r.row(kind, name, status.RowAdopted, how, false)
+}
+
+// adoptHeld records a name GitHub holds that is not adopted: the row, and the
+// change the audit trail follows.
+func (r *run) adoptHeld(kind, name, action, reason, row string) {
+	r.record(kind, name, action, status.SettingConflict, reason)
+	r.row(kind, name, status.RowAdoptHeld, row, false)
+}
+
 // act records a change that was made or, in report mode, would be: apply is
 // called only when enforcing, and its error makes the row failed.
 func (r *run) act(kind, name, action string, apply func() error) bool {
@@ -374,6 +467,7 @@ func (r *run) variables(ctx context.Context) {
 
 		got, exists := r.vars[name]
 		action := status.SettingCreate
+		mark := len(r.changes)
 
 		if exists {
 			action = status.SettingUpdate
@@ -382,17 +476,22 @@ func (r *run) variables(ctx context.Context) {
 		switch {
 		case missing > 0:
 			r.record(status.KindVariable, name, action, status.SettingHeld, heldMissing)
+			r.rowFrom(status.KindVariable, name, mark, false)
 
 			continue
 		case exists && !d.Platform[name] && !r.wrote.vars[name]:
-			// Somebody else's variable: the controller leaves it be, and
-			// says so when the document would have it differ.
-			if r.variableDiffers(ctx, got, want, ids) {
-				r.record(status.KindVariable, name, action, status.SettingConflict, conflict)
+			// Somebody else's variable: adopted when it equals the document's,
+			// which writes nothing, and held when it differs.
+			if fields := r.variableDiffs(ctx, got, want, ids); len(fields) > 0 {
+				r.adoptHeld(status.KindVariable, name, action, fmt.Sprintf(conflictDiffers, strings.Join(fields, ", ")), reasonDiffers(fields))
+			} else {
+				r.adopt(status.KindVariable, name, status.AdoptedMatched, func() { r.managed.Variables = append(r.managed.Variables, name) })
 			}
 
 			continue
-		case exists && !r.variableDiffers(ctx, got, want, ids):
+		case exists && len(r.variableDiffs(ctx, got, want, ids)) == 0:
+			r.row(status.KindVariable, name, status.RowInSync, "", false)
+
 			continue
 		}
 
@@ -408,27 +507,42 @@ func (r *run) variables(ctx context.Context) {
 		if done {
 			r.managed.Variables = append(r.managed.Variables, name)
 		}
+
+		r.rowFrom(status.KindVariable, name, mark, false)
 	}
 }
 
-func (r *run) variableDiffers(ctx context.Context, got githubapp.Variable, want tenant.OrgVariable, ids []int64) bool {
-	if got.Value != want.Value || got.Visibility != want.Visibility {
-		return true
+// variableDiffs names the fields of a variable GitHub holds that differ from
+// the document's. The repositories are compared as a set of ids, whatever the
+// order GitHub lists them in, and the document's names are the ids they
+// resolved to in this pass, so a repository renamed since the document was
+// rendered is the same repository.
+func (r *run) variableDiffs(ctx context.Context, got githubapp.Variable, want tenant.OrgVariable, ids []int64) []string {
+	var fields []string
+
+	if got.Value != want.Value {
+		fields = append(fields, "value")
 	}
 
-	if want.Visibility != tenant.VisibilitySelected {
-		return false
+	if got.Visibility != want.Visibility {
+		fields = append(fields, "visibility")
 	}
 
-	have, err := r.org().VariableRepositories(ctx, r.tok(), got.Name)
+	if want.Visibility == tenant.VisibilitySelected && got.Visibility == tenant.VisibilitySelected {
+		have, err := r.org().VariableRepositories(ctx, r.tok(), got.Name)
+		if err != nil || !slices.Equal(idsOf(have), ids) {
+			fields = append(fields, "repositories")
+		}
+	}
 
-	return err != nil || !slices.Equal(idsOf(have), ids)
+	return fields
 }
 
 // secrets writes each desired secret that is missing, differently shared, or
 // whose parameter has a new version since the controller last wrote it. A
-// secret GitHub holds and the controller did not write is a conflict: its
-// value cannot be compared, so it is never overwritten.
+// secret GitHub holds and the controller did not write is held, because its
+// value cannot be compared, unless its declaration says `adopt: overwrite`:
+// then the document's value is written over GitHub's and the name is recorded.
 func (r *run) secrets(ctx context.Context) {
 	d := r.in.Desired
 
@@ -437,13 +551,21 @@ func (r *run) secrets(ctx context.Context) {
 		got, exists := r.secs[name]
 		_, wrote := r.in.Previous.Secrets[name]
 		action := status.SettingCreate
+		mark := len(r.changes)
+		// A field that has nothing left to do once the name is recorded.
+		stale := wrote && want.Adopt != ""
 
 		if exists {
 			action = status.SettingUpdate
 		}
 
-		if exists && !wrote {
-			r.record(status.KindSecret, name, action, status.SettingConflict, conflict)
+		// A secret GitHub holds and the controller did not write is adopted by
+		// writing the document's value over it, and only when the declaration
+		// asks for that.
+		adopting := exists && !wrote && want.Adopt == tenant.AdoptOverwrite
+
+		if exists && !wrote && !adopting {
+			r.adoptHeld(status.KindSecret, name, action, conflictSecret, "cannot compare a secret")
 
 			continue
 		}
@@ -459,6 +581,7 @@ func (r *run) secrets(ctx context.Context) {
 
 		if missing > 0 {
 			r.record(status.KindSecret, name, action, status.SettingHeld, heldMissing)
+			r.rowFrom(status.KindSecret, name, mark, stale)
 
 			continue
 		}
@@ -466,17 +589,29 @@ func (r *run) secrets(ctx context.Context) {
 		version, err := r.in.Secrets.Version(ctx, want.Parameter)
 		if err != nil {
 			r.record(status.KindSecret, name, action, status.SettingHeld, "read the parameter "+want.Parameter+": "+err.Error())
+			r.rowFrom(status.KindSecret, name, mark, stale)
 
 			continue
 		}
 
-		if exists && !r.secretDiffers(ctx, name, got, want, ids, version) {
+		if exists && !adopting && !r.secretDiffers(ctx, name, got, want, ids, version) {
+			r.row(status.KindSecret, name, status.RowInSync, "", stale)
+
 			continue
 		}
 
 		done := r.act(status.KindSecret, name, action, func() error { return r.writeSecret(ctx, name, want, ids) })
 		if done {
 			r.managed.Secrets[name] = r.written
+		}
+
+		switch {
+		case adopting && !r.enforce:
+			r.row(status.KindSecret, name, status.RowWouldAdopt, status.AdoptedOverwrite, false)
+		case adopting && done:
+			r.row(status.KindSecret, name, status.RowAdopted, status.AdoptedOverwrite, false)
+		default:
+			r.rowFrom(status.KindSecret, name, mark, stale)
 		}
 	}
 }
@@ -524,73 +659,107 @@ func (r *run) writeSecret(ctx context.Context, name string, want tenant.OrgSecre
 
 // configurations creates or updates each desired configuration and brings
 // its attachment to the document's. One GitHub holds that the controller did
-// not write is left as it is and reported when it differs from the document.
+// not write is adopted when it equals the document's, and held when it differs.
 func (r *run) configurations(ctx context.Context) {
 	d := r.in.Desired
 
 	for _, name := range slices.Sorted(maps.Keys(d.Configs)) {
-		want := d.Configs[name]
-		got, exists := r.cfgs[name]
+		mark := len(r.changes)
 
-		var (
-			ids     []int64
-			missing int
-		)
-
-		if want.Attach.Scope == tenant.ScopeSelected {
-			ids, missing = r.resolve(want.Attach.Repositories)
+		if r.configuration(ctx, name, d.Configs[name]) {
+			r.rowFrom(status.KindSecurityConfiguration, name, mark, false)
 		}
-
-		if missing > 0 {
-			action := status.SettingCreate
-			if exists {
-				action = status.SettingUpdate
-			}
-
-			r.record(status.KindSecurityConfiguration, name, action, status.SettingHeld, heldMissing)
-
-			continue
-		}
-
-		if exists && !r.wrote.cfgs[name] {
-			missingIDs, extra, _, err := r.attachmentDiff(ctx, got.ID, true, want, ids)
-			if err != nil || configurationDiffers(got, want) || len(missingIDs) > 0 || len(extra) > 0 || r.defaultDiffers(got.ID, want) {
-				r.record(status.KindSecurityConfiguration, name, status.SettingUpdate, status.SettingConflict, conflict)
-			}
-
-			continue
-		}
-
-		id := got.ID
-
-		switch {
-		case !exists:
-			created := r.act(status.KindSecurityConfiguration, name, status.SettingCreate, func() error {
-				var err error
-
-				id, err = r.org().CreateSecurityConfiguration(ctx, r.tok(), name, want.Description, want.Settings)
-
-				return err //nolint:wrapcheck // the client names the call
-			})
-
-			if created {
-				r.managed.SecurityConfigurations = append(r.managed.SecurityConfigurations, name)
-			} else if r.enforce {
-				// Refused: there is nothing to attach.
-				continue
-			}
-		case configurationDiffers(got, want):
-			done := r.act(status.KindSecurityConfiguration, name, status.SettingUpdate, func() error {
-				return r.org().UpdateSecurityConfiguration(ctx, r.tok(), id, name, want.Description, want.Settings) //nolint:wrapcheck // the client names the call
-			})
-			if done {
-				r.managed.SecurityConfigurations = append(r.managed.SecurityConfigurations, name)
-			}
-		}
-
-		r.attachment(ctx, name, id, exists, want, ids)
-		r.defaultForNew(ctx, name, id, want)
 	}
+}
+
+// configuration reconciles one configuration. It reports whether its row is
+// what the changes it recorded say: one that adopts, holds or finds nothing to
+// do for a configuration it did not write puts its own row.
+func (r *run) configuration(ctx context.Context, name string, want tenant.SecurityConfiguration) bool {
+	got, exists := r.cfgs[name]
+
+	var (
+		ids     []int64
+		missing int
+	)
+
+	if want.Attach.Scope == tenant.ScopeSelected {
+		ids, missing = r.resolve(want.Attach.Repositories)
+	}
+
+	if missing > 0 {
+		action := status.SettingCreate
+		if exists {
+			action = status.SettingUpdate
+		}
+
+		r.record(status.KindSecurityConfiguration, name, action, status.SettingHeld, heldMissing)
+
+		return true
+	}
+
+	if exists && !r.wrote.cfgs[name] {
+		if fields := r.configurationDiffs(ctx, got, want, ids); len(fields) > 0 {
+			r.adoptHeld(status.KindSecurityConfiguration, name, status.SettingUpdate,
+				fmt.Sprintf(conflictDiffers, strings.Join(fields, ", ")), reasonDiffers(fields))
+		} else {
+			r.adopt(status.KindSecurityConfiguration, name, status.AdoptedMatched,
+				func() { r.managed.SecurityConfigurations = append(r.managed.SecurityConfigurations, name) })
+		}
+
+		return false
+	}
+
+	id := got.ID
+
+	switch {
+	case !exists:
+		created := r.act(status.KindSecurityConfiguration, name, status.SettingCreate, func() error {
+			var err error
+
+			id, err = r.org().CreateSecurityConfiguration(ctx, r.tok(), name, want.Description, want.Settings)
+
+			return err //nolint:wrapcheck // the client names the call
+		})
+
+		if created {
+			r.managed.SecurityConfigurations = append(r.managed.SecurityConfigurations, name)
+		} else if r.enforce {
+			// Refused: there is nothing to attach.
+			return true
+		}
+	case configurationDiffers(got, want):
+		done := r.act(status.KindSecurityConfiguration, name, status.SettingUpdate, func() error {
+			return r.org().UpdateSecurityConfiguration(ctx, r.tok(), id, name, want.Description, want.Settings) //nolint:wrapcheck // the client names the call
+		})
+		if done {
+			r.managed.SecurityConfigurations = append(r.managed.SecurityConfigurations, name)
+		}
+	}
+
+	r.attachment(ctx, name, id, exists, want, ids)
+	r.defaultForNew(ctx, name, id, want)
+
+	return true
+}
+
+// configurationDiffs names the fields of a configuration GitHub holds that
+// differ from the document's: the description, each setting the document
+// states, the attachment and, when the document states one, the default for new
+// repositories.
+func (r *run) configurationDiffs(ctx context.Context, got githubapp.SecurityConfiguration, want tenant.SecurityConfiguration, ids []int64) []string {
+	fields := configurationFieldDiffs(got, want)
+
+	missingIDs, extra, _, err := r.attachmentDiff(ctx, got.ID, true, want, ids)
+	if err != nil || len(missingIDs) > 0 || len(extra) > 0 {
+		fields = append(fields, "attach")
+	}
+
+	if r.defaultDiffers(got.ID, want) {
+		fields = append(fields, "attach.default_for_new_repos")
+	}
+
+	return fields
 }
 
 // defaultSuffix names the row of a configuration's default for new
@@ -629,17 +798,26 @@ func (r *run) defaultForNew(ctx context.Context, name string, id int64, want ten
 }
 
 func configurationDiffers(got githubapp.SecurityConfiguration, want tenant.SecurityConfiguration) bool {
+	return len(configurationFieldDiffs(got, want)) > 0
+}
+
+// configurationFieldDiffs names the description and the settings of a
+// configuration that differ from the document's. A setting the document does
+// not state is not compared.
+func configurationFieldDiffs(got githubapp.SecurityConfiguration, want tenant.SecurityConfiguration) []string {
+	var fields []string
+
 	if got.Description != want.Description {
-		return true
+		fields = append(fields, "description")
 	}
 
-	for key, value := range want.Settings {
-		if got.Settings[key] != value {
-			return true
+	for _, key := range slices.Sorted(maps.Keys(want.Settings)) {
+		if got.Settings[key] != want.Settings[key] {
+			fields = append(fields, "settings."+key)
 		}
 	}
 
-	return false
+	return fields
 }
 
 // attached is the status of a repository that holds a configuration or is
@@ -838,10 +1016,10 @@ func (r *run) removals(ctx context.Context) {
 
 		switch {
 		case !tenant.ValidActionsName(name):
-			r.record(status.KindVariable, name, status.SettingDelete, status.SettingHeld, "the record names something that is not a variable name: not removed")
+			r.removalNotTrusted(status.KindVariable, name, "the record names something that is not a variable name: not removed")
 			r.forget(&r.managed.Variables, name)
 		case r.in.Ceiling.PlatformOwns(name) && !d.Platform[name]:
-			r.record(status.KindVariable, name, status.SettingDelete, status.SettingHeld, "a name the platform owns and the installation does not set: not removed")
+			r.removalNotTrusted(status.KindVariable, name, "a name the platform owns and the installation does not set: not removed")
 			r.forget(&r.managed.Variables, name)
 		default:
 			if _, exists := r.vars[name]; !exists {
@@ -865,7 +1043,7 @@ func (r *run) removals(ctx context.Context) {
 
 		switch {
 		case !tenant.ValidActionsName(name):
-			r.record(status.KindSecret, name, status.SettingDelete, status.SettingHeld, "the record names something that is not a secret name: not removed")
+			r.removalNotTrusted(status.KindSecret, name, "the record names something that is not a secret name: not removed")
 			delete(r.managed.Secrets, name)
 		default:
 			if _, exists := r.secs[name]; !exists {
@@ -893,8 +1071,7 @@ func (r *run) removals(ctx context.Context) {
 		case !exists:
 			r.forget(&r.managed.SecurityConfigurations, name)
 		case strings.TrimSpace(name) != name || name == "":
-			r.record(status.KindSecurityConfiguration, name, status.SettingDelete, status.SettingHeld,
-				"the record names something that is not a configuration name: not removed")
+			r.removalNotTrusted(status.KindSecurityConfiguration, name, "the record names something that is not a configuration name: not removed")
 			r.forget(&r.managed.SecurityConfigurations, name)
 		default:
 			due = append(due, removal{status.KindSecurityConfiguration, name,
@@ -905,19 +1082,31 @@ func (r *run) removals(ctx context.Context) {
 
 	if len(due) >= 2 && len(due)*2 > total {
 		for _, d := range due {
-			r.record(d.kind, d.name, status.SettingDelete, status.SettingHeld,
-				fmt.Sprintf("removal held: %d of the %d names the document owns would be removed at once; "+
-					"restore the document, or remove them on GitHub", len(due), total))
+			reason := fmt.Sprintf("removal held: %d of the %d names the document owns would be removed at once; "+
+				"restore the document, or remove them on GitHub", len(due), total)
+
+			r.record(d.kind, d.name, status.SettingDelete, status.SettingHeld, reason)
+			r.row(d.kind, d.name, status.RowRemovalHeld, reason, false)
 		}
 
 		return
 	}
 
 	for _, d := range due {
+		mark := len(r.changes)
+
 		if r.act(d.kind, d.name, status.SettingDelete, d.remove) {
 			d.forget()
 		}
+
+		r.rowFrom(d.kind, d.name, mark, false)
 	}
+}
+
+// removalNotTrusted records a recorded name the controller will not remove.
+func (r *run) removalNotTrusted(kind, name, reason string) {
+	r.record(kind, name, status.SettingDelete, status.SettingHeld, reason)
+	r.row(kind, name, status.RowHeld, reason, false)
 }
 
 func (r *run) forget(list *[]string, name string) {

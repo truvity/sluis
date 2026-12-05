@@ -333,6 +333,14 @@ type Settings struct {
 	Document Document `json:"document"`
 	// Changes are what this pass found different, or changed. Never a value.
 	Changes []SettingChange `json:"changes,omitempty"`
+	// Rows are one row for each setting the document declares, and one for
+	// each name the pass removes or holds the removal of, whatever the pass
+	// found (ADR 0082). Never a value.
+	Rows []SettingRow `json:"rows,omitempty"`
+	// Held counts the rows that wait on somebody: `adopt held`, `removal held`
+	// and `held`. A held row is not a write, and is not in the count of
+	// writes a pass logs.
+	Held int `json:"held,omitempty"`
 	// Managed is the record of what the controller wrote. It is the only
 	// thing the controller ever removes.
 	Managed Managed `json:"managed"`
@@ -372,11 +380,79 @@ type SettingChange struct {
 	// (GitHub refused it) or `held` (it cannot be done until something else
 	// is true: a repository that does not exist, a parameter that cannot be
 	// read, a removal of most of what the controller wrote) or `conflict`
-	// (GitHub holds the name and the controller did not write it).
+	// (GitHub holds the name, the controller did not write it, and it is not
+	// adopted: it differs, or it is a secret without `adopt: overwrite`).
 	State string `json:"state"`
 	// Reason is why it is failed or held, in words.
 	Reason string `json:"reason,omitempty"`
 }
+
+// Writes counts the changes of the pass that write to GitHub, or in report
+// mode would: the rows that are applied, drift or failed. A held or conflicting
+// row is not a write.
+func (s Settings) Writes() int {
+	n := 0
+
+	for _, c := range s.Changes {
+		switch c.State {
+		case SettingApplied, SettingDrift, SettingFailed:
+			n++
+		}
+	}
+
+	return n
+}
+
+// SettingRow is what one pass found of one setting: the document's declaration,
+// or a name the pass removes (ADR 0082).
+type SettingRow struct {
+	// Kind is `variable`, `secret` or `security_configuration`.
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	// State is one of the Row constants.
+	State string `json:"state"`
+	// Reason is what the state needs said: the fields that differ, how an
+	// adoption was or would be made (`matched` or `overwrite`), why a row is
+	// held or failed. Never a value.
+	Reason string `json:"reason,omitempty"`
+	// AdoptStale is set on a secret whose `adopt: overwrite` is still in the
+	// document after the name was recorded: the field does nothing now, and
+	// can be taken out.
+	AdoptStale bool `json:"adopt_stale,omitempty"`
+}
+
+// The states of a [SettingRow]. In report mode `create`, `update` and `remove`
+// say what the pass would do, and in enforce mode what it did.
+const (
+	// RowInSync: GitHub already matches the document.
+	RowInSync = "in sync"
+	// RowWouldAdopt: report mode, GitHub matches (or `adopt: overwrite` is set)
+	// and the controller did not create it. Nothing is recorded.
+	RowWouldAdopt = "would adopt"
+	// RowAdopted: enforce mode, the name was added to the record. For a
+	// variable or a configuration nothing was written to GitHub.
+	RowAdopted = "adopted"
+	// RowAdoptHeld: GitHub holds the name and the controller did not create it,
+	// and it differs, or it is a secret without `adopt: overwrite`.
+	RowAdoptHeld = "adopt held"
+	// RowCreate, RowUpdate and RowRemove are the writes of a pass.
+	RowCreate = "create"
+	RowUpdate = "update"
+	RowRemove = "remove"
+	// RowRemovalHeld is D8 of ADR 0080's mass-removal guard.
+	RowRemovalHeld = "removal held"
+	// RowHeld is a setting that cannot be done until something else is true: a
+	// repository that does not exist, a parameter that cannot be read, a
+	// recorded name that is not trusted. RowFailed is a write GitHub refused.
+	RowHeld   = "held"
+	RowFailed = "failed"
+)
+
+// The two ways a name is adopted, the Reason of a would adopt or adopted row.
+const (
+	AdoptedMatched   = "matched"
+	AdoptedOverwrite = "overwrite"
+)
 
 // The kinds, actions and states of a [SettingChange].
 const (

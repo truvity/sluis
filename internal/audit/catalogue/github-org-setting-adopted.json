@@ -1,0 +1,36 @@
+{
+  "$id": "https://schemas.example/access-roster/v1/github-org-setting-adopted.json",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "type": "string",
+      "description": "What was adopted: a variable, a secret or a security_configuration.",
+      "x-audit-class": "shared",
+      "x-audit-pii": "none",
+      "x-audit-facet": true,
+      "enum": [
+        "variable",
+        "secret",
+        "security_configuration"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "description": "The name of the setting. Never its value.",
+      "x-audit-class": "shared",
+      "x-audit-pii": "none"
+    },
+    "how": {
+      "type": "string",
+      "description": "How it was adopted: matched when GitHub already held the document's setting and nothing was written, overwrite when a secret was written over with the document's value.",
+      "x-audit-class": "shared",
+      "x-audit-pii": "none",
+      "x-audit-facet": true,
+      "enum": [
+        "matched",
+        "overwrite"
+      ]
+    }
+  }
+}

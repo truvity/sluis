@@ -47,8 +47,15 @@ func (c *Controller) settings(ctx context.Context, org string, client githubapp.
 	})
 	report.Settings = &out
 
+	// changes counts the writes, and held the rows that wait on somebody: an
+	// adoption by match is not a write (ADR 0082).
 	c.deps.Log.InfoContext(ctx, "passed over an organisation's settings", slog.String("org", org), slog.String("mode", out.Mode),
-		slog.String("document", string(out.Document.Outcome)), slog.Int("changes", len(out.Changes)))
+		slog.String("document", string(out.Document.Outcome)), slog.Int("changes", out.Writes()), slog.Int("held", out.Held))
+
+	for _, row := range out.Rows {
+		c.deps.Log.InfoContext(ctx, "an organisation's setting", slog.String("org", org), slog.String("kind", row.Kind), slog.String("name", row.Name),
+			slog.String("state", row.State), logattr.SafeString("reason", row.Reason), slog.Bool("adopt_stale", row.AdoptStale))
+	}
 
 	if out.Document.Outcome != status.DocumentApplied {
 		c.deps.Log.WarnContext(ctx, "an organisation's settings document was not applied", slog.String("org", org),
@@ -59,8 +66,8 @@ func (c *Controller) settings(ctx context.Context, org string, client githubapp.
 }
 
 // settingsEvents are the audit records of a settings pass: one per change
-// made (GH6), one per difference or refusal newly found, and one when the
-// document is not applied. A difference or refusal that stands from the last
+// made (GH6), one per difference or refusal newly found, one per adoption, and
+// one when the document is not applied. A difference or refusal that stands from the last
 // pass is not recorded again. A record names the setting and never a value.
 func settingsEvents(org string, out status.Settings, previous *status.Settings) []*record.Record {
 	var events []*record.Record
@@ -92,6 +99,14 @@ func settingsEvents(org string, out status.Settings, previous *status.Settings) 
 		}
 
 		events = append(events, audit.GitHubOrgSettingChanged(org, change.Kind, change.Name, change.Action, out.Mode, outcome))
+	}
+
+	// An adopted row is in enforce mode only, and only for the pass that
+	// records the name: the next pass finds it managed.
+	for _, row := range out.Rows {
+		if row.State == status.RowAdopted {
+			events = append(events, audit.GitHubOrgSettingAdopted(org, row.Kind, row.Name, row.Reason))
+		}
 	}
 
 	return events

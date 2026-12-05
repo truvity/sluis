@@ -262,6 +262,13 @@
       "additionalProperties": false,
       "description": "One Actions secret. The controller reads the value from the parameter, seals it for GitHub and never stores it.",
       "properties": {
+        "adopt": {
+          "description": "overwrite: take over a secret GitHub already holds and the controller did not write, by writing the parameter's value over it at the next enforce pass. Without it such a secret stays held, as its value cannot be compared. It does nothing once the secret is recorded (ADR 0082).",
+          "enum": [
+            "overwrite"
+          ],
+          "type": "string"
+        },
         "parameter": {
           "description": "The SecureString parameter, in the organisation's own account, under the prefix the ceiling allows.",
           "pattern": "^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",

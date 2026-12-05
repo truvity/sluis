@@ -3,7 +3,7 @@ import type { Sentences } from "@truvity/audit";
 
 export const roster: Sentences = {
   "source": "roster",
-  "version": "1.27.0",
+  "version": "1.28.0",
   "locales": [
     "en"
   ],
@@ -246,6 +246,12 @@ export const roster: Sentences = {
       "summary": "An operator asked the GitHub controller to pass over an organisation now.",
       "message": {
         "en": "{actor} asked for a pass over GitHub organisation {targets_0_id} now"
+      }
+    },
+    "roster.github_org_setting.adopted": {
+      "summary": "A GitHub organisation's Actions variable, Actions secret or code security configuration that the controller did not create was adopted, so the controller manages it from now on. It never carries a value.",
+      "message": {
+        "en": "{targets_0_id}: adopted {data_kind} {data_name} ({data_how})"
       }
     },
     "roster.github_org_setting.changed": {

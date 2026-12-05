@@ -51,6 +51,14 @@ type (
 		// Repositories are the repositories that see the secret, by name,
 		// when Visibility is `selected`.
 		Repositories []string `yaml:"repositories"`
+		// Adopt, when `overwrite`, lets the controller take over a secret
+		// GitHub already holds and the controller did not write (ADR 0082):
+		// the next enforce pass writes the value the parameter holds over
+		// GitHub's and records the name. A secret's value cannot be read, so
+		// without it such a secret stays held. It does nothing once the
+		// name is recorded. The only value is `overwrite`; absent means no
+		// adoption.
+		Adopt string `yaml:"adopt"`
 	}
 
 	// SecurityConfiguration is one code security configuration and where it
@@ -106,6 +114,10 @@ const (
 	ScopeAll      = "all"
 	ScopeSelected = "selected"
 )
+
+// AdoptOverwrite is the one value of a secret's `adopt`: write the document's
+// value over the one GitHub holds.
+const AdoptOverwrite = "overwrite"
 
 // The values of an attachment's default for new repositories, which are
 // GitHub's own words for it.
@@ -409,6 +421,10 @@ func (c *checker) orgSecret(p, name string, s OrgSecret) {
 		c.add(OwnerOrg, p+".parameter", "not a parameter name")
 	case !strings.HasPrefix(s.Parameter, c.ceiling.Org.SecretPrefix):
 		c.add(OwnerOrg, p+".parameter", "outside the prefix the ceiling allows (%s)", c.ceiling.Org.SecretPrefix)
+	}
+
+	if s.Adopt != "" && s.Adopt != AdoptOverwrite {
+		c.add(OwnerOrg, p+".adopt", "not %s, the only value adopt takes", AdoptOverwrite)
 	}
 
 	c.visibility(p, s.Visibility, s.Repositories)

@@ -115,3 +115,43 @@ func TestAnOrganisationIsItsOwnKey(t *testing.T) {
 		}
 	}
 }
+
+// The rows of a settings pass read back as written, with the held count and the
+// stale adopt flag, and only the writes of a pass are writes (ADR 0082).
+func TestTheSettingRowsReadBackAsWritten(t *testing.T) {
+	t.Parallel()
+
+	written := status.Org{Org: "globex", Settings: &status.Settings{
+		Mode: "enforce",
+		Changes: []status.SettingChange{
+			{Kind: status.KindVariable, Name: "A", Action: status.SettingCreate, State: status.SettingApplied},
+			{Kind: status.KindVariable, Name: "B", Action: status.SettingUpdate, State: status.SettingConflict, Reason: "differs value"},
+			{Kind: status.KindVariable, Name: "C", Action: status.SettingUpdate, State: status.SettingHeld, Reason: "a repository is missing"},
+			{Kind: status.KindSecret, Name: "D", Action: status.SettingUpdate, State: status.SettingFailed, Reason: "refused"},
+		},
+		Rows: []status.SettingRow{
+			{Kind: status.KindVariable, Name: "B", State: status.RowAdoptHeld, Reason: "differs value"},
+			{Kind: status.KindSecret, Name: "D", State: status.RowInSync, AdoptStale: true},
+		},
+		Held: 1,
+	}}
+
+	raw, err := status.Encode(written)
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+
+	read, err := status.Decode(raw)
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	got := read.Settings
+	if got == nil || !slices.Equal(got.Rows, written.Settings.Rows) || got.Held != 1 {
+		t.Fatalf("settings = %+v, want the rows and the held count back", got)
+	}
+
+	if got.Writes() != 2 {
+		t.Errorf("Writes = %d, want 2: an applied row and a failed one, not a conflict or a held row", got.Writes())
+	}
+}
