@@ -289,6 +289,11 @@ deploy)
 			for d in "$stage"/files/etc/credentials/*/; do
 				owner=$(basename "$d")
 				mkdir_noted "/etc/sluis/credentials/$boundary/$owner" 0700
+				mkdir_noted "/etc/sluis/credentials/$boundary/$owner" 0700
+				# A credential the new seed no longer holds (one that was renamed) must not stay, as for a config document. Only
+				# the owners the seed holds are looked at: an owner directory it no longer holds is left alone, and undeploy
+				# takes its files by the manifest.
+				prune_stale_credentials "/etc/sluis/credentials/$boundary/$owner" "$d"
 				for f in "$d"*; do
 					dest=/etc/sluis/credentials/$boundary/$owner/$(basename "$f")
 					allowed_path "$dest" || { echo "remote: refusing $dest" >&2; exit 1; }
