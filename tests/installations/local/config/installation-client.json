@@ -1,5 +1,6 @@
 {
   "sluis-cli": {
+    "id": "sluis-cli",
     "kind": "public",
     "redirects": [
       "http://127.0.0.1/callback"
@@ -11,6 +12,7 @@
     ]
   },
   "example-app": {
+    "id": "example-app",
     "kind": "confidential",
     "redirects": [
       "https://app.local.test/callback"
@@ -20,6 +22,7 @@
     ]
   },
   "oidf-suite": {
+    "id": "oidf-suite",
     "kind": "public",
     "redirects": [
       "https://localhost.emobix.co.uk:8443/test/a/sluis-config/callback",
@@ -34,6 +37,7 @@
     ]
   },
   "oidf-suite-2": {
+    "id": "oidf-suite-2",
     "kind": "public",
     "redirects": [
       "https://localhost.emobix.co.uk:8443/test/a/sluis-config/callback",

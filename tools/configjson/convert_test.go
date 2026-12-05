@@ -10,7 +10,7 @@ import (
 )
 
 // The output is the reviewed file: items and keys in the order of the document, two spaces, no HTML escapes, a newline at
-// the end, durations in whole seconds, a null left out.
+// the end, durations in whole seconds, a null left out, and a keyed item's id put first in the field that carries it.
 func TestConvertWritesTheMappingInDocumentOrder(t *testing.T) {
 	src := "# a comment is lost\n" +
 		"b-app:\n  kind: confidential\n  redirects: [\"https://b.example.com/cb?x=1&y=<2>\"]\n  ttl_cap: 15m\n  profile: ~\n" +
@@ -21,6 +21,7 @@ func TestConvertWritesTheMappingInDocumentOrder(t *testing.T) {
 	}
 	want := `{
   "b-app": {
+    "id": "b-app",
     "kind": "confidential",
     "redirects": [
       "https://b.example.com/cb?x=1&y=<2>"
@@ -28,6 +29,7 @@ func TestConvertWritesTheMappingInDocumentOrder(t *testing.T) {
     "ttl_cap": "900s"
   },
   "a-app": {
+    "id": "a-app",
     "kind": "public",
     "requires": []
   }
@@ -87,6 +89,8 @@ func TestConvertRefusesWithThePathAndNeverTheValue(t *testing.T) {
 		"the third opaque kind":  {"RegulatedPartyPolicy", "x\n", "opaque kind"},
 		"a tag":                  {"FrontHost", "default: !!str " + canary + "\n", "tags are refused"},
 		"a field set twice":      {"Upstream", "workforce: {client_id: a, clientId: b}\n", "workforce.clientId: the field is set twice"},
+		"a name not the id":      {"Upstream", "workforce: {name: " + canary + "}\n", "workforce.name: is not the id of the item"},
+		"a client id not the id": {"InstallationClient", "app: {id: " + canary + "}\n", "app.id: is not the id of the item"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Convert(c.kind, []byte(c.src))

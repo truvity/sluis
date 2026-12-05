@@ -116,23 +116,47 @@ impl ConfigSet for SetRules {
 /// never a value.
 pub fn check(boundary: &str, v: &dyn View) -> Result<(), String> {
     for kind in CHECKED {
-        let listed = listed(v, kind);
-        if !KEYED.contains(&kind)
-            && !(listed.is_empty() || (listed.len() == 1 && listed[0].0 == SINGLETON_ID))
-        {
-            return Err(format!(
-                "{kind}: a singleton kind has one item, with the id default"
-            ));
-        }
-        for (id, bytes) in listed {
-            // An id is one address part: the block takes an id of several, which no kind of store@'s uses.
-            if !valid_part(id) {
-                return Err(format!("{kind}: an item's id is not one address part"));
-            }
-            item(kind, id, bytes).map_err(|f| at(kind, id, &f.path, &f.rule))?;
-        }
+        check_kind(kind, v)?;
     }
     set(boundary, v)
+}
+
+/// Checks the items of one kind of [`CHECKED`] alone, the rules of one item: what the offline check runs per document, so
+/// that it reports every document and not the first fault of the set. A kind store@ has no rules for passes.
+///
+/// # Errors
+///
+/// The rule broken, as [`check`] words it.
+pub fn check_kind(kind: &str, v: &dyn View) -> Result<(), String> {
+    if !CHECKED.contains(&kind) {
+        return Ok(());
+    }
+    let listed = listed(v, kind);
+    if !KEYED.contains(&kind)
+        && !(listed.is_empty() || (listed.len() == 1 && listed[0].0 == SINGLETON_ID))
+    {
+        return Err(format!(
+            "{kind}: a singleton kind has one item, with the id default"
+        ));
+    }
+    for (id, bytes) in listed {
+        // An id is one address part: the block takes an id of several, which no kind of store@'s uses.
+        if !valid_part(id) {
+            return Err(format!("{kind}: an item's id is not one address part"));
+        }
+        item(kind, id, bytes).map_err(|f| at(kind, id, &f.path, &f.rule))?;
+    }
+    Ok(())
+}
+
+/// The rules of the items of one kind, as the hook of the block for a check of that kind's document alone
+/// ([`check_kind`]).
+pub struct KindRules(pub &'static str);
+
+impl ConfigSet for KindRules {
+    fn check(&self, s: &Snapshot) -> Result<(), String> {
+        check_kind(self.0, s)
+    }
 }
 
 /// A rule of one item that is broken: the path in the item and the rule.
@@ -580,8 +604,12 @@ fn exchange_trust(t: &pb::ExchangeTrust) -> F {
 }
 
 /// The name a message carries must be its item's id, or absent.
+/// The id a keyed item carries must be its id. The block serves an item as it was signed, and the actors read the name from
+/// the message, so an item that leaves it out would reach them with none (store@ of v2.0.0-alpha.1 filled it in).
 fn named(given: &str, id: &str, key: &str) -> F {
-    if given.is_empty() || given == id {
+    if given.is_empty() {
+        no(key, "required: the id of the item")
+    } else if given == id {
         Ok(())
     } else {
         no(key, "is not the id of the item")
@@ -1699,6 +1727,14 @@ mod tests {
             "Upstream workforce: name: ",
             "is not the id of the item",
         );
+        // The block serves the item as it was signed: one that leaves its name out would reach the actors with none.
+        refused(
+            &with("Upstream", "workforce", |u: &mut pb::Upstream| {
+                u.name = String::new();
+            }),
+            "Upstream workforce: name: ",
+            "required: the id of the item",
+        );
         for claim in MUTABLE_CLAIMS {
             let e = refused(
                 &with("Upstream", "workforce", |u: &mut pb::Upstream| {
@@ -1735,6 +1771,11 @@ mod tests {
             &client(|c| c.id = "other".into()),
             "InstallationClient example-app: id: ",
             "is not the id of the item",
+        );
+        refused(
+            &client(|c| c.id = String::new()),
+            "InstallationClient example-app: id: ",
+            "required: the id of the item",
         );
     }
 
@@ -1881,6 +1922,7 @@ mod tests {
             "InstallationClient",
             "ci",
             |c: &mut pb::InstallationClient| {
+                c.id = "ci".into();
                 c.kind = "exchange".into();
                 c.requires = strings(&["dev:example-app:user"]);
                 f(c);
@@ -2309,10 +2351,13 @@ mod tests {
     fn a_client_of_a_reserved_id_is_refused() {
         for id in RESERVED_CLIENT_IDS {
             let mut s = local();
-            let c = s["installation-client"]["example-app"].clone();
+            let mut c =
+                pb::InstallationClient::decode_from_slice(&s["installation-client"]["example-app"])
+                    .unwrap();
+            c.id = id.into();
             s.get_mut("installation-client")
                 .unwrap()
-                .insert(id.into(), c);
+                .insert(id.into(), c.encode_to_vec());
             refused(
                 &s,
                 &format!("InstallationClient {id}: "),
