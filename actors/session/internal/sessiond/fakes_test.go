@@ -98,7 +98,7 @@ type fakeStore struct {
 // fakeCaller is the actor the fake store serves: store@ judges every call by the rules of the registry for its caller.
 const fakeCaller = "session"
 
-// checkAddress is store@'s judgement of an address (actors/store/src/service.rs, kind_and_tenant), taken from the generated
+// checkAddress is store@'s judgement of an address (the state block's kind_and_tenant, which store@ hosts; ADR 0066), taken from the generated
 // registry and not written by hand: the kind must exist, a boundary-scoped kind has no tenant, a tenant-scoped one has a
 // real tenant (not empty and not `-`). The caller must also hold the verb on the kind by the registry's rules.
 func checkAddress(a *typev2alpha1.Address, verb string) (registry.Kind, error) {

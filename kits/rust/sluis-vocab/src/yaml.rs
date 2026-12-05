@@ -1,7 +1,7 @@
 //! A reader for the YAML of the grant vocabulary, over `saphyr-parser`.
 //!
-//! store@ has already read the document under the strict profile of
-//! docs/reference/bootstrap-file.md "Format" before it served it. This reader repeats the rules
+//! store@ has already checked the document with this reader before it served it (its config-set hook,
+//! actors/store/src/config/rules.rs; ADR 0066). This reader holds the rules
 //! that matter to what `policy` does with the data (one document, no anchor, alias, tag, merge
 //! key or duplicate key), so that a document that reaches `policy` another way is read the same.
 //! An error names a place, never a value, because the parser's own messages can print the source.

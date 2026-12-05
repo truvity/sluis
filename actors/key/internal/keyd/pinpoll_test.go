@@ -15,8 +15,8 @@ import (
 // test clock by the wait and counts it, so an hour takes milliseconds and no test sleeps.
 //
 // An audit fact that a lookup costs is counted on the fake store, which counts the Gets that find no item
-// (fakeStore.absent). Each such Get is a refusal, and ADR 0005 says store@ audits every refusal; actors/store/src/service.rs
-// (refuse_event) does it for the verb "get" as for any other. Before this change one pass with a request that this
+// (fakeStore.absent). Each such Get is a refusal, and ADR 0005 says store@ audits every refusal; its events hook
+// (actors/store/src/host.rs, AuditEvents) does it for the verb "get" as for any other. Before this change one pass with a request that this
 // node could not answer made seven of them: one Get of the answer (PinRelease) and, for the node's own keys and then for the
 // peer's, three Gets each of KeyRevocation (selfRevoked and peerRevoked), none of which was revoked. Those are the
 // seven failure records within about 110 ms that a board wrote at every pass.

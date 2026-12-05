@@ -1,5 +1,5 @@
 {
- "description": "Test vectors of the Boundary payload (docs/reference/signed-config.md 'The payload'; the strict profile of docs/reference/bootstrap-file.md): the payload text, and either what both readers must read from it or the path that a refusal must contain. store@ (Rust, actors/store/tests/vectors.rs) and key@ (Go, actors/key/internal/keyd/boundary_vectors_test.go) read the same file: key@ takes the environment of the floor of the software key driver from the bytes it verified.",
+ "description": "Test vectors of the Boundary payload (docs/reference/signed-config.md 'The payload'; the strict profile of docs/reference/bootstrap-file.md): the payload text, and either what both readers must read from it or the path that a refusal must contain. key@ (Go, actors/key/internal/keyd/boundary_vectors_test.go) reads the file (store@ no longer runs it, since its reader is the state block's (ADR 0066)): key@ takes the environment of the floor of the software key driver from the bytes it verified.",
  "cases": [
   {
    "name": "the local Boundary source",
