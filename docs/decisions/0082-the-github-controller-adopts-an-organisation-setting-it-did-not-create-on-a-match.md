@@ -37,11 +37,15 @@ document. The design settled for this record drops it.
    controller did not write is adopted when its value, visibility and repositories equal the document's. A security
    configuration is adopted when its settings and its attachment equal the document's. Adoption writes nothing to
    GitHub. It adds the name to the record, so from the next pass the name is managed as if the controller had created
-   it. When any field differs, the name is not adopted and the row says which fields differ.
+   it. When any field differs, the name is not adopted and the row says which fields differ. Selected repositories are
+   compared as a set of repository ids, order-free, after the document's repository names are resolved in the same
+   pass. So a different order is not a difference, and a repository renamed between the document's render and the pass
+   is compared by its id and not by a stale name.
 3. **D3. A secret is adopted only with `adopt: overwrite`.** A secret's value cannot be read, so a match cannot be
    shown. The secret declaration gains one optional field, `adopt`, whose only value is `overwrite`. With it, a secret
    GitHub holds and the controller did not write is adopted: the next `enforce` pass writes the document's value over
-   GitHub's and records the name. `report` mode shows `would adopt: overwrite` first. Without the field the secret stays
+   GitHub's and records the name. The value written is the one the declaration's `parameter` resolves to in the
+   organisation's own store. The declaration never carries a value. `report` mode shows `would adopt: overwrite` first. Without the field the secret stays
    held, as `adopt held: cannot compare a secret`. The field is on secret declarations only.
 4. **D4. One row per declared setting.** Every pass emits one row for each setting the document declares, with a state
    and a reason, in the service log and in the console's organisation settings view.
@@ -89,6 +93,8 @@ document. The design settled for this record drops it.
   its released fixture.
 - The report's `settings` object gains the rows and the held count. A console that does not know them ignores them.
 - The guide for moving an organisation to `enforce` changes: an existing setting no longer needs deleting first.
+- A writer outside sluis that set a name before adoption, such as an interim script, must stop writing that name once
+  its row says `adopted`. Two writers on one managed name undo each other's changes at every pass.
 
 ## Known limits
 
