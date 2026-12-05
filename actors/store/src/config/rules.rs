@@ -16,10 +16,12 @@
 //! A refusal names the kind, the item, the path and the rule, never a value.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use atoom_blocks_state::address::valid_part;
 use atoom_blocks_state::hooks::{ConfigSet, Snapshot};
+use atoom_blocks_state::secret::secret_name;
 use buffa::Message;
 use buffa_types::google::protobuf::Duration as PbDuration;
 use sluis_proto::sluis::config::v2alpha1 as pb;
@@ -87,9 +89,50 @@ impl View for BTreeMap<String, BTreeMap<String, Vec<u8>>> {
     }
 }
 
+/// The config kinds whose items have a secret, and the secret kind of each: the secret of the item `id` is the secret kind's item
+/// `id`, read from the secret source as `<segment>--<id>` (atoom 0032, [`secret_name`]).
+const SECRET_OF: [(&str, &str); 2] = [
+    ("InstallationClient", "InstallationClientSecret"),
+    ("Upstream", "UpstreamSecret"),
+];
+
+/// The ids of the items of [`SECRET_OF`] in the config set the block serves, by the segment of the secret kind: a secret is read only
+/// for an item the set declares, as store@ of v2.0.0-alpha.1 answered. [`SetRules`] records them when it passes a set, and the block
+/// serves the set it passed (a reload that passes is swapped in, or is the same documents).
+#[derive(Clone, Debug, Default)]
+pub struct Declared(Arc<RwLock<BTreeMap<&'static str, BTreeSet<String>>>>);
+
+impl Declared {
+    /// Whether the set declares the item whose secret is `id` of the secret kind of `segment`; None for a secret kind that belongs
+    /// to no config item, which this rule does not cover.
+    #[must_use]
+    pub fn holds(&self, segment: &str, id: &str) -> Option<bool> {
+        SECRET_OF
+            .iter()
+            .find(|(_, s)| self::segment(s) == segment)?;
+        let held = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        Some(held.get(segment).is_some_and(|ids| ids.contains(id)))
+    }
+
+    fn record(&self, v: &dyn View) {
+        let now = SECRET_OF
+            .iter()
+            .map(|(kind, secret)| {
+                let ids = listed(v, kind)
+                    .into_iter()
+                    .map(|(id, _)| id.to_owned())
+                    .collect();
+                (segment(secret), ids)
+            })
+            .collect();
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = now;
+    }
+}
+
 /// store@'s rules of a config set (the hook of the block).
 pub struct SetRules {
     boundary: String,
+    declared: Option<Declared>,
 }
 
 impl SetRules {
@@ -98,13 +141,32 @@ impl SetRules {
     pub fn new(boundary: impl Into<String>) -> Self {
         Self {
             boundary: boundary.into(),
+            declared: None,
         }
+    }
+
+    /// Records in `declared` the items of every set that passes, for the rule of the secret reads ([`Declared`]).
+    #[must_use]
+    pub fn recording(mut self, declared: Declared) -> Self {
+        self.declared = Some(declared);
+        self
+    }
+}
+
+impl SetRules {
+    /// The hook on a view of the set: [`check`], and the items recorded when it passes.
+    fn check_and_record(&self, v: &dyn View) -> Result<(), String> {
+        check(&self.boundary, v)?;
+        if let Some(d) = &self.declared {
+            d.record(v);
+        }
+        Ok(())
     }
 }
 
 impl ConfigSet for SetRules {
     fn check(&self, s: &Snapshot) -> Result<(), String> {
-        check(&self.boundary, s)
+        self.check_and_record(s)
     }
 }
 
@@ -244,8 +306,14 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
         "AuditLog" => decode::<pb::AuditLog>(bytes).map(|_| ()),
         "AuditCatalogue" => audit_catalogue(&decode(bytes)?),
         "ExchangeTrust" => exchange_trust(&decode(bytes)?),
-        "Upstream" => upstream(id, &decode(bytes)?),
-        "InstallationClient" => installation_client(id, &decode(bytes)?),
+        "Upstream" => {
+            names_a_secret(kind, id)?;
+            upstream(id, &decode(bytes)?)
+        }
+        "InstallationClient" => {
+            names_a_secret(kind, id)?;
+            installation_client(id, &decode(bytes)?)
+        }
         "FrontHost" => front_host(&decode(bytes)?),
         "SignInMethods" => sign_in_methods(&decode(bytes)?),
         "RateBound" => rate_bound(&decode(bytes)?),
@@ -259,6 +327,28 @@ fn item(kind: &str, id: &str, bytes: &[u8]) -> F {
             .or_else(|e| no("", format!("is not a vocabulary policy reads: {e}"))),
         _ => Ok(()),
     }
+}
+
+/// The id of an item of [`SECRET_OF`] must name its secret: the block reads the secret as `<segment>--<id>` and refuses any id that
+/// does not make a source name ([`secret_name`]), so an item with such an id would load and every read of its secret would fail.
+/// The longest id is the block's own bound, found from it rather than written here.
+fn names_a_secret(kind: &str, id: &str) -> F {
+    let Some((_, secret)) = SECRET_OF.iter().find(|(k, _)| *k == kind) else {
+        return Ok(());
+    };
+    let seg = segment(secret);
+    if secret_name(seg, id).is_some() {
+        return Ok(());
+    }
+    let max = (1..=256)
+        .take_while(|n| secret_name(seg, &"a".repeat(*n)).is_some())
+        .count();
+    no(
+        "",
+        format!(
+            "the id cannot name its secret ({seg}--<id>): lower-case words of letters and digits joined by single hyphens, starting with a letter, at most {max} characters"
+        ),
+    )
 }
 
 /// The length of a duration that is above zero.
@@ -1762,6 +1852,103 @@ mod tests {
 
     fn client(f: impl FnOnce(&mut pb::InstallationClient)) -> Set {
         with("InstallationClient", "example-app", f)
+    }
+
+    /// The local set with a copy of the item `from` of a keyed kind under the id `id`, named by it.
+    fn copied<M: Message>(
+        kind: &str,
+        from: &str,
+        id: &str,
+        name: impl FnOnce(&mut M, &str),
+    ) -> Set {
+        let mut s = local();
+        let mut m = M::decode_from_slice(&s[segment(kind)][from]).unwrap();
+        name(&mut m, id);
+        s.get_mut(segment(kind))
+            .unwrap()
+            .insert(id.to_owned(), m.encode_to_vec());
+        s
+    }
+
+    /// The id of a client or an upstream makes the source name of its secret, `<segment>--<id>`, or the item is refused: the block
+    /// would load it and refuse every read of its secret. The longest id is the block's bound less the segment and `--`.
+    #[test]
+    fn an_id_that_cannot_name_its_secret_is_refused() {
+        let client = |id: &str| {
+            copied(
+                "InstallationClient",
+                "example-app",
+                id,
+                |c: &mut pb::InstallationClient, id| {
+                    c.id = id.into();
+                },
+            )
+        };
+        let upstream = |id: &str| {
+            copied("Upstream", "workforce", id, |u: &mut pb::Upstream, id| {
+                u.name = id.into();
+            })
+        };
+        passes(&client(&"a".repeat(35)));
+        passes(&client("app-1"));
+        passes(&upstream(&"a".repeat(46)));
+        for id in ["app_1", "1app", "a--b", "app-", "app.1", &"a".repeat(36)] {
+            let e = refused(
+                &client(id),
+                &format!("InstallationClient {id}: "),
+                "the id cannot name its secret (installation-client-secret--<id>)",
+            );
+            assert!(e.ends_with("at most 35 characters"), "{e}");
+        }
+        for id in ["work_force", &"a".repeat(47)] {
+            let e = refused(
+                &upstream(id),
+                &format!("Upstream {id}: "),
+                "the id cannot name its secret (upstream-secret--<id>)",
+            );
+            assert!(e.ends_with("at most 46 characters"), "{e}");
+        }
+    }
+
+    /// The ids of the clients and upstreams of a set that passes are recorded for the secret reads, and only those.
+    #[test]
+    fn a_set_that_passes_records_its_clients_and_upstreams() {
+        let d = Declared::default();
+        let rules = SetRules::new("dev").recording(d.clone());
+        assert_eq!(
+            d.holds("installation-client-secret", "example-app"),
+            Some(false)
+        );
+        let s = local();
+        rules.check_and_record(&s).unwrap();
+        assert_eq!(
+            d.holds("installation-client-secret", "example-app"),
+            Some(true)
+        );
+        assert_eq!(
+            d.holds("installation-client-secret", "removed"),
+            Some(false)
+        );
+        assert_eq!(d.holds("upstream-secret", "workforce"), Some(true));
+        // A secret kind of no config item is not this rule's.
+        assert_eq!(d.holds("slack-app-secret", "workforce"), None);
+        // A set that is refused records nothing.
+        let mut bad = local();
+        bad.get_mut("installation-client").unwrap().clear();
+        bad.get_mut("upstream").unwrap().clear();
+        edit(
+            &mut bad,
+            "TokenLifetime",
+            SINGLETON_ID,
+            |t: &mut pb::TokenLifetime| {
+                t.access_token = secs(7200);
+            },
+        );
+        assert!(rules.check_and_record(&bad).is_err());
+        assert_eq!(
+            d.holds("installation-client-secret", "example-app"),
+            Some(true)
+        );
     }
 
     #[test]

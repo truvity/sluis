@@ -315,23 +315,27 @@ const SECRET: &[u8] = b"a raw secret \x00\xff";
 #[tokio::test]
 async fn the_bridge_wraps_the_raw_values_of_the_block_into_sluis_messages() {
     let f = F::with(|p| {
-        p.secrets.put("installation-client-secret--app", SECRET);
+        p.secrets
+            .put("installation-client-secret--example-app", SECRET);
         p.secrets.put("upstream-secret--workforce", SECRET);
     })
     .await;
 
     f.as_("session");
-    let raw = state_get(&f, "installation-client-secret", "", "app")
+    let raw = state_get(&f, "installation-client-secret", "", "example-app")
         .await
         .unwrap();
     assert_eq!(raw.value, SECRET);
     let item = f
-        .get("installation-client-secret", "", "app")
+        .get("installation-client-secret", "", "example-app")
         .await
         .unwrap()
         .item;
     let s = pb::InstallationClientSecret::decode_from_slice(&item.value).unwrap();
-    assert_eq!((s.client.as_str(), s.secret.as_slice()), ("app", SECRET));
+    assert_eq!(
+        (s.client.as_str(), s.secret.as_slice()),
+        ("example-app", SECRET)
+    );
     assert_eq!(item.version, raw.version);
 
     f.as_("adapter-upstream-oidc");

@@ -1773,10 +1773,10 @@ async fn a_self_scoped_config_kind_is_read_under_the_callers_name_only() {
 /// A secret that no audit fact, log line or refusal may repeat.
 const CLIENT_SECRET: &[u8] = b"s3cret-with-%20-and-+-and-spaces ok";
 
-/// The secret source of the client `app`, by its derived name.
+/// The secret source of the client `example-app` of the local installation, by its derived name.
 fn with_app_secret(p: &Parts) {
     p.secrets
-        .put("installation-client-secret--app", CLIENT_SECRET);
+        .put("installation-client-secret--example-app", CLIENT_SECRET);
 }
 
 /// verifies: REQ-ISO-106
@@ -1797,7 +1797,7 @@ async fn the_upstream_secret_is_served_to_its_one_reader_by_its_derived_name() {
         *f.secrets.names.lock().unwrap(),
         ["upstream-secret--workforce"]
     );
-    // An upstream the source holds no secret for is absent: the source says so for its derived name.
+    // An upstream the config set does not declare is absent, and the source is not asked.
     refused(
         f.get("upstream-secret", "", "nobody").await,
         ErrorCode::NotFound,
@@ -1850,20 +1850,20 @@ async fn a_listed_reader_gets_the_secret_of_a_client_by_its_derived_name() {
     for reader in ["session", "exchange"] {
         f.as_(reader);
         let r = f
-            .get("installation-client-secret", "", "app")
+            .get("installation-client-secret", "", "example-app")
             .await
             .unwrap();
         let s = decode_secret(&r);
         assert_eq!(
             (s.client.as_str(), s.secret.as_slice()),
-            ("app", CLIENT_SECRET),
+            ("example-app", CLIENT_SECRET),
             "{reader}"
         );
         assert!(r.item.as_option().unwrap().version > 0);
     }
     assert_eq!(
         f.secrets.names.lock().unwrap()[0],
-        "installation-client-secret--app"
+        "installation-client-secret--example-app"
     );
 }
 
@@ -1875,7 +1875,7 @@ async fn a_caller_that_is_not_a_listed_reader_gets_no_secret_and_the_source_is_n
     for caller in ["ssh-ca", "policy", "signer", "adapter-upstream-oidc"] {
         f.as_(caller);
         refused(
-            f.get("installation-client-secret", "", "app").await,
+            f.get("installation-client-secret", "", "example-app").await,
             ErrorCode::PermissionDenied,
             "rule",
         );
@@ -1894,7 +1894,7 @@ async fn the_secret_is_fetched_on_first_use_held_and_an_unchanged_get_carries_no
         "nothing is fetched before the first use"
     );
     let v = f
-        .get("installation-client-secret", "", "app")
+        .get("installation-client-secret", "", "example-app")
         .await
         .unwrap()
         .item
@@ -1905,14 +1905,14 @@ async fn the_secret_is_fetched_on_first_use_held_and_an_unchanged_get_carries_no
     // The source no longer holds it: the answer comes from memory.
     f.secrets.items.lock().unwrap().clear();
     let again = f
-        .get("installation-client-secret", "", "app")
+        .get("installation-client-secret", "", "example-app")
         .await
         .unwrap();
     assert_eq!(decode_secret(&again).secret, CLIENT_SECRET);
     assert_eq!(f.secrets.reads.load(Ordering::SeqCst), 1);
     let r = f
         .get_req(GetRequest {
-            address: addr("installation-client-secret", "", "app").into(),
+            address: addr("installation-client-secret", "", "example-app").into(),
             if_none_match: v,
             ..GetRequest::default()
         })
@@ -1922,13 +1922,19 @@ async fn the_secret_is_fetched_on_first_use_held_and_an_unchanged_get_carries_no
 }
 
 /// verifies: REQ-DATA-018
-/// A client's secret is read by its derived name from the source: a client the source holds no secret for, whether the
-/// config declares the client or not, is absent, one answer.
+/// A client's secret is read by its derived name from the source, and only for a client the config set declares: a declared
+/// client the source holds no secret for is absent, and a client the set does not declare is absent without the source being
+/// asked, even when the source still holds its secret (a client removed from the config). One answer for both.
 #[tokio::test]
-async fn a_client_the_source_holds_no_secret_for_has_none() {
-    let f = F::with(with_app_secret).await;
+async fn a_client_the_source_holds_no_secret_for_or_the_set_does_not_declare_has_none() {
+    let f = F::with(|p| {
+        with_app_secret(p);
+        p.secrets
+            .put("installation-client-secret--removed", CLIENT_SECRET);
+    })
+    .await;
     f.as_("session");
-    for id in ["nobody", "sluis-cli", "ghost"] {
+    for id in ["sluis-cli", "removed", "nobody"] {
         refused(
             f.get("installation-client-secret", "", id).await,
             ErrorCode::NotFound,
@@ -1937,12 +1943,16 @@ async fn a_client_the_source_holds_no_secret_for_has_none() {
     }
     assert_eq!(
         *f.secrets.names.lock().unwrap(),
-        [
-            "installation-client-secret--nobody",
-            "installation-client-secret--sluis-cli",
-            "installation-client-secret--ghost"
-        ]
+        ["installation-client-secret--sluis-cli"]
     );
+    // The same for an upstream.
+    f.as_("adapter-upstream-oidc");
+    refused(
+        f.get("upstream-secret", "", "removed").await,
+        ErrorCode::NotFound,
+        "absent",
+    );
+    assert_eq!(f.secrets.reads.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]
@@ -1951,7 +1961,7 @@ async fn a_secret_source_that_does_not_answer_fails_closed() {
     f.secrets.down.store(true, Ordering::SeqCst);
     f.as_("exchange");
     refused(
-        f.get("installation-client-secret", "", "app").await,
+        f.get("installation-client-secret", "", "example-app").await,
         ErrorCode::Unavailable,
         "engine",
     );
@@ -1964,27 +1974,27 @@ async fn no_audit_fact_and_no_refusal_carries_the_secret() {
     let f = F::with(|p| {
         with_app_secret(p);
         p.secrets
-            .put("installation-client-secret--other", CLIENT_SECRET);
+            .put("installation-client-secret--sluis-cli", CLIENT_SECRET);
     })
     .await;
     // A listed reader whose read reaches the source, and succeeds.
     f.as_("session");
-    f.get("installation-client-secret", "", "app")
+    f.get("installation-client-secret", "", "example-app")
         .await
         .unwrap();
-    // Listed readers whose reads reach the source and fail: the source is down, and the secret is missing. The secret of
-    // another client is in the source all the time.
+    // Listed readers whose reads reach the source and fail: the source is down, and the secret of a declared client is missing.
+    // The secret of another declared client is in the source all the time.
     let touched = f.secrets.reads.load(Ordering::SeqCst);
     let mut errors = Vec::new();
     f.secrets.down.store(true, Ordering::SeqCst);
     errors.push(
-        f.get("installation-client-secret", "", "other")
+        f.get("installation-client-secret", "", "sluis-cli")
             .await
             .unwrap_err(),
     );
     f.secrets.down.store(false, Ordering::SeqCst);
     errors.push(
-        f.get("installation-client-secret", "", "ghost")
+        f.get("installation-client-secret", "", "oidf-suite")
             .await
             .unwrap_err(),
     );
