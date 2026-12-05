@@ -21,7 +21,7 @@
 # added, never removed or retyped, and a new member is optional.
 #
 # To add an action: add its row and an example below, run `just audit-gen` and commit what it makes, add the name to
-# the AuditCatalogue of the local installation (tests/installations/local/config/audit-catalogue.yaml), and, for a new
+# the AuditCatalogue of the local installation (tests/installations/local/config/audit-catalogue.json), and, for a new
 # actor, to `goActors` or `rustActors` in tests/auditcatalogue. `go test ./tests/auditcatalogue` then checks the table, the
 # catalogue and the source of the actors against each other, both ways.
 #

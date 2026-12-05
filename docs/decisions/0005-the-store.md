@@ -30,7 +30,7 @@ These are the block's, described and tested there. This record does not restate 
 - Signed-config loading: the document format and its checks, the snapshot, freshness at a cold start, a failed reload and the format of the bootstrap file.
 - The durability that a store driver declares, `strict` or `lossy` ([atoom 0012](https://github.com/truvity/atoom/blob/master/docs/decisions/0012-store-durability.md)).
 
-The block is planned in atoom's [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md). Until it moves, store@ implements these mechanics in `actors/store` and the pages [Store API](/reference/store-api/), [Signed config](/reference/signed-config/) and [Bootstrap file](/reference/bootstrap-file/) describe what it does.
+The block is atoom's [state block](https://github.com/truvity/atoom/blob/master/blocks/state/docs/state-block.md). Built: store@ links it in process and starts one instance for its boundary, and its own copies of these mechanics are deleted ([0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/), step S3). The pages [Store API](/reference/store-api/), [Signed config](/reference/signed-config/) and [Bootstrap file](/reference/bootstrap-file/) describe what sluis adds.
 
 ### The store API
 
@@ -170,5 +170,5 @@ Config reaches the store as signed documents, one per config kind, loaded as a w
 - Reloading the snapshot of a running store on every runtime: [#977](https://github.com/truvity/sluis/issues/977).
 - Who issues the certificate of the Raft port: [#1584](https://github.com/truvity/sluis/issues/1584).
 - The `postgres` driver, with the design of its change log and the kit run on it: [#1238](https://github.com/truvity/sluis/issues/1238).
-- Open: the `state` block moves into atoom at step B7 of its [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md). Its records take over the mechanics that this record only points to (watch and the resume point, leases, time to live, the loading of signed config); sluis's host change and its steps are [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/).
-- Open: whether sluis ever binds a `lossy` driver to a temp kind. It binds none today; the question waits for the durability field of atoom's store port ([atoom 0012](https://github.com/truvity/atoom/blob/master/docs/decisions/0012-store-durability.md)).
+- Open: the `state` block is in atoom (step B7 of its [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md)), and its records hold the mechanics that this record only points to (watch and the resume point, leases, time to live, the loading of signed config). store@ hosts it since step S3 of [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/); the steps that remain, the actors on atoom's clients and the retirement of `sluis.store.v2alpha1`, are 0066's.
+- Whether sluis ever binds a `lossy` driver to a temp kind: no, as [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/#what-sluis-needs-and-where-each-part-stands) decides with the durability field of atoom's store port ([atoom 0012](https://github.com/truvity/atoom/blob/master/docs/decisions/0012-store-durability.md)). Built: store@ asks its temp driver's `Capabilities` at start and refuses `lossy` (step S3).

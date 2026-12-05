@@ -62,11 +62,11 @@ Every sign-in and its client, every token exchange and its audience, every conse
 Names and keys are [illustrative](/integrations/#examples-are-illustrative).
 
 ```yaml
-# InstallationClient and its resources, config kinds (example)
+# InstallationClient and its resources, config kinds (example); the client's secret is the
+# InstallationClientSecret installation-client-secret--gitops-ui in the secret source
 clients:
   gitops-ui:
     kind: confidential
-    secret: client-gitops-ui   # the name of the credential in the secret source; the file never holds the value
     redirects: [https://deploy.example.org/auth/callback]
     requires: [platform-admin, platform-viewer]
     signing_alg: ES384

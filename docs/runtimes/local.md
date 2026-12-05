@@ -47,7 +47,7 @@ publishers:
 
 - **One rqlite node serves both engine ports,** the engine of the boards with a cluster of one ([0005](/decisions/0005-the-store/#engines)).
 - **The publisher pin is the trust anchor of config.** store@ verifies every config document against a pinned key before it parses it, and refuses any other. The committed file carries a test key that guards nothing; `local-up` makes a publisher key for the run, writes its pin into the copy the run uses and signs the documents with it ([0005](/decisions/0005-the-store/#configuration-loading)).
-- **A duration carries a unit** in every config document: one whole number and `s`, `m`, `h` or `d` ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)).
+- **A duration carries a unit** in the bootstrap file: one whole number and `s`, `m`, `h` or `d` ([0004](/decisions/0004-the-data-model/#schemas-are-protobuf)). A config document writes it in seconds, as the Protobuf JSON mapping does (`"900s"`; [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/)).
 
 ### Start the identity provider and the project
 
@@ -72,24 +72,30 @@ The keys are software keys. key@'s `software` driver refuses to start in a produ
 
 ### Check the configuration
 
-`sluis config check` validates the bootstrap file and the config documents the way store@ does at start: schema, every signature against the pinned publisher keys, the sequence, and the whole set against the registries ([the command](/reference/cli/)). The smoke of the command-line tool runs it, with `doctor`, `key status` and the other commands of the first version, against the running installation:
+`sluis config check` validates the bootstrap file and the config documents the way store@ does at start: every signature against the pinned publisher keys, the sequence, each item against its message, and the whole set against the registries ([the command](/reference/cli/#sluis-config-check-and-explain)). The documents are JSON in the Protobuf JSON mapping, one for every config kind, in `tests/installations/local/config/` ([Signed config](/reference/signed-config/#the-payload)). The smoke of the command-line tool runs it, with `doctor`, `key status` and the other commands of the first version, against the running installation:
 
 ```sh
 devbox run -- just local-cli-smoke
 ```
 
-Its `config check` step prints lines like these:
+Run by hand on the set the installation runs, with `--runtime bare-metal`, the command prints lines like these:
 
 ```text
-# Example output
-ok    bootstrap file: schema v1, publisher-1 matches its pin
-ok    config documents: every signature verifies against a pinned publisher key
-ok    snapshot: the set validates against the kind registry
-ok    drivers fit the runtime (bare-metal, 1 node)
-warn  audit: no witness; with no witness a compromised writer can get a rewritten checkpoint signed
+# Example output, shortened
+ok bootstrap
+ok installation config_source.driver
+ok installation secret_source.driver
+ok installation durable.driver
+ok installation temp.driver
+ok document Boundary
+ok document TrustAnchors
+ok document RegulatedParty
+ok document KeyPlan
+ok lock-mode AuditLog.default.lock_mode: none
+ok set
 ```
 
-The warning is expected: the local installation has no witness. A `fail` line exits 3.
+There is one `document` line for each of the 33 config kinds. A `fail` line exits 3.
 
 ### Trust the harness CA
 
@@ -234,7 +240,7 @@ SLUIS_LOCAL_IMAGES=release SLUIS_LOCAL_VERSION=2.0.0-alpha.1 devbox run -- just 
 
 - **The same services.** `compose.release.yaml` goes after `compose.yaml`, gives each service the release image that holds its executable (`ghcr.io/truvity/sluis/actor-store`, `driver-store-rqlite`, `vendor-rqlite` for the engine) and runs it at its install path, `/usr/libexec/sluis/actors/<name>` or `/usr/libexec/sluis/drivers/<owner>/<name>`. Uids, groups, mounts and commands are those of `compose.yaml`.
 - **By tag or by digest.** `SLUIS_LOCAL_VERSION` is the tag without the `v`. `SLUIS_RELEASE_IMAGES` names the `release-images.txt` of the release (a file or an `https` URL) and pins every image by digest, which reproduces a release exactly. `SLUIS_IMAGE_PREFIX` moves the namespace, for a registry mirror.
-- **The catalogue.** `SLUIS_RELEASE_CATALOGUE` names the `audit-catalogue.yaml` of the release (a file or an `https` URL). The harness signs it in place of the checkout's catalogue, which names release `0.0.0`, because audit's writer refuses the records of a release newer than its catalogue ([Releasing](/distribution/packages/#the-audit-catalogue-of-a-release)).
+- **The catalogue.** `SLUIS_RELEASE_CATALOGUE` names the `audit-catalogue.json` of the release (a file or an `https` URL). The harness signs it in place of the checkout's catalogue, which names release `0.0.0`, because audit's writer refuses the records of a release newer than its catalogue ([Releasing](/distribution/packages/#the-audit-catalogue-of-a-release)).
 - **The CLI.** Unpack `sluis` from the release archive before `local-up` and point `SLUIS_LOCAL_CLI` at it; the hand-off runs it.
 - **Proved when a change can affect the release.** The `release` job of CI builds the release as a tag would, starts this installation from its images by digest with nothing built, and runs both smokes ([Releasing](/distribution/packages/#releasing)).
 
