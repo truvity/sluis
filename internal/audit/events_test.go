@@ -197,6 +197,8 @@ func every() []*record.Record {
 		audit.GitHubOrgAppSwitched("example", "example-access-roster", "example-controller"),
 		audit.GitHubOrgSettingChanged("example", "variable", "EXAMPLE_REGION", "update", "enforce", audit.Succeeded()),
 		audit.GitHubOrgSettingChanged("example", "security_configuration", "baseline", "attach", "report", audit.Failed("held: the organisation has no repository shop")),
+		audit.GitHubOrgSettingAdopted("example", "variable", "EXAMPLE_REGION", "matched"),
+		audit.GitHubOrgSettingAdopted("example", "secret", "EXAMPLE_DEPLOY_KEY", "overwrite"),
 		audit.GitHubOrgSettingsRefused("example", "refused", "report", "owner-org-platform org.variables[CI_RUNNER_LABEL_X]: a platform variable"),
 	}
 }

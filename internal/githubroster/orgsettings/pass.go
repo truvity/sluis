@@ -106,6 +106,8 @@ func Pass(ctx context.Context, in PassInput) status.Settings {
 
 	out.Document = status.Document{Outcome: status.DocumentApplied}
 	out.Changes = result.Changes
+	out.Rows = result.Rows
+	out.Held = result.Held
 	out.Managed = result.Managed
 
 	return out

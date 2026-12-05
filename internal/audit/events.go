@@ -1073,6 +1073,17 @@ func GitHubOrgSettingChanged(org, kind, name, action, mode string, o Outcome) *r
 		data{"kind": kind, "name": name, "action": action, "mode": mode})
 }
 
+// GitHubOrgSettingAdopted is a GitHub organisation's setting the controller did
+// not create, taken into its record in enforce mode (ADR 0082): kind is
+// `variable`, `secret` or `security_configuration`, and how is `matched` (it
+// equalled the document's, and nothing was written to GitHub) or `overwrite` (a
+// secret, written over with the document's value). The record names the setting
+// and never carries a value.
+func GitHubOrgSettingAdopted(org, kind, name, how string) *record.Record {
+	return build("roster.github_org_setting.adopted", System(), Succeeded(), nil, []*record.Target{targetOrg(org)},
+		data{"kind": kind, "name": name, "how": how})
+}
+
 // GitHubOrgSettingsRefused is an organisation's settings document not applied:
 // outcome is `unreadable`, `refused` or `failed`, and reason says why.
 func GitHubOrgSettingsRefused(org, outcome, mode, reason string) *record.Record {

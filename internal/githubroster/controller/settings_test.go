@@ -645,39 +645,10 @@ func TestTheManagedRecordSurvivesARestart(t *testing.T) {
 	}
 }
 
-// A setting the document names and GitHub already holds the same way is not
-// written, and so is not the controller's to remove.
-func TestAnIdenticalExistingSettingIsNotAdopted(t *testing.T) {
-	r := newSettingsRig(t, settingsConfig(orgconfig.ModeEnforce), `
-org:
-  variables:
-    GLOBEX_REGION: {value: eu-west-1, visibility: all}
-    GLOBEX_OTHER: {value: x, visibility: all}
-`)
-	r.github.SetVariable("GLOBEX_REGION", githubfake.Variable{Value: "eu-west-1", Visibility: "all"})
-	r.pass()
-
-	for _, did := range r.settingActions() {
-		if strings.Contains(did, "GLOBEX_REGION") {
-			t.Errorf("an identical setting was written: %q", did)
-		}
-	}
-
-	if slices.Contains(r.settings(t).Managed.Variables, "GLOBEX_REGION") {
-		t.Error("an identical setting was recorded as the controller's")
-	}
-
-	r.account.SetDocument("org:\n  variables:\n    GLOBEX_OTHER: {value: x, visibility: all}\n")
-	r.pass()
-
-	if r.github.Variable("GLOBEX_REGION") == nil {
-		t.Error("a setting the controller never wrote was removed")
-	}
-}
-
-// A name GitHub holds that the controller did not write is never overwritten
-// or adopted: it is a conflict row, audited once, until somebody removes it on
-// GitHub. The installation's own variables are the one exception.
+// A name GitHub holds that the controller did not write and that differs from
+// the document is never overwritten or adopted: it is held, audited once, until
+// somebody makes GitHub or the document match (ADR 0082 adopts it then). The
+// installation's own variables are the one exception.
 func TestASettingTheControllerDidNotCreateIsAConflictAndNeverWritten(t *testing.T) {
 	r := newSettingsRig(t, settingsConfig(orgconfig.ModeEnforce), settingsDocument)
 	r.github.SetVariable("GLOBEX_REGION", githubfake.Variable{Value: "theirs", Visibility: "private"})

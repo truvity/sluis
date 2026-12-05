@@ -148,6 +148,12 @@ func TestCheckOrg_Refuses(t *testing.T) {
 			},
 			tenant.OwnerOrg, "org.secrets[ACME_KEY].parameter",
 		},
+		"a secret that adopts by anything but overwrite": {
+			func(s *tenant.OrgSection) {
+				s.Secrets["ACME_KEY"] = tenant.OrgSecret{Parameter: "/acme/sluis/credentials/key", Visibility: "all", Adopt: "merge"}
+			},
+			tenant.OwnerOrg, "org.secrets[ACME_KEY].adopt",
+		},
 		"a secret with no parameter": {
 			func(s *tenant.OrgSection) { s.Secrets["ACME_KEY"] = tenant.OrgSecret{Visibility: "all"} },
 			tenant.OwnerOrg, "org.secrets[ACME_KEY].parameter",

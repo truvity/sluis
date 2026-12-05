@@ -139,6 +139,18 @@ func (o *Org) Archive(name string) {
 	}
 }
 
+// Rename gives a repository another name and keeps its id, as GitHub does.
+func (o *Org) Rename(name, to string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	for i := range o.settings.Repositories {
+		if o.settings.Repositories[i].Name == name {
+			o.settings.Repositories[i].Name = to
+		}
+	}
+}
+
 // RepositoryID is a repository's id, or 0.
 func (o *Org) RepositoryID(name string) int64 {
 	o.mu.Lock()

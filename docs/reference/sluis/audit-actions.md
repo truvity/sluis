@@ -12,7 +12,7 @@ The actions sluis records, from the catalogue [`internal/audit/catalogue/roster.
 
 <!-- generated: audit-actions -->
 
-Catalogue version 1.27.0, 109 actions.
+Catalogue version 1.28.0, 110 actions.
 
 | Action | Operation | Targets | Delivery | Summary |
 |---|---|---|---|---|
@@ -62,6 +62,7 @@ Catalogue version 1.27.0, 109 actions.
 | `roster.github_org.app_switched` | modify | organisation | async | A GitHub organisation was moved to the GitHub App the installation declares for it, once that App was created under the organisation and installed there. |
 | `roster.github_org.disconnected` | remove | organisation | async | A GitHub organisation was disconnected. |
 | `roster.github_org_setting.changed` | modify | organisation | async | A GitHub organisation's Actions variable, Actions secret or code security configuration was changed by the controller, or in report mode would be. It never carries a value. |
+| `roster.github_org_setting.adopted` | modify | organisation | async | A GitHub organisation's Actions variable, Actions secret or code security configuration that the controller did not create was adopted, so the controller manages it from now on. It never carries a value. |
 | `roster.github_org_settings.refused` | modify | organisation | async | A GitHub organisation's settings document was not applied (it could not be read, it failed its checks, or GitHub could not be read as a whole). The last good settings stay. |
 | `roster.github_removals.confirmed` | modify | organisation | async | An operator confirmed a set of removals the safety breaker had held. |
 | `roster.link_app.connected` | create | github_app | async | The App that links people's GitHub accounts was connected. |
