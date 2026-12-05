@@ -240,7 +240,7 @@ async fn a_batch_costs_one_open_of_the_grant() {
     assert_eq!(f.key.opens.load(Ordering::SeqCst), 1);
 }
 
-/// verifies: REQ-DATA-026
+/// verifies: REQ-DATA-026, REQ-DATA-049
 #[tokio::test]
 async fn one_operation_for_another_tenant_refuses_the_whole_batch() {
     let f = F::new().await;
@@ -464,7 +464,7 @@ async fn key_writes_its_wraps_without_a_grant_at_a_tenant_and_at_the_boundary() 
     );
 }
 
-/// verifies: REQ-DATA-020
+/// verifies: REQ-DATA-020, REQ-DATA-019
 #[tokio::test]
 async fn a_sealed_value_is_checked_for_its_envelope_and_never_opened() {
     let f = F::new().await;
@@ -504,6 +504,83 @@ async fn a_sealed_value_is_checked_for_its_envelope_and_never_opened() {
         exactly_34
     );
     assert_eq!(done.items[0].value, exactly_34);
+}
+
+/// verifies: REQ-DATA-019
+/// store@ holds no key that opens a stored value: of every data key purpose of both scopes and every operation, key@'s rules
+/// give store@ only `open` of the boundary's `grant` key, and `unwrap` of the archive key for a restore. What it keeps is the
+/// writer's bytes as they were (`a_sealed_value_is_checked_for_its_envelope_and_never_opened`).
+#[test]
+fn store_holds_no_key_that_opens_a_stored_value() {
+    use sluis_registry::{KeyScope, key_allows};
+    let ops = [
+        "seal",
+        "open",
+        "sign",
+        "mac",
+        "public-key",
+        "wrap",
+        "unwrap",
+    ];
+    for scope in [KeyScope::Tenant, KeyScope::Boundary] {
+        for purpose in [
+            "data",
+            "pseudonym",
+            "evidence",
+            "chain",
+            "credential",
+            "cookie",
+            "mac",
+            "grant",
+        ] {
+            for op in ops {
+                let may = scope == KeyScope::Boundary && purpose == "grant" && op == "open";
+                assert_eq!(
+                    key_allows("store", scope, purpose, op),
+                    may,
+                    "store {scope:?} {purpose} {op}"
+                );
+            }
+        }
+    }
+    assert!(key_allows(
+        "store",
+        KeyScope::Boundary,
+        "backup-archive",
+        "unwrap"
+    ));
+}
+
+/// verifies: REQ-DATA-106
+/// A watch is judged as a read: a caller with no watch rule on a watched kind is refused with `rule` before anything is
+/// delivered, and the refusal is an audit fact; the caller with the rule watches the same kind.
+#[tokio::test]
+async fn a_watch_is_refused_like_a_read() {
+    let f = F::new().await;
+    let kind = "data-key-wrap";
+    assert!(sluis_registry::store_allows("key", kind, "watch"));
+    let callers: Vec<_> = sluis_registry::callers_of("store")
+        .iter()
+        .filter(|c| !sluis_registry::store_allows(c, kind, "watch"))
+        .collect();
+    assert!(callers.len() > 3, "callers without the rule: {callers:?}");
+    for &&caller in &callers {
+        f.as_(caller);
+        let e = f
+            .watch(kind, "acme")
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("{caller} watched {kind} with no rule"));
+        assert_eq!(
+            (e.code, reason(&e)),
+            (ErrorCode::PermissionDenied, "rule".to_owned()),
+            "{caller}"
+        );
+    }
+    let facts = facts_of(&f.audit(), "store.refused");
+    assert_eq!(facts.len(), callers.len(), "{facts:?}");
+    f.as_("key");
+    assert!(f.watch(kind, "acme").await.is_ok());
 }
 
 /// A StaffPasskey is sealed under the tenant's credential key and under no other, and no other kind is sealed under it
@@ -560,7 +637,7 @@ async fn an_unmapped_plain_kind_passes_its_bytes() {
     );
 }
 
-/// verifies: REQ-DATA-097
+/// verifies: REQ-DATA-097, REQ-DATA-050, REQ-DATA-063
 #[tokio::test]
 async fn a_leases_version_only_grows_and_a_stale_holder_loses() {
     let f = F::new().await;
@@ -1178,7 +1255,7 @@ async fn every_caller_is_refused_every_write(
     n
 }
 
-/// verifies: REQ-DATA-015
+/// verifies: REQ-DATA-015, REQ-DATA-049
 /// No actor creates, updates, deletes or applies any config kind or any secret kind: all of them, all callers of store@,
 /// all four write verbs. A batch that mixes one such write with a good write is refused whole. The permission of the
 /// store@ unit on its sources (the second line of the row) needs the serverless installation and is not proved here.
@@ -1374,7 +1451,7 @@ async fn the_boundary_and_the_caller_never_come_from_a_field_of_the_request() {
     );
 }
 
-/// verifies: REQ-DATA-064
+/// verifies: REQ-DATA-064, REQ-DATA-063
 /// A lease is created once and then taken over by a conditional update at the version its holder read; its TTL is the kind's,
 /// 30 s by default and 10 min at most. The block keeps that expiry in the store as it does for every temp kind (store@ before
 /// ADR 0066 kept none for a lease, and kept a lease that ran out until an update took it over).
@@ -1943,7 +2020,7 @@ async fn no_audit_fact_and_no_refusal_carries_the_secret() {
     );
 }
 
-/// verifies: REQ-DATA-052
+/// verifies: REQ-DATA-052, REQ-DATA-050
 #[tokio::test]
 async fn every_refusal_is_an_audit_fact_whatever_its_code() {
     let f = F::new().await;

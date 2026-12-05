@@ -623,6 +623,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [776]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a value of 2h is refused with the path of the field"}
   - id: REQ-TOKEN-039
@@ -803,7 +804,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [786, 1817]
-    tests: [actors/store/tests/validate.rs]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "an ID token of 61 minutes, a session of 25 hours, an idle limit or a token above the session are refused with the field path; the maxima and tokens as long as the session are accepted"}
   - id: REQ-TOKEN-051

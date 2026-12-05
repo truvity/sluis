@@ -269,8 +269,7 @@ requirements:
     standards:
       - {id: ST-96, section: "2020-12", depth: Partial}
     issues: [1121, 837, 1419]
-    tests:
-      - actors/store/tests/validate.rs
+    tests: [actors/store/tests/audit_log_lock.rs]
     verification:
       - {kind: integration-test, ref: "config-check lock-mode report test"}
   - id: REQ-AUDIT-009

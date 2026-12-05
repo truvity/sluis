@@ -16,7 +16,8 @@ import (
 
 // The tables of kits/conformance/token/client-vectors.json that session is held to: how a client's declaration decides what
 // an authorization request needs ("authorize"), which redirect_uri it may present ("redirects"), and what the token endpoint
-// asks of the verifier ("token"). actors/store reads the same file for the loader ("config"), so the two sides cannot drift.
+// asks of the verifier ("token"). The loader's table ("config") was read by store@'s YAML loader, which left with ADR 0066 S3:
+// the client's message and store@'s rules of a set hold those rules now (actors/store/tests/validate.rs, config/rules.rs).
 
 type clientSetup struct {
 	Kind       string `json:"kind"`

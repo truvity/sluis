@@ -630,7 +630,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [1106]
-    tests: [actors/store/tests/config.rs, cli/sluis/configcheck_test.go]
+    tests: [cli/sluis/configcheck_test.go, actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "TestConfigCheckRefusesASubjectClaimThatChangesForAPerson: sluis config check, with the store executable, refuses each of the four claims with the kind and the path of the field"}
   - id: REQ-SUBJ-045

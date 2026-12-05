@@ -232,7 +232,7 @@ fn load_dir_gives_the_documents_of_a_set_that_passes() {
     );
 }
 
-/// verifies: REQ-DATA-090
+/// verifies: REQ-DATA-090, REQ-DATA-077
 /// Each class of rule fails with its kind and its rule, and exits 3.
 #[test]
 fn each_class_of_rule_fails_with_its_kind_and_rule() {
@@ -302,6 +302,67 @@ fn no_value_of_a_document_is_printed() {
     assert!(text.contains("fail document TokenLifetime: "), "{text}");
     assert!(text.contains("fail document AuditLog: "), "{text}");
     assert!(!text.contains(marker), "a value was printed: {text}");
+}
+
+/// verifies: REQ-CLIENT-005, REQ-CLIENT-046, REQ-CLIENT-048, REQ-AUTHN-062
+/// A client is held to its message (proto/sluis/config/v2alpha1/config.proto), whose rules the block applies to every item it
+/// reads: a kind outside the closed set, none or more than one, an ID token algorithm other than ES384 and RS256, a groups
+/// delimiter that is not one to eight printable characters outside the letters, digits, `-`, `_`, `:`, a quote and a comma,
+/// and a front-channel logout or login-initiation address (flows sluis does not serve, so the message has no field for them)
+/// each fail the document at the item, exit 3 and never print the value. The accepted values pass.
+#[test]
+fn a_client_outside_its_message_fails_its_document_at_the_item() {
+    const MARK: &str = "zq-marker-c1d5";
+    let refused: Vec<(&str, Value)> = vec![
+        ("kind", "other".into()),
+        ("kind", "Public".into()),
+        ("kind", "".into()),
+        ("kind", serde_json::json!(["public", "confidential"])),
+        ("signing_alg", "PS256".into()),
+        ("signing_alg", "ES256".into()),
+        ("signing_alg", "es384".into()),
+        ("groups_delimiter", "a".into()),
+        ("groups_delimiter", ":".into()),
+        ("groups_delimiter", ",".into()),
+        ("groups_delimiter", "\"".into()),
+        ("groups_delimiter", "_".into()),
+        ("groups_delimiter", "/////////".into()),
+        (
+            "frontchannel_logout_uri",
+            format!("https://{MARK}.local.test/logout").into(),
+        ),
+        (
+            "initiate_login_uri",
+            format!("https://{MARK}.local.test/login").into(),
+        ),
+    ];
+    for (field, value) in refused {
+        let e = env();
+        let shown = value.to_string();
+        e.edit("installation-client", |v| v["example-app"][field] = value);
+        let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+        assert_eq!(code, Some(3), "{field} {shown}: {all}");
+        let f = failures(&checks);
+        assert_eq!(f.len(), 1, "{field} {shown}: {f:?}");
+        assert!(
+            f[0].starts_with("document InstallationClient: item \"example-app\""),
+            "{field} {shown}: {f:?}"
+        );
+        assert!(!all.contains(MARK), "{field}: a value was printed: {all}");
+    }
+    for (field, value) in [
+        ("signing_alg", "ES384"),
+        ("groups_delimiter", "/"),
+        ("groups_delimiter", "|~"),
+    ] {
+        let e = env();
+        e.edit("installation-client", |v| {
+            v["example-app"][field] = value.into();
+        });
+        let (code, checks, all) = run(&e.bootstrap(), e.docs.path());
+        assert_eq!(code, Some(0), "{field} {value}: {all}");
+        assert!(failures(&checks).is_empty(), "{field} {value}: {all}");
+    }
 }
 
 fn installation_checks(checks: &[Value]) -> Vec<(String, String)> {
@@ -471,6 +532,33 @@ fn explain_prints_durations_in_their_largest_unit_and_no_secret_reference() {
         assert!(!f["path"].as_str().unwrap().ends_with(".secret"), "{f}");
     }
     assert!(!all.contains("client-sluis-cli") && !all.contains("upstream-workforce"));
+}
+
+/// verifies: REQ-AUTHN-103
+/// `--explain` prints the PKCE setting of the client that sets it, and none for a client that leaves it out.
+#[test]
+fn explain_prints_the_pkce_setting_of_the_client_that_sets_it() {
+    let e = env();
+    e.edit("installation-client", |v| {
+        v["example-app"]["pkce"] = "nonce".into();
+        v["sluis-cli"]["pkce"] = "required".into();
+    });
+    let (code, fields, all) = explain(&e.bootstrap(), e.docs.path());
+    assert_eq!(code, Some(0), "{all}");
+    assert_eq!(
+        field(&fields, "InstallationClient.example-app.pkce")["value"],
+        "nonce"
+    );
+    assert_eq!(
+        field(&fields, "InstallationClient.sluis-cli.pkce")["value"],
+        "required"
+    );
+    assert!(
+        !fields
+            .iter()
+            .any(|f| f["path"] == "InstallationClient.oidf-suite.pkce"),
+        "a client that leaves the setting out shows none: {all}"
+    );
 }
 
 /// The previous bootstrap file: the current one with `from` replaced by `to`, written beside it with the same mode.

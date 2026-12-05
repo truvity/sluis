@@ -13,8 +13,8 @@ import (
 )
 
 // verifies: REQ-KEYS-110
-// The KeyPlan payload vectors are shared with store@ (actors/store/tests/vectors.rs): key@ takes the KeyPlan from the
-// bytes it verified, so it must read them as store@ does.
+// The KeyPlan payload vectors: key@ takes the KeyPlan from the bytes it verified, so it must read them as store@ does. Since
+// ADR 0066 S3 store@'s side is the state block's reading of the Protobuf JSON mapping, and no Rust test runs this file.
 func TestKeyPlanPayloadVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../../tests/testdata/signed-config/keyplan-payloads.json")
 	if err != nil {
@@ -102,7 +102,7 @@ func TestKeyPlanPayloadVectors(t *testing.T) {
 }
 
 // verifies: REQ-KEYS-039
-// key@'s maximum of the cache is the one of the shared vectors, which store@ holds too (actors/store/tests/vectors.rs):
+// key@'s maximum of the cache is the one of the shared vectors, which store@ holds too (actors/store/src/config/rules.rs):
 // a plan at the maximum is read, and one second over it is refused, by both readers.
 func TestKeyPlanCacheMaximumIsTheVectorsMaximum(t *testing.T) {
 	raw, err := os.ReadFile("../../../../tests/testdata/signed-config/keyplan-payloads.json")

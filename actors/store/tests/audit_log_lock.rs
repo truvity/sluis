@@ -38,7 +38,7 @@ fn audit_log_check(c: &[Check]) -> &Check {
 /// The log store is a blob store with an explicit lock mode: each of the three is taken as written and reported, and a
 /// document with none, an empty one, another word, another case or another type is no `AuditLog`.
 ///
-/// verifies: REQ-AUDIT-008
+/// verifies: REQ-AUDIT-008, REQ-AUDIT-028
 #[test]
 fn an_audit_log_declares_its_lock_mode_as_none_removable_or_compliance() {
     for mode in ["none", "removable", "compliance"] {

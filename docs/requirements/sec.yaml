@@ -564,7 +564,10 @@ requirements:
     runtimes: all
     standards:
       - {id: ST-04, section: "8.3", depth: Partial}
-    tests: [actors/store/tests/config.rs, actors/adapter-upstream-oidc/internal/oidc/egress_test.go, actors/exchange/internal/exchanged/unit_test.go]
+    tests:
+      - actors/adapter-upstream-oidc/internal/oidc/egress_test.go
+      - actors/exchange/internal/exchanged/unit_test.go
+      - actors/store/src/config/rules.rs
     verification:
       - {kind: integration-test, ref: "a development set with an http URL off loopback (a name, localhost, another address) is refused at load, and the adapter's and exchange's fetch checks refuse it"}
   - id: REQ-SEC-038
@@ -687,6 +690,7 @@ requirements:
     runtimes: all
     standards: []
     issues: [1857]
+    tests: [actors/store/src/config/rules.rs]
     verification:
       - {kind: integration-test, ref: "a limit above 100000 or at 0, and a window above an hour or at 0, is refused by its place"}
   - id: REQ-SEC-047
