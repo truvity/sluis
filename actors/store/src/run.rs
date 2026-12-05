@@ -20,7 +20,7 @@ use crate::audit::{Auditor, EmitterSink};
 use crate::bootstrap::Bootstrap;
 use crate::bridge::Bridge;
 use crate::config;
-use crate::config::rules::SetRules;
+use crate::config::rules::{Declared, SetRules};
 use crate::grant::KeyOpener;
 use crate::host::{self, AuditEvents, Clock, SluisRules, SluisValues};
 
@@ -247,17 +247,19 @@ fn options(
         .map(|(port, d)| (port, d.driver.clone()))
         .collect();
     let block_clock = Arc::clone(clock);
+    let declared = Declared::default();
     let mut o = Options::new(
         b.boundary.clone(),
         SluisRules::new(
             b.boundary.clone(),
             KeyOpener::new(&dial(key)),
             Arc::clone(clock),
+            declared.clone(),
         ),
         host::identify,
     )
     .values(SluisValues)
-    .config_set(SetRules::new(b.boundary.clone()))
+    .config_set(SetRules::new(b.boundary.clone()).recording(declared))
     .events(AuditEvents::new(
         b.boundary.clone(),
         drivers,

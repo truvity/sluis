@@ -26,6 +26,7 @@ use futures::future::BoxFuture;
 use sluis_registry::{Class, Scope};
 
 use crate::audit::{AuditEvent, AuditSink, Auditor};
+use crate::config::rules::Declared;
 use crate::grant::{self, GrantCache, GrantOpener, OpenError};
 use crate::messages;
 
@@ -61,16 +62,20 @@ pub struct SluisRules<G> {
     boundary: String,
     grants: GrantCache<G>,
     clock: Clock,
+    declared: Declared,
 }
 
 impl<G: GrantOpener> SluisRules<G> {
-    /// The rules of the boundary `boundary`, opening sealed grants with `grants` (key@).
+    /// The rules of the boundary `boundary`, opening sealed grants with `grants` (key@), and reading the secret of a client or an
+    /// upstream only when the config set in force declares it (`declared`, which [`crate::config::rules::SetRules::recording`]
+    /// fills).
     #[must_use]
-    pub fn new(boundary: impl Into<String>, grants: G, clock: Clock) -> Self {
+    pub fn new(boundary: impl Into<String>, grants: G, clock: Clock, declared: Declared) -> Self {
         Self {
             boundary: boundary.into(),
             grants: GrantCache::new(grants),
             clock,
+            declared,
         }
     }
 
@@ -139,6 +144,14 @@ impl<G: GrantOpener> SluisRules<G> {
             (true, None) if call.verb == Verb::Get => return Err(Refusal::denied("rule")),
             (true, None) => Allow::OwnIds,
         };
+        // The secret of a client or an upstream is read only while the config set declares the item, as store@ of v2.0.0-alpha.1
+        // answered: a credential left in the source after its client was removed is not served. The answer is the absent one.
+        if kind.class == Class::Secret
+            && let Some(id) = call.id
+            && self.declared.holds(kind.segment, id) == Some(false)
+        {
+            return Err(Refusal::new(ErrorCode::NotFound, "absent", ""));
+        }
         if write && self.needs_grant(caller, kind, call.tenant) {
             self.grant(call, verb).await?;
         }

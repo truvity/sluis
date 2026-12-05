@@ -46,7 +46,7 @@ use sluis_proto::sluis::store::v2alpha1::{
 use sluis_proto::sluis::r#type::v2alpha1::{Address, Grant};
 use store::audit::{AuditEvent, AuditSink, Auditor};
 use store::bridge::Bridge;
-use store::config::rules::SetRules;
+use store::config::rules::{Declared, SetRules};
 use store::grant::KeyOpener;
 use store::host::{self, AuditEvents, SluisRules, SluisValues};
 
@@ -369,13 +369,19 @@ fn options(
         atoom_source_file::service::Service(atoom_source_file::Dir::open(p.docs.path()).unwrap())
             .router(),
     );
+    let declared = Declared::default();
     let mut o = Options::new(
         BOUNDARY,
-        SluisRules::new(BOUNDARY, KeyOpener::new(&dial(key_sock)), rules_clock),
+        SluisRules::new(
+            BOUNDARY,
+            KeyOpener::new(&dial(key_sock)),
+            rules_clock,
+            declared.clone(),
+        ),
         host::identify,
     )
     .values(SluisValues)
-    .config_set(SetRules::new(BOUNDARY))
+    .config_set(SetRules::new(BOUNDARY).recording(declared))
     .events(AuditEvents::new(
         BOUNDARY,
         DRIVERS

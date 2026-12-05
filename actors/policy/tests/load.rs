@@ -72,6 +72,20 @@ fn a_file_that_does_not_parse_is_refused_without_showing_it() {
     assert!(!e.contains("secret-looking-text"), "{e}");
 }
 
+/// A boundary that does not configure `Policy` holds the empty mapping `{}` (ADR 0066: the block loads a document of every config
+/// kind), which store@ serves as the item `default` with that text. It is no Cedar, so the set is refused: policy@ does not start
+/// on it, and a reload to it keeps the set in force. It never stands for the built-in layer alone.
+#[test]
+fn an_unconfigured_policy_document_is_refused() {
+    let mut i = local_inputs();
+    i.policies = vec![PolicyDoc {
+        file: "default".into(),
+        cedar: "{}".into(),
+    }];
+    let e = refused(&i);
+    assert!(e.contains("default: does not parse"), "{e}");
+}
+
 #[test]
 fn every_policy_has_one_unique_id() {
     let e = refused(&with(
