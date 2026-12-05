@@ -486,7 +486,7 @@ terms:
     avoid: ["state store", "state cluster", "backend (for the engine)"]
 
   - term: lease
-    definition: "A temp kind created by a conditional create with a time to live; its version is the fencing token, and it is never swept: an expired lease is taken over by a conditional update of the same item. Only background jobs (a reconciler, a scheduled adapter, the backup) take one. A lease needs nothing of its own in the store: it is an ordinary kind."
+    definition: "A temp kind created by a conditional create with a time to live; its version is the fencing token. Since store@ hosts atoom's state block the engine sweeps an expired lease, so the token starts again at 1 after a sweep: no actor may hold a lease until [atoom#154](https://github.com/truvity/atoom/issues/154) is decided. Only background jobs (a reconciler, a scheduled adapter, the backup) take one. A lease needs nothing of its own in the store: it is an ordinary kind."
     category: store
     see: ["0005-the-store"]
     avoid: ["lease port", "local lock"]

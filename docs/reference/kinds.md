@@ -1026,7 +1026,7 @@ The token bucket of one limit of entry (ADR 0036; not quota): a count of thousan
 
 ### `Lease`
 
-A conditional create plus a TTL; the version is the fencing token. Background jobs only (a reconciler, a scheduled adapter, the backup job). Never swept: an expired lease is taken over by a conditional update of the same item, so its version only grows (rqlite's sweeper and DynamoDB TTL skip it; on DynamoDB its TTL attribute is set far in the future and the expiry is read-time only).
+A conditional create plus a TTL; the version is the fencing token. Background jobs only (a reconciler, a scheduled adapter, the backup job). Since store@ hosts atoom's state block (ADR 0066 S3) the engine sweeps an expired lease like every temp kind, so its version starts again at 1 after a sweep: no actor may hold a lease until [atoom#154](https://github.com/truvity/atoom/issues/154) is decided.
 
 - **Class:** temp; scope boundary; plain; profile none; product layer core; serves the work family.
 - **Writer:** every actor, under ids that start with its own name (self-scoped).
