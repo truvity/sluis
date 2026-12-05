@@ -273,7 +273,7 @@ func TestTheRealReleaseBranchChecksTheCandidateSumsItAndShipsIt(t *testing.T) {
 	if pk := idx("go run ./tools/release check-packages"); pk < cc || pk > push || !strings.Contains(log[pk], "-packages dist/packages") {
 		t.Errorf("the packages are not held to the plan before the first push: %v", log)
 	}
-	if i := idx("go run ./tools/release sums-add"); i < 0 || !strings.Contains(log[i], " release-images.txt audit-catalogue.yaml") || !strings.HasSuffix(log[i], " SHA256SUMS.packages evidence.json") {
+	if i := idx("go run ./tools/release sums-add"); i < 0 || !strings.Contains(log[i], " release-images.txt audit-catalogue.json") || !strings.HasSuffix(log[i], " SHA256SUMS.packages evidence.json") {
 		t.Errorf("the list of images, the catalogue, the sums of the packages and the evidence do not join SHA256SUMS: %v", log)
 	}
 	if i := idx("go run ./tools/release check-sums"); i < 0 || !strings.Contains(log[i], "-candidate") {
@@ -282,7 +282,7 @@ func TestTheRealReleaseBranchChecksTheCandidateSumsItAndShipsIt(t *testing.T) {
 	if i := idx("go run ./tools/release check-dist -exact -late"); i < 0 || i < idx("go run ./tools/release sums-add") {
 		t.Errorf("the files are not checked again after sums-add: %v", log)
 	}
-	for _, want := range []string{"dist/release/SHA256SUMS", "dist/release/release-images.txt", "dist/release/audit-catalogue.yaml", "dist/release/SHA256SUMS.packages", "dist/release/evidence.json", "dist/packages/*.deb", "dist/packages/*.rpm"} {
+	for _, want := range []string{"dist/release/SHA256SUMS", "dist/release/release-images.txt", "dist/release/audit-catalogue.json", "dist/release/SHA256SUMS.packages", "dist/release/evidence.json", "dist/packages/*.deb", "dist/packages/*.rpm"} {
 		if !has(files, want) {
 			t.Errorf("the draft is not brought to hold %s: %v", want, files)
 		}

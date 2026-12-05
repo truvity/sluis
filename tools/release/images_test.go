@@ -693,7 +693,7 @@ func TestSumsCoverTheListOfImagesAndTheirSBOMs(t *testing.T) {
 	}
 	write("release-images.txt", "x\n")
 	write("actor-key.sbom.spdx.json", "{}")
-	write(CatalogueFile, "default: {}\n")
+	write(CatalogueFile, "{\"default\": {}}\n")
 	if p := CheckSums(c.ImagesPath, dist, false); len(p) != 3 {
 		t.Fatalf("before they are added: %v", p)
 	}
