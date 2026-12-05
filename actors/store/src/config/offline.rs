@@ -1,20 +1,22 @@
 //! The offline check of a config set: what `sluis config check` runs through `store check --validate DIR`
 //! (ADR 0005, "Configuration loading"; signed-config.md "The snapshot"; REQ-DATA-090).
 //!
-//! It reads the signed documents from a directory with the `file` driver's own reader, and runs each
-//! through [`super::snapshot::accept`] and the set through [`super::snapshot::assemble`]: the very functions the
-//! loader runs at a start and at a reload, so that the check and store@ cannot disagree. Nothing is in force offline,
-//! so step 5 takes any `seq`, as at a cold start.
+//! It reads each signed document from a directory with the `file` driver's own reader, then gives the directory to the
+//! state block's own offline check ([`atoom_blocks_state::config::check_dir`]; ADR 0066): one document at a time, so that every
+//! document is reported, and then the whole set with store@'s rules of a set ([`super::rules::SetRules`]), the hook the block
+//! runs at a start and at a reload. The check and store@ cannot disagree, because both are the block's code with the same
+//! hook. Nothing is in force offline, so step 5 takes any `seq`, as at a cold start.
 //!
-//! Unlike the loader, which stops at the first failure, the check reports every document: one line per check, with
-//! the kind and the rule, never a value.
+//! The check reports every document: one line per check, with the kind and the rule, never a value.
 
 use std::path::Path;
 
-use sluis_registry::Kind;
+use atoom_blocks_state::atoom::state::v1alpha1::Declaration;
+use atoom_blocks_state::config::check_dir as block_check_dir;
+use atoom_signed::Publisher;
+use sluis_registry::{Class, Kind};
 
-use super::ConfigSnapshot as _;
-use super::snapshot::{self, Document, LoadError};
+use super::rules::SetRules;
 use crate::bootstrap::Bootstrap;
 
 /// The name of the check that reports the lock mode of the audit log's blob.
@@ -96,20 +98,31 @@ impl Check {
     }
 }
 
-/// The checks of the bootstrap file `b` and of the documents in `dir`, in order: the Boundary document, the
-/// documents of the kinds it declares, then the set.
+/// A document of the set that passed every check: what `sluis config explain` describes.
+#[derive(Clone, Debug)]
+pub struct Document {
+    pub kind: &'static Kind,
+    pub seq: u64,
+    /// The SHA-384 of the payload in lower-case hex: `sha384sum` of the reviewed file.
+    pub sha384: String,
+    /// The payload, as it was signed and verified.
+    pub payload: Vec<u8>,
+}
+
+/// The checks of the bootstrap file `b` and of the documents in `dir`, in order: a document of every config kind, in the order
+/// of the registry, then the set.
 #[must_use]
 pub fn check_dir(dir: &Path, b: &Bootstrap) -> Vec<Check> {
     load_dir(dir, b, false).0
 }
 
-/// [`check_dir`], and with `keep` the documents of a set that passed every check, in order: the Boundary document, then
-/// the kinds it declares. That set is what store@ would load, which `sluis config explain` describes; a caller that
-/// only checks passes `false` and no document is copied.
+/// [`check_dir`], and with `keep` the documents of a set that passed every check, in the order of the registry. That set is
+/// what store@ would load, which `sluis config explain` describes; a caller that only checks passes `false` and no document is
+/// returned.
 #[must_use]
-pub fn load_dir(dir: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Document>) {
+pub fn load_dir(path: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Document>) {
     let mut out = Vec::new();
-    let Ok(dir) = atoom_source_file::Dir::open(dir) else {
+    let Ok(dir) = atoom_source_file::Dir::open(path) else {
         out.push(Check::fail(
             "document",
             "",
@@ -118,40 +131,29 @@ pub fn load_dir(dir: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docum
         out.push(Check::not_run("set", ""));
         return (out, Vec::new());
     };
-    let dir = &dir;
-    let boundary_kind = snapshot::kind("Boundary");
-    let boundary = match read_and_accept(dir, boundary_kind, b) {
-        Ok(d) => {
-            out.push(Check::ok("document", boundary_kind.name));
-            d
-        }
-        Err(e) => {
-            out.push(Check::fail("document", boundary_kind.name, e.reason));
+    let (declarations, publishers) = match (crate::host::declarations(), crate::host::publishers(b))
+    {
+        (Ok(d), Ok(p)) => (d, p),
+        (Err(why), _) | (_, Err(why)) => {
+            out.push(Check::fail("document", "", why));
             out.push(Check::not_run("set", ""));
             return (out, Vec::new());
         }
     };
-    let declared = match snapshot::declared_kinds(&boundary) {
-        Ok(k) => k,
-        Err(e) => {
-            // The Boundary document read, but declares a kind this build cannot read: the set cannot be built.
-            out.pop();
-            out.push(Check::fail("document", boundary_kind.name, e.reason));
-            out.push(Check::not_run("set", ""));
-            return (out, Vec::new());
-        }
-    };
-    let mut docs = Vec::with_capacity(declared.len());
+    let mut docs = Vec::new();
     let mut all_read = true;
-    for k in declared {
-        match read_and_accept(dir, k, b) {
+    for kind in sluis_registry::kinds()
+        .iter()
+        .filter(|k| k.class == Class::Config)
+    {
+        match accept(&dir, path, kind, b, &declarations, &publishers) {
             Ok(d) => {
-                out.push(Check::ok("document", k.name));
+                out.push(Check::ok("document", kind.name));
                 docs.push(d);
             }
-            Err(e) => {
+            Err(why) => {
                 all_read = false;
-                out.push(Check::fail("document", k.name, e.reason));
+                out.push(Check::fail("document", kind.name, why));
             }
         }
     }
@@ -159,26 +161,26 @@ pub fn load_dir(dir: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docum
         out.push(Check::not_run("set", ""));
         return (out, Vec::new());
     }
-    let mut accepted = Vec::new();
-    if keep {
-        accepted.reserve(docs.len() + 1);
-        accepted.push(boundary.clone());
-        accepted.extend(docs.iter().cloned());
-    }
-    match snapshot::assemble(&b.boundary, boundary, docs) {
-        Ok(set) => {
+    let rules = SetRules::new(b.boundary.clone());
+    match block_check_dir(&b.boundary, &declarations, &publishers, path, Some(&rules)) {
+        Ok(_) => {
             // Before the set, which stays the last line.
-            out.extend(lock_mode(&set));
+            out.extend(lock_mode(&docs));
             out.push(Check::ok("set", ""));
-            (out, accepted)
+            (out, if keep { docs } else { Vec::new() })
         }
         Err(e) => {
+            let rule = e
+                .reason
+                .strip_prefix("the host's config set check refused: ")
+                .unwrap_or(&e.reason)
+                .to_owned();
             out.push(Check::fail(
                 "set",
                 "",
                 match e.kind {
-                    Some(k) => format!("{k}: {}", e.reason),
-                    None => e.reason,
+                    Some(k) => format!("{k}: {rule}"),
+                    None => rule,
                 },
             ));
             (out, Vec::new())
@@ -187,47 +189,64 @@ pub fn load_dir(dir: &Path, b: &Bootstrap, keep: bool) -> (Vec<Check>, Vec<Docum
 }
 
 /// The lock mode of the logs' blob, as the `AuditLog` document declares it, for a set that declares one: the report of
-/// REQ-AUDIT-028. The payload reader has refused a value that is not a lock mode, so this reports what store@ would run
-/// with. A set without an `AuditLog` has no audit log to report.
-fn lock_mode(set: &snapshot::Snapshot) -> Option<Check> {
-    use buffa::Message as _;
-    let bytes = set.get(
-        snapshot::kind("AuditLog").segment,
-        super::payload::SINGLETON_ID,
-    )?;
-    let log = sluis_proto::sluis::config::v2alpha1::AuditLog::decode_from_slice(&bytes).ok()?;
+/// REQ-AUDIT-028. The set has passed its checks, so this reports what store@ would run with. A set whose `AuditLog` has no item
+/// has no audit log to report.
+fn lock_mode(docs: &[Document]) -> Option<Check> {
+    let d = docs.iter().find(|d| d.kind.name == "AuditLog")?;
+    let v: serde_json::Value = serde_json::from_slice(&d.payload).ok()?;
+    let mode = v
+        .get(super::rules::SINGLETON_ID)?
+        .get("lock_mode")?
+        .as_str()?;
     let mut c = Check::ok(LOCK_MODE, "AuditLog.default.lock_mode");
-    c.rule = log.lock_mode;
+    c.rule = mode.to_owned();
     Some(c)
 }
 
-fn read_and_accept(
+/// One document, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]: the same name, the same
+/// `openat2(RESOLVE_BENEATH)` resolution, the same refusal of a link out of the directory and of anything that is not a regular
+/// file, and the same bound; a document the driver would not serve, the check does not read either), then checked by the block
+/// alone: verified, its items typed and checked by the kind's message. The rule broken, never a value.
+fn accept(
     dir: &atoom_source_file::Dir,
+    path: &Path,
     kind: &'static Kind,
     b: &Bootstrap,
-) -> Result<Document, LoadError> {
-    let data = read(dir, kind)?;
-    // The label is the source's; offline it names nothing, as nothing is in force.
-    snapshot::accept(kind, &data, String::new(), &b.publishers, None)
-}
-
-/// The bytes of the document of `kind`, read by the `file` driver's own code ([`atoom_source_file::Dir::read`]): the same
-/// name, the same `openat2(RESOLVE_BENEATH)` resolution, the same refusal of a link out of the directory and of
-/// anything that is not a regular file, and the same bound. A document the driver would not serve, the check does not
-/// read either.
-fn read(dir: &atoom_source_file::Dir, kind: &Kind) -> Result<Vec<u8>, LoadError> {
-    match dir.read(kind.segment) {
-        Ok(d) => Ok(d.data),
-        // The loader's words for a `not_found` from the source.
-        Err(atoom_source_file::Error::Absent) => Err(snapshot::failed(
-            Some(kind.name),
-            "the source has no document of the kind",
-        )),
-        // The source refuses to serve it, which the loader takes as a source that does not answer: store@ does not
-        // start. The check says which refusal of the driver it was.
-        Err(e) => Err(snapshot::failed(
-            Some(kind.name),
-            format!("the config source did not answer: the file driver refuses the document ({e})"),
-        )),
-    }
+    declarations: &[Declaration],
+    publishers: &[Publisher],
+) -> Result<Document, String> {
+    let data = match dir.read(kind.segment) {
+        Ok(d) => d.data,
+        // The block's words for a `not_found` from the source.
+        Err(atoom_source_file::Error::Absent) => {
+            return Err("the source has no document of the kind".to_owned());
+        }
+        // The source refuses to serve it, which the block takes as a source that does not answer: store@ does not start. The
+        // check says which refusal of the driver it was.
+        Err(e) => {
+            return Err(format!(
+                "the config source did not answer: the file driver refuses the document ({e})"
+            ));
+        }
+    };
+    // The declaration of this one kind, under the name of the declaration that holds it, so the block reads this document only.
+    let one: Vec<Declaration> = declarations
+        .iter()
+        .filter_map(|d| {
+            let k = d.kinds.iter().find(|k| k.segment == kind.segment)?;
+            Some(Declaration {
+                name: d.name.clone(),
+                kinds: vec![k.clone()],
+                ..Declaration::default()
+            })
+        })
+        .collect();
+    block_check_dir(&b.boundary, &one, publishers, path, None).map_err(|e| e.reason)?;
+    let v = atoom_signed::verify(&data, kind.name, publishers).map_err(|e| e.to_string())?;
+    Ok(Document {
+        kind,
+        seq: v.seq,
+        sha384: atoom_signed::hex(&v.digest),
+        payload: v.payload,
+    })
 }

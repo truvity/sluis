@@ -12,16 +12,17 @@
 //!
 //! It fails closed. [`FIELDS`] is a closed table of the fields of each readable kind, each with a [`Treatment`]; a
 //! field the table does not list is a digest (`Treatment::Digest`), so a new field or a new readable kind never prints
-//! in clear until someone has decided that it may. The sweep test below fails when [`super::payload`] reads a key that
-//! the table does not cover.
+//! in clear until someone has decided that it may. The sweep test below fails when the JSON schema of a kind (made from its
+//! Protobuf message) has a key that the table does not cover.
 //!
 //! - `Show`: the value, for a name, a number or an identifier that a reviewer reads in git. A document holds no
 //!   credential by construction (bootstrap-file.md; ADR 0004, "Storage classes").
 //! - `Url`: the value without its query and fragment, which carry tokens more often than anything else in a URL. The
 //!   payload refuses user information in a URL, and a URL that holds some anyway is a digest.
-//! - `Duration`: the value in the largest whole unit, as the bootstrap file's grammar writes it.
-//! - `Reference`: the name of a credential in the secret source (`Upstream` and `InstallationClient`, `secret`), never
-//!   the secret. It is marked, and this command opens no socket, so it cannot resolve one.
+//! - `Duration`: the value in the largest whole unit, as the bootstrap file's grammar writes it (a document writes `"900s"`,
+//!   the Protobuf JSON mapping; ADR 0066).
+//!
+//! No field of a document names a credential: a secret's name in the secret source is derived from its kind and id (ADR 0066).
 //! - `Pin`: a public key, as the SHA-384 of its bytes, the way a publisher key is its pin.
 //! - `Digest`: the SHA-384 of the value's bytes.
 //!
@@ -30,11 +31,11 @@
 //! line stays a line, and a document cannot write an escape sequence or reorder the text on a terminal. A refusal names
 //! a path and a rule, never a value, as `sluis config check` does.
 
-use super::document::{self, hex};
-use super::snapshot::Document;
+use super::offline::Document;
 use crate::bootstrap::Bootstrap;
-use crate::yaml::{self, Value};
+use atoom_signed::hex;
 use base64::Engine as _;
+use serde_json::Value;
 use sluis_registry::Kind;
 
 /// The longest value printed as it is; a longer one is printed as its digest.
@@ -53,12 +54,11 @@ pub enum Treatment {
     Show,
     Url,
     Duration,
-    Reference,
     Pin,
     Digest,
 }
 
-use Treatment::{Digest, Duration, Pin, Reference, Show, Url};
+use Treatment::{Digest, Duration, Pin, Show, Url};
 
 /// The fields of the kinds this build reads, by kind and by path inside an item (a list element is `[]`). It is closed:
 /// a field that is not here is printed as [`Treatment::Digest`].
@@ -109,14 +109,12 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     ("Upstream", "subject_claim", Show),
     ("Upstream", "org_claim", Show),
     ("Upstream", "scopes[]", Show),
-    ("Upstream", "secret", Reference),
     ("InstallationClient", "id", Show),
     ("InstallationClient", "kind", Show),
     ("InstallationClient", "redirects[]", Url),
     ("InstallationClient", "requires[]", Show),
     ("InstallationClient", "ttl_cap", Duration),
     ("InstallationClient", "profile", Show),
-    ("InstallationClient", "secret", Reference),
     ("InstallationClient", "signing_alg", Show),
     ("InstallationClient", "pkce", Show),
     ("InstallationClient", "groups[]", Show),
@@ -141,6 +139,7 @@ pub const FIELDS: &[(&str, &str, Treatment)] = &[
     // one setting, identified by the digest of the payload that `sha384sum` of the reviewed file gives.
     ("Policy", "cedar", Digest),
     ("GrantVocabulary", "document", Digest),
+    ("RegulatedPartyPolicy", "cedar", Digest),
 ];
 
 /// The treatment of the field `rel` of a kind (a path inside an item, `redirects[0]`); the digest when the table
@@ -177,7 +176,8 @@ pub struct Setting {
     pub path: String,
     /// The value, or `sha384:` and the digest of one that is not printed as it is.
     pub value: String,
-    /// The value is the name of a credential in the secret source, never the secret.
+    /// The value is the name of a credential in the secret source, never the secret. No document field is one since
+    /// ADR 0066 (a secret's name is derived), and the JSON output keeps the member for its readers.
     pub secret: bool,
     /// The value is a digest of what the file holds.
     pub digest: bool,
@@ -341,7 +341,7 @@ pub struct Leaf {
 pub fn leaves(kind: &Kind, text: &str) -> Result<Vec<Leaf>, String> {
     let one = |rel: &str| {
         vec![Leaf {
-            id: super::payload::SINGLETON_ID.to_owned(),
+            id: super::rules::SINGLETON_ID.to_owned(),
             rel: rel.to_owned(),
             value: text.to_owned(),
             text: true,
@@ -349,13 +349,13 @@ pub fn leaves(kind: &Kind, text: &str) -> Result<Vec<Leaf>, String> {
     };
     match kind.name {
         // Opaque to store@: one setting each.
-        "Policy" => return Ok(one("cedar")),
+        "Policy" | "RegulatedPartyPolicy" => return Ok(one("cedar")),
         "GrantVocabulary" => return Ok(one("document")),
         _ => {}
     }
-    let doc =
-        yaml::parse(text).map_err(|_| format!("{}: the payload is not readable", kind.name))?;
-    let Value::Map(items) = doc else {
+    let doc: Value = serde_json::from_str(text)
+        .map_err(|_| format!("{}: the payload is not readable", kind.name))?;
+    let Value::Object(items) = doc else {
         return Err(format!(
             "{}: the payload is not a mapping of items",
             kind.name
@@ -380,14 +380,14 @@ fn walk(id: &str, rel: &str, v: &Value, out: &mut Vec<Leaf>) {
     match v {
         Value::Null => {}
         Value::Bool(b) => leaf(b.to_string(), false),
-        Value::Number(n) => leaf(n.clone(), false),
+        Value::Number(n) => leaf(n.to_string(), false),
         Value::String(s) => leaf(s.clone(), true),
-        Value::Seq(items) => {
+        Value::Array(items) => {
             for (i, item) in items.iter().enumerate() {
                 walk(id, &format!("{rel}[{i}]"), item, out);
             }
         }
-        Value::Map(entries) => {
+        Value::Object(entries) => {
             for (k, item) in entries {
                 let at = if rel.is_empty() {
                     k.clone()
@@ -400,18 +400,15 @@ fn walk(id: &str, rel: &str, v: &Value, out: &mut Vec<Leaf>) {
     }
 }
 
-/// The settings of an accepted document, in the order of its payload: one group. The payload is read again from the
-/// signed bytes the document was accepted from, so it is the one that was verified.
+/// The settings of an accepted document, in the order of its payload: one group. The payload is the one that was verified.
 ///
 /// # Errors
 ///
-/// The reason, with no value, when the bytes no longer verify or the payload is no longer readable. The document
-/// passed both a moment ago, so this is a defect and not a finding about the config.
-pub fn document_group(d: &Document, b: &Bootstrap) -> Result<Group, String> {
+/// The reason, with no value, when the payload is not readable. The document passed the block's checks a moment ago, so this
+/// is a defect and not a finding about the config.
+pub fn document_group(d: &Document) -> Result<Group, String> {
     let kind = d.kind;
-    let v = document::verify(d.signed_bytes(), kind, &b.publishers)
-        .map_err(|e| format!("{}: {e}", kind.name))?;
-    let text = std::str::from_utf8(&v.payload)
+    let text = std::str::from_utf8(&d.payload)
         .map_err(|_| format!("{}: the payload is not UTF-8", kind.name))?;
     let settings = leaves(kind, text)?
         .into_iter()
@@ -426,7 +423,7 @@ pub fn document_group(d: &Document, b: &Bootstrap) -> Result<Group, String> {
             Setting {
                 path,
                 value,
-                secret: t == Reference,
+                secret: false,
                 digest,
             }
         })
@@ -440,7 +437,7 @@ pub fn document_group(d: &Document, b: &Bootstrap) -> Result<Group, String> {
         },
         layer: LAYER_CONFIG,
         version: d.seq.to_string(),
-        source: format!("{}:{}:{}", kind.name, d.seq, hex(&d.digest)),
+        source: format!("{}:{}:{}", kind.name, d.seq, d.sha384),
         checks: vec!["document", "set"],
         settings,
     })
@@ -449,19 +446,41 @@ pub fn document_group(d: &Document, b: &Bootstrap) -> Result<Group, String> {
 /// The value as it is printed for a field of the treatment `t`, and whether it is a digest.
 fn render(t: Treatment, raw: &str) -> (String, bool) {
     match t {
-        Show | Reference => printable(raw),
+        Show => printable(raw),
         Url => url_shown(raw),
-        Duration => match crate::bootstrap::duration(Value::String(raw.to_owned()), "") {
-            Ok(d) => (duration(d), false),
+        Duration => match json_duration(raw) {
+            Some(d) => (duration(d), false),
             // The payload was accepted, so it is a duration; a value that is not is not shown.
-            Err(_) => digest_of(raw.as_bytes()),
+            None => digest_of(raw.as_bytes()),
         },
-        Pin => match base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(raw) {
+        // The Protobuf JSON mapping writes bytes in base64, and its readers take the URL-safe alphabet too.
+        Pin => match base64::engine::general_purpose::STANDARD
+            .decode(raw)
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(raw))
+        {
             Ok(bytes) => digest_of(&bytes),
             Err(_) => digest_of(raw.as_bytes()),
         },
         Digest => digest_of(raw.as_bytes()),
     }
+}
+
+/// A duration of the Protobuf JSON mapping (`"900s"`, `"0.5s"`), or None for another text.
+fn json_duration(raw: &str) -> Option<std::time::Duration> {
+    let n = raw.strip_suffix('s')?;
+    let (whole, frac) = n.split_once('.').unwrap_or((n, ""));
+    if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if frac.len() > 9 || !frac.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let nanos = if frac.is_empty() {
+        0
+    } else {
+        format!("{frac:0<9}").parse().ok()?
+    };
+    Some(std::time::Duration::new(whole.parse().ok()?, nanos))
 }
 
 /// A duration in the grammar of the bootstrap file, in the largest whole unit (`90s`, `15m`, `1h`).
@@ -535,7 +554,7 @@ fn url_shown(raw: &str) -> (String, bool) {
     else {
         return digest_of(raw.as_bytes());
     };
-    if super::payload::has_userinfo(rest) {
+    if super::rules::has_userinfo(rest) {
         return digest_of(raw.as_bytes());
     }
     let Some(at) = raw.find(['?', '#']) else {
@@ -696,66 +715,89 @@ mod tests {
         );
         assert_eq!(treatment("Boundary", "a_field_nobody_listed"), Digest);
         assert_eq!(treatment("FirstAdmin", "email"), Digest);
-        assert_eq!(treatment("Upstream", "secret"), Reference);
+        // The removed secret fields (ADR 0066) are listed nowhere.
+        assert_eq!(treatment("Upstream", "secret"), Digest);
     }
 
-    /// The keys that the decoders of `payload.rs` read, by kind, found in its text: the closed key lists of the
-    /// payload. A key is a string literal that follows a reader method of `Obj` or a helper that takes one.
+    /// The keys of each checked kind's payload, by kind: every property name of the messages of its JSON schema, which
+    /// `tools/gen/configschema` makes from the kind's Protobuf message.
     fn payload_keys() -> BTreeMap<&'static str, BTreeSet<String>> {
-        const SRC: &str = include_str!("payload.rs");
-        const DECODERS: &[(&str, &str)] = &[
-            ("boundary", "Boundary"),
-            ("key_plan", "KeyPlan"),
-            ("slot_map", "KeyPlan"),
-            ("token_lifetime", "TokenLifetime"),
-            ("audit_log", "AuditLog"),
-            ("audit_catalogue", "AuditCatalogue"),
-            ("exchange_trust", "ExchangeTrust"),
-            ("upstream", "Upstream"),
-            ("installation_client", "InstallationClient"),
-            ("front_host", "FrontHost"),
-            ("sign_in_methods", "SignInMethods"),
-            ("rate_bound", "RateBound"),
-        ];
-        const READERS: &[&str] = &[
-            ".required(\"",
-            ".string(\"",
-            ".strings(\"",
-            ".objects(\"",
-            ".duration(\"",
-            ".required_duration(\"",
-            ".uint32(\"",
-            ".switch(\"",
-            ".one_of(\"",
-            ".base64url(\"",
-            ".peek(\"",
-            "url(&mut o, \"",
-            "url(&mut t, \"",
-            "named(&mut o, \"",
-            // The closure of `rate_bound` that reads one limit.
-            " limit(\"",
-        ];
-        let mut out: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
-        let mut current: Option<&'static str> = None;
-        for line in SRC.lines() {
-            if let Some(rest) = line.strip_prefix("fn ") {
-                let name = rest.split(['(', '<']).next().unwrap_or("");
-                current = DECODERS.iter().find(|(f, _)| *f == name).map(|(_, k)| *k);
-            }
-            let Some(kind) = current else { continue };
-            for r in READERS {
-                let mut from = 0;
-                while let Some(i) = line[from..].find(r) {
-                    let start = from + i + r.len();
-                    let end = start + line[start..].find('"').expect("a closed literal");
-                    out.entry(kind)
-                        .or_default()
-                        .insert(line[start..end].to_owned());
-                    from = end;
+        fn collect(v: &serde_json::Value, out: &mut BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(m) => {
+                    // A property whose schema is `false` is one the kind refuses (`secret` of v2, ADR 0066).
+                    if let Some(serde_json::Value::Object(props)) = m.get("properties") {
+                        out.extend(
+                            props
+                                .iter()
+                                .filter(|(_, v)| **v != serde_json::Value::Bool(false))
+                                .map(|(k, _)| k.clone()),
+                        );
+                    }
+                    m.values().for_each(|x| collect(x, out));
                 }
+                serde_json::Value::Array(a) => a.iter().for_each(|x| collect(x, out)),
+                _ => {}
             }
         }
-        out
+        const SCHEMAS: &[(&str, &str)] = &[
+            (
+                "Boundary",
+                include_str!("../../../../schema/boundary/v1/boundary.schema.json"),
+            ),
+            (
+                "KeyPlan",
+                include_str!("../../../../schema/key-plan/v1/key-plan.schema.json"),
+            ),
+            (
+                "TokenLifetime",
+                include_str!("../../../../schema/token-lifetime/v1/token-lifetime.schema.json"),
+            ),
+            (
+                "AuditLog",
+                include_str!("../../../../schema/audit-log/v1/audit-log.schema.json"),
+            ),
+            (
+                "AuditCatalogue",
+                include_str!("../../../../schema/audit-catalogue/v1/audit-catalogue.schema.json"),
+            ),
+            (
+                "ExchangeTrust",
+                include_str!("../../../../schema/exchange-trust/v1/exchange-trust.schema.json"),
+            ),
+            (
+                "Upstream",
+                include_str!("../../../../schema/upstream/v2/upstream.schema.json"),
+            ),
+            (
+                "InstallationClient",
+                include_str!(
+                    "../../../../schema/installation-client/v2/installation-client.schema.json"
+                ),
+            ),
+            (
+                "FrontHost",
+                include_str!("../../../../schema/front-host/v1/front-host.schema.json"),
+            ),
+            (
+                "SignInMethods",
+                include_str!("../../../../schema/sign-in-methods/v1/sign-in-methods.schema.json"),
+            ),
+            (
+                "RateBound",
+                include_str!("../../../../schema/rate-bound/v1/rate-bound.schema.json"),
+            ),
+        ];
+        SCHEMAS
+            .iter()
+            .map(|(kind, text)| {
+                let mut keys = BTreeSet::new();
+                // The items' messages are under `$defs`; the root holds the ids of the items (`default` of a singleton).
+                let schema: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+                collect(&schema["$defs"], &mut keys);
+                (*kind, keys)
+            })
+            .collect()
     }
 
     /// The keys on a path of the table: `slot_map[].slots[].slot` is `slot_map`, `slots` and `slot`.
@@ -772,13 +814,13 @@ mod tests {
         let swept: usize = keys.values().map(BTreeSet::len).sum();
         assert!(
             swept >= 40,
-            "the sweep found {swept} keys: has payload.rs changed shape?"
+            "the sweep found {swept} keys: have the schemas changed shape?"
         );
         assert_eq!(keys.len(), 11, "{:?}", keys.keys().collect::<Vec<_>>());
 
         let readable: Vec<_> = sluis_registry::kinds()
             .iter()
-            .filter(|k| super::super::payload::readable(k))
+            .filter(|k| super::super::rules::CHECKED.contains(&k.name))
             .collect();
         assert!(readable.len() >= 10, "{} readable kinds", readable.len());
         for k in readable {
@@ -794,18 +836,18 @@ mod tests {
                     FIELDS
                         .iter()
                         .any(|(k, p, _)| k == kind && segments(p).any(|s| s == key)),
-                    "{kind}.{key} is read by payload.rs and is not in FIELDS"
+                    "{kind}.{key} is in the kind's schema and is not in FIELDS"
                 );
             }
         }
         for (kind, path, _) in FIELDS {
-            if matches!(*kind, "Policy" | "GrantVocabulary") {
+            if matches!(*kind, "Policy" | "GrantVocabulary" | "RegulatedPartyPolicy") {
                 continue;
             }
             for key in segments(path) {
                 assert!(
                     keys.get(kind).is_some_and(|ks| ks.contains(key)),
-                    "{kind}.{path} is in FIELDS and {key} is read by no decoder"
+                    "{kind}.{path} is in FIELDS and {key} is in no schema of the kind"
                 );
             }
         }
