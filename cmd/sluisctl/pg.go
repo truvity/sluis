@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -104,6 +107,7 @@ type pgRequest struct {
 func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 	var request pgRequest
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	addProfileFlag(flags)
 	flags.StringVar(&request.issuer, "issuer", "", "the issuer, when not configured")
 	flags.StringVar(&request.clientID, "client", "", "the client to present")
 	flags.StringVar(&request.audience, "audience", openbaoAudience, "the exchange client OpenBAO accepts")
@@ -141,7 +145,7 @@ func parsePgFlags(name string, args []string) (pgRequest, []string, error) {
 
 	// --ca-cert, $BAO_CACERT, $VAULT_CACERT, then the trust roots `login`
 	// saved (trust_roots.go); with none, the system's roots alone.
-	request.caCert, request.caSaved = openbaoCACert(request.caCert)
+	request.caCert, request.caSaved = openbaoCACert(request.caCert, trustIssuerInUse(request.issuer))
 	if request.caCert != "" {
 		roots, err := openbaoRoots(request.caCert)
 		if err != nil {
@@ -211,8 +215,53 @@ func runPg(request pgRequest, command []string) error {
 		return err
 	}
 
-	return runChild(binary, command[1:], pgChildEnv(base, issued.Parsed.Subject.CommonName, issued.Authority != "", request.serverRoots))
+	// The command is handed a copy of the pair that is its own: a re-mint by
+	// another run, or a `login` as someone else, replaces the cache files
+	// while a long psql session is still going, and libpq reads its
+	// certificate and key from disk when it connects (again on a reconnect).
+	// The copy is in a private directory and goes when the command ends, which
+	// is why this command is a child and not an exec (see runChildWait).
+	private, cleanup, err := privateLeaf(issued)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	return runChildWait(binary, command[1:], pgChildEnv(private, issued.Parsed.Subject.CommonName, issued.Authority != "", request.serverRoots))
 }
+
+// privateLeaf writes this run's own copy of the pair, as its files have the
+// bytes the cache holds: 0600 files in a 0700 directory made for the run.
+// cleanup removes it.
+func privateLeaf(issued leaf) (base string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp("", "sluisctl-pg-")
+	if err != nil {
+		return "", nil, fmt.Errorf("create a private directory for the certificate: %w", err)
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	base = filepath.Join(dir, "client")
+	if err = os.Chmod(dir, 0o700); err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("restrict %s: %w", dir, err)
+	}
+	files := map[string]string{base + ".crt": issued.Certificate, base + ".key": issued.Key}
+	if issued.Authority != "" {
+		files[base+"-ca.crt"] = issued.Authority
+	}
+	for path, body := range files {
+		if err = writeSecret(path, []byte(body)); err != nil {
+			cleanup()
+			return "", nil, err
+		}
+	}
+
+	return base, cleanup, nil
+}
+
+// runChildWait runs the command as a child and waits for it, where runChild
+// replaces this process. A variable for the same reason runChild is: a test
+// stands in for it.
+var runChildWait = waitChildProcess
 
 // certReuseMargin is how much life a cached Postgres client certificate
 // must still have to be reused rather than re-minted.
@@ -228,7 +277,8 @@ func runPg(request pgRequest, command []string) error {
 // baoTokenMargin) only needs to be.
 const certReuseMargin = awsCacheMargin
 
-// postgresCertificate returns a client certificate for request.role in
+// postgresCertificate returns a client certificate (as the leaf it is: the
+// Certificate, Key and Authority are exactly the bytes of the cache files) for request.role in
 // request.ns, at base, reusing one already on disk while it has enough
 // life left AND was minted for the SAME common name, minting a fresh
 // one under a lock otherwise.
@@ -250,9 +300,14 @@ func postgresCertificate(ctx context.Context, cfg Config, request pgRequest, bas
 	if name == "" {
 		name = baoIdentity(cfg)
 	}
+	// WHO is signed in, which the common name alone does not say: an explicit
+	// --common-name can be the same string for two people. The certificate is
+	// kept with the identity it was minted under and reused only for it (see
+	// leafIdentityFile). The directory is already the profile's.
+	identity := cacheIdentity(cfg)
 
-	if name != "" {
-		if cached, ok := readCachedLeaf(base, name); ok {
+	if name != "" && identity != "" {
+		if cached, ok := readCachedLeaf(base, name, identity); ok {
 			return cached, nil
 		}
 	}
@@ -261,8 +316,8 @@ func postgresCertificate(ctx context.Context, cfg Config, request pgRequest, bas
 	err := withCacheLock(base+".lock", func() error {
 		// Re-read under the lock: a caller that waited here while another
 		// minted finds the answer already written.
-		if name != "" {
-			if cached, ok := readCachedLeaf(base, name); ok {
+		if name != "" && identity != "" {
+			if cached, ok := readCachedLeaf(base, name, identity); ok {
 				result = cached
 				return nil
 			}
@@ -289,11 +344,32 @@ func postgresCertificate(ctx context.Context, cfg Config, request pgRequest, bas
 		if err != nil {
 			return err
 		}
+		// The sign-in this run began under must still be the one signed in:
+		// a certificate minted across a `login` as someone else answers to
+		// neither person cleanly, so it is refused, not used or filed.
+		if identity != "" && !stillCachedFor(cfg, identity) {
+			return errors.New("the sign-in changed while the certificate was being issued; run the command again")
+		}
+		// The old record goes first: while the files are being replaced, the
+		// certificate on disk must not read as the previous person's.
+		if err = writeLeafIdentity(base, "", false); err != nil {
+			return err
+		}
 		if err = writeLeaf(base, issued); err != nil {
 			return err
 		}
+		// Filed under the identity it was minted for, and only if that is still
+		// the one signed in: a `login` as someone else may have landed since
+		// the path was chosen, and the certificate then answers to the new
+		// person, not to the one the name was resolved for.
+		if err = writeLeafIdentity(base, identity, stillCachedFor(cfg, identity)); err != nil {
+			return err
+		}
 		mintedInfo(issued)
+		// What is on disk, byte for byte, which is what the caller copies.
 		result = issued
+		result.Certificate = clientChain(issued.Certificate, issued.Authority)
+		result.Key = issued.Key + "\n"
 		return nil
 	})
 	return result, err
@@ -311,7 +387,35 @@ func postgresCertificate(ctx context.Context, cfg Config, request pgRequest, bas
 // version of this command, one minted for a different identity, or one
 // whose key and certificate no longer match is not a reason to fail
 // outright when minting a fresh one is always available.
-func readCachedLeaf(base, wantCommonName string) (leaf, bool) {
+//
+// The identity that was signed in when it was minted is part of the match,
+// beside the common name: a certificate with no identity recorded (one from a
+// release before profiles, or one minted with nobody signed in) is a miss and
+// is minted again once.
+func readCachedLeaf(base, wantCommonName, wantIdentity string) (leaf, bool) {
+	if wantIdentity == "" || !leafIdentityMatches(base, wantIdentity) {
+		return leaf{}, false
+	}
+	issued, ok := readLeafFiles(base, wantCommonName)
+	if !ok {
+		return leaf{}, false
+	}
+	leafReadHook()
+	// The record is read again after the pair: the files are replaced with the
+	// record removed first and written last, so one that still names this
+	// identity after the read says the pair was not swapped under it.
+	if !leafIdentityMatches(base, wantIdentity) {
+		return leaf{}, false
+	}
+
+	return issued, true
+}
+
+// leafReadHook is a seam for a test: it runs between reading the pair and
+// reading the identity record again.
+var leafReadHook = func() {}
+
+func readLeafFiles(base, wantCommonName string) (leaf, bool) {
 	certPEM, err := os.ReadFile(base + ".crt")
 	if err != nil {
 		return leaf{}, false
@@ -350,6 +454,45 @@ func readCachedLeaf(base, wantCommonName string) (leaf, bool) {
 	}
 
 	return leaf{Certificate: string(certPEM), Key: string(keyPEM), Authority: string(caPEM), Parsed: parsed}, true
+}
+
+// leafIdentityFile is the file beside a cached certificate that says who was
+// signed in when it was minted: the digest of cacheIdentity, so no subject or
+// address is written in clear. The certificate is reused only when it equals
+// the digest of the identity signed in now.
+//
+// It is a file beside the pair, rather than a part of the pair's path, so that
+// the default profile's paths stay exactly what they were.
+func leafIdentityFile(base string) string { return base + ".identity" }
+
+func identityDigest(identity string) string {
+	sum := sha256.Sum256([]byte(identity))
+
+	return hex.EncodeToString(sum[:])
+}
+
+func leafIdentityMatches(base, identity string) bool {
+	recorded, err := os.ReadFile(leafIdentityFile(base))
+	if err != nil {
+		return false
+	}
+
+	return strings.TrimSpace(string(recorded)) == identityDigest(identity)
+}
+
+// writeLeafIdentity records who the certificate at base was minted for. With
+// nobody to name, or when the sign-in changed while it was minted, it records
+// nothing, which no later identity matches.
+func writeLeafIdentity(base, identity string, stillSignedIn bool) error {
+	if identity == "" || !stillSignedIn {
+		if err := os.Remove(leafIdentityFile(base)); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("replace %s: %w", leafIdentityFile(base), err)
+		}
+
+		return nil
+	}
+
+	return writeSecret(leafIdentityFile(base), []byte(identityDigest(identity)+"\n"))
 }
 
 // mintedInfo is what the audit trail will show for a freshly minted

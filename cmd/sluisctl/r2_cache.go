@@ -48,7 +48,7 @@ func r2CachePath(issuer, clientID, identity, audience string) (string, error) {
 	if identity == "" {
 		return "", errNoCacheIdentity
 	}
-	dir, err := configDir()
+	dir, err := stateDir()
 	if err != nil {
 		return "", err
 	}

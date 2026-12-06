@@ -26,6 +26,10 @@ var errWouldReplaceAnother = errors.New("another person is already signed in her
 // guardSession decides whether `login` may write the new session over the one
 // cached for the issuer.
 //
+// The question is asked of the active profile's session alone: a different
+// person in profile X does not touch the default profile's session, and the
+// other way round, since each profile is a session file of its own.
+//
 // It returns who was replaced (the name of the person, empty when nobody
 // was) and, when the sign-in must not proceed, an error that names both people
 // and what to do. The existing session is read locally with loadSession, the
@@ -61,8 +65,9 @@ func guardSession(issuer string, fresh Session, replace bool) (string, error) {
 	}
 
 	return "", fmt.Errorf("%w: %s.%s Signing in as %s would switch every process that uses this account's "+
-		"sluisctl sign-in to %s. Nothing was changed. To switch on purpose, run `sluisctl login --replace`",
-		errWouldReplaceAnother, who, unsure, other, other)
+		"sluisctl sign-in%s to %s. Nothing was changed. To keep both sign-ins, sign in under another profile: "+
+		"`sluisctl login --profile <name>`. To switch on purpose, run `sluisctl login --replace`",
+		errWouldReplaceAnother, who, unsure, other, inProfile(), other)
 }
 
 // sessionIsLive says whether a cached session could still be used: its refresh
@@ -114,4 +119,13 @@ func personName(session Session) string {
 func describeBoth(a, b Session) (string, string) {
 	return fmt.Sprintf("%s (subject %s)", personLabel(a), a.Subject),
 		fmt.Sprintf("%s (subject %s)", personLabel(b), b.Subject)
+}
+
+// inProfile says which sign-in is meant when it is not the default one.
+func inProfile() string {
+	if name := profileOrDefault(); name != "" {
+		return " in profile " + name
+	}
+
+	return ""
 }

@@ -120,6 +120,7 @@ type baoRequest struct {
 func parseBaoFlags(args []string) (baoRequest, []string, error) {
 	var request baoRequest
 	flags := flag.NewFlagSet("bao", flag.ContinueOnError)
+	addProfileFlag(flags)
 	flags.StringVar(&request.issuer, "issuer", "", "the issuer, when not configured")
 	flags.StringVar(&request.clientID, "client", "", "the client to present")
 	flags.StringVar(&request.audience, "audience", openbaoAudience, "the exchange client OpenBAO accepts")
@@ -153,7 +154,7 @@ func parseBaoFlags(args []string) (baoRequest, []string, error) {
 
 	// --ca-cert, $BAO_CACERT, $VAULT_CACERT, then the trust roots `login`
 	// saved (trust_roots.go); with none, the system's roots alone.
-	request.caCert, request.caSaved = openbaoCACert(request.caCert)
+	request.caCert, request.caSaved = openbaoCACert(request.caCert, trustIssuerInUse(request.issuer))
 	if request.caCert != "" {
 		roots, err := openbaoRoots(request.caCert)
 		if err != nil {

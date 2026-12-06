@@ -15,6 +15,7 @@ Commands that authenticate, then run another program or write a file you own. Ot
 | `--login-ns` | The target namespace, then `$SLUISCTL_BAO_LOGIN_NAMESPACE` |
 | `--audience` | `openbao` |
 | `--issuer`, `--client` | What `login` wrote |
+| `--profile` | `$SLUISCTL_PROFILE`, else the default [profile](sluisctl.md#profiles). Like the others, before the `bao` subcommand |
 | `--forget` | Revokes and removes the cached token; needs no bao command. With `--login-ns` it clears that entry |
 
 | Behavior | Rule |
@@ -63,6 +64,7 @@ sluisctl r2 --service-url https://r2-broker.example.com -- credentials \
 | `--audience` | `$SLUISCTL_R2_AUDIENCE`, then `r2-broker` |
 | `--service-url` | `$SLUISCTL_R2_SERVICE_URL`; injected as `r2broker`'s `--service-url` after the subcommand unless the command names one |
 | `--issuer`, `--client` | What `login` wrote |
+| `--profile` | `$SLUISCTL_PROFILE`, else the default [profile](sluisctl.md#profiles) |
 
 | Behavior | Rule |
 |---|---|
@@ -99,6 +101,7 @@ sluisctl pg   --address https://openbao.example:8200 -ns staging -- pg_dump orde
 | `--common-name` | The signed-in identity | Requested common name |
 | `--audience` | `openbao` | Exchange client OpenBAO accepts |
 | `--issuer`, `--client` | What `login` wrote | |
+| `--profile` | `$SLUISCTL_PROFILE`, else the default [profile](sluisctl.md#profiles) | Whose sign-in, and whose certificate cache |
 
 The login is `bao`'s and shares its cache, keyed by address, login namespace, mount and role.
 
@@ -106,8 +109,8 @@ The login is `bao`'s and shares its cache, keyed by address, login namespace, mo
 
 | Aspect | Rule |
 |---|---|
-| Cache | `<config>/credentials/<address-hash>/<ns>/<role>/client.{crt,key}`, plus `client-ca.crt` when the role returns a chain; `0600` in `0700`. No TTL is sent; the role's `max_ttl` decides |
-| Reuse | While more than five minutes remain (`awsCacheMargin`) and the cached common name matches. Otherwise minted under a lock |
+| Cache | `<config>/credentials/<address-hash>/<ns>/<role>/client.{crt,key}`, plus `client-ca.crt` when the role returns a chain and `client.identity`; `0600` in `0700`. Under a named [profile](sluisctl.md#profiles), `<config>/profiles/<name>/credentials/...`. The command is run as a child and given a private per-run copy (`0600` files in a `0700` temporary directory, removed when it ends), so a re-mint cannot swap the pair under it. No TTL is sent; the role's `max_ttl` decides |
+| Reuse | While more than five minutes remain (`awsCacheMargin`), the cached common name matches and `client.identity` (a digest of who was signed in) matches the sign-in now. A certificate without it, or minted for another person even under the same `--common-name`, is minted again under a lock |
 | Check | The certificate is checked against the key before it is written. A role that will not sign the name refuses |
 
 ### The environment

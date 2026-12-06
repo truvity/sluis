@@ -55,7 +55,7 @@ func awsCachePath(issuer, identity, audience, roleARN string) (string, error) {
 	if identity == "" {
 		return "", errNoCacheIdentity
 	}
-	dir, err := configDir()
+	dir, err := stateDir()
 	if err != nil {
 		return "", err
 	}

@@ -152,10 +152,21 @@ func TestOnlyOurOwnBlockIsRewritten(t *testing.T) {
 		t.Errorf("strip = %q, want a trailing newline before our block", got)
 	}
 	// A half-written block — interrupted, or edited by hand — must not
-	// take the rest of the file with it.
-	if got := strip(theirs + marker + "\n[profile half]\n"); got != theirs {
-		t.Errorf("an unterminated block left %q", got)
+	// take the rest of the file with it: it is refused, and nothing is dropped.
+	if got, err := stripBlock(theirs+marker+"\n[profile half]\n[profile later]\n", marker, endMarker); err == nil || got != "" ||
+		!errors.Is(err, errUnterminatedBlock) {
+		t.Errorf("an unterminated block gave %q, %v, want a refusal", got, err)
 	}
+}
+
+// strip is stripBlock for the default block, for a test that has no half block.
+func strip(body string) string {
+	out, err := stripBlock(body, marker, endMarker)
+	if err != nil {
+		panic(err)
+	}
+
+	return out
 }
 
 // The loopback page reflects the issuer's `error_description`, which

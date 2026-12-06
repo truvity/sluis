@@ -126,7 +126,7 @@ func mintSessionToken(ctx context.Context, cfg Config, session Session) (tokens.
 		// A refused refresh means the session ended: revoked, expired,
 		// or the account suspended. Signing in again is the only answer,
 		// so it reads as not signed in rather than as a failure.
-		return tokens.Token{}, errNotSignedIn
+		return tokens.Token{}, notSignedIn()
 	}
 
 	var granted struct {
@@ -198,7 +198,7 @@ func accessOf(ctx context.Context, cfg Config, token string) (accessAnswer, erro
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode == http.StatusUnauthorized {
-		return accessAnswer{}, errNotSignedIn
+		return accessAnswer{}, notSignedIn()
 	}
 	if response.StatusCode != http.StatusOK {
 		return accessAnswer{}, fmt.Errorf("the issuer answered %s asking what you are granted", response.Status)
@@ -233,6 +233,9 @@ func whoami(args []string) error {
 	if who != "" {
 		_, _ = fmt.Fprintln(stdout, who)
 	}
+	if profile := profileOrDefault(); profile != "" {
+		_, _ = fmt.Fprintf(stdout, "profile: %s\n", profile)
+	}
 
 	access, err := accessOf(context.Background(), cfg, token.AccessToken)
 	if err != nil {
@@ -258,6 +261,7 @@ func whoami(args []string) error {
 // because an argument is in the process list and in a shell history.
 func exchange(args []string) error {
 	flags := flag.NewFlagSet("exchange", flag.ContinueOnError)
+	addProfileFlag(flags)
 	audience := flags.String("audience", "", "what the token should be for")
 	issuer := flags.String("issuer", "", "the issuer, when not configured")
 	clientID := flags.String("client", "", "the client to present")
@@ -314,6 +318,7 @@ func exchangeAs(ctx context.Context, issuer, client, subject, subjectType, audie
 // signedIn is the opening of every command that needs a token.
 func signedIn(args []string, name string) (Config, tokens.Token, error) {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
+	addProfileFlag(flags)
 	issuer := flags.String("issuer", "", "the issuer, when not configured")
 	clientID := flags.String("client", "", "the client to present")
 	if err := flags.Parse(args); err != nil {

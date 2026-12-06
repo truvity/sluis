@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -34,10 +35,15 @@ func kubeconfig(args []string) error {
 		binary = "sluisctl"
 	}
 
+	profile := profileOrDefault()
 	// A user left by a release that still called itself accessctl is
-	// renamed first, so that its contexts end up on the new name.
-	if err = renameLegacyKubeUsers(binary, cfg.Issuer); err != nil {
-		return err
+	// renamed first, so that its contexts end up on the new name. That is
+	// the default profile's old state: a named profile has none, and the
+	// rename would write the default form into a kubeconfig on its behalf.
+	if profile == "" {
+		if err = renameLegacyKubeUsers(binary, cfg.Issuer); err != nil {
+			return err
+		}
 	}
 
 	written := 0
@@ -46,19 +52,22 @@ func kubeconfig(args []string) error {
 		if !ok {
 			continue
 		}
-		user := kubeUserPrefix + name
+		// A named profile's contexts and users carry its name, so they sit
+		// beside the default profile's rather than over them.
+		suffix := profileSuffix(profile)
+		user := kubeUserPrefix + name + suffix
 		// The exec plugin, which kubectl runs when it needs a token. The
 		// audience is the cluster's client id, so one plugin serves
 		// every cluster and nothing is duplicated per context.
 		if err = kubectl(append([]string{"config", "set-credentials", user},
-			credentialArgs(binary, one.Audience, cfg.Issuer)...)...); err != nil {
+			credentialArgsFor(binary, one.Audience, cfg.Issuer, profile)...)...); err != nil {
 			return err
 		}
-		if err = kubectl("config", "set-context", name, "--user="+user, "--cluster="+name); err != nil {
+		if err = kubectl("config", "set-context", name+suffix, "--user="+user, "--cluster="+name); err != nil {
 			return err
 		}
 		written++
-		_, _ = fmt.Fprintf(stdout, "context %s\n", name)
+		_, _ = fmt.Fprintf(stdout, "context %s\n", name+suffix)
 	}
 
 	if written == 0 {
@@ -69,8 +78,19 @@ func kubeconfig(args []string) error {
 	// is not ours to write: it comes from the platform's own kubeconfig
 	// or from `aws eks update-kubeconfig`, and inventing one would be
 	// inventing an address to trust.
-	_, _ = fmt.Fprintln(stdout, "\nEach context expects a cluster entry of the same name.")
+	_, _ = fmt.Fprintln(stdout, "\nEach context expects a cluster entry of the same name"+
+		clusterNote(profile)+".")
 	return nil
+}
+
+// clusterNote says, for a named profile, that the cluster entry is the plain
+// cluster name: only the context and the user carry the profile.
+func clusterNote(profile string) string {
+	if profile == "" {
+		return ""
+	}
+
+	return " without the " + profileSuffix(profile) + " suffix"
 }
 
 // execAPIVersion is what the contexts declare. kubectl passes its own
@@ -83,12 +103,26 @@ const execAPIVersion = "client.authentication.k8s.io/v1"
 // context this tool writes is only as good as this list, and the cost of
 // one wrong entry is a context that cannot authenticate at all.
 func credentialArgs(binary, audience, issuer string) []string {
-	return []string{
+	return credentialArgsFor(binary, audience, issuer, "")
+}
+
+// credentialArgsFor is credentialArgs for a profile: a named profile's plugin
+// runs `kube-token --profile <name>`, so kubectl answers from that profile's
+// sign-in and from nothing else, whatever the shell it runs in has set. The
+// default profile (an empty name) gets exactly the arguments it always had.
+func credentialArgsFor(binary, audience, issuer, profile string) []string {
+	args := []string{
 		"--exec-api-version=" + execAPIVersion,
 		"--exec-command=" + binary,
 		"--exec-arg=kube-token",
 		"--exec-arg=--audience=" + audience,
 		"--exec-arg=--issuer=" + issuer,
+	}
+	if profile != "" {
+		args = append(args, "--exec-arg=--profile="+profile)
+	}
+
+	return append(args,
 		// REQUIRED, and its absence is why every context this tool wrote
 		// was unusable. `interactiveMode` is optional in
 		// client.authentication.k8s.io/v1beta1, which defaults it, and
@@ -108,8 +142,7 @@ func credentialArgs(binary, audience, issuer string) []string {
 		// `sluisctl login`. Never also means kubectl runs the plugin
 		// whether or not stdin exists, which is what makes the same
 		// kubeconfig work unchanged in CI.
-		"--exec-interactive-mode=Never",
-	}
+		"--exec-interactive-mode=Never")
 }
 
 // kubeUserPrefix starts the kubeconfig user name of a cluster, and
@@ -228,6 +261,8 @@ func awsConfig(args []string) error {
 		binary = "sluisctl"
 	}
 
+	profile := profileOrDefault()
+	suffix := profileSuffix(profile)
 	var profiles strings.Builder
 	written := 0
 	for _, one := range grants {
@@ -241,15 +276,15 @@ func awsConfig(args []string) error {
 		}
 		// `<role>@<account>`, which reads the way a person says it and
 		// sorts by role rather than by a number nobody remembers.
-		name := role + "@" + account
+		name := role + "@" + account + suffix
 		_, _ = fmt.Fprintf(&profiles, "\n[profile %s]\n", name)
-		_, _ = fmt.Fprintf(&profiles, "credential_process = %s aws --audience %s --issuer %s\n",
-			binary, one.Audience, cfg.Issuer)
+		_, _ = fmt.Fprintf(&profiles, "credential_process = %s aws --audience %s --issuer %s%s\n",
+			binary, one.Audience, cfg.Issuer, profileArg(profile))
 		written++
 		_, _ = fmt.Fprintf(stdout, "profile %s\n", name)
 	}
 
-	r2Profiles, r2Names := r2AWSProfiles(binary, cfg.Issuer, access.Cloudflare)
+	r2Profiles, r2Names := r2AWSProfilesFor(binary, cfg.Issuer, profile, access.Cloudflare)
 	profiles.WriteString(r2Profiles)
 	for _, name := range r2Names {
 		_, _ = fmt.Fprintf(stdout, "profile %s\n", name)
@@ -273,7 +308,12 @@ func awsConfig(args []string) error {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	body := strip(string(existing)) + marker + profiles.String() + endMarker + "\n"
+	opens, closes := blockMarkers(profile)
+	kept, err := stripBlock(string(existing), opens, closes)
+	if err != nil {
+		return fmt.Errorf("%s: %w (nothing was written)", path, err)
+	}
+	body := kept + opens + profiles.String() + closes + "\n"
 	if err = os.WriteFile(path, []byte(body), 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
@@ -289,34 +329,57 @@ const (
 	endMarker = "# <<< sluisctl <<<"
 )
 
-// strip removes a block this tool wrote before, so profiles for roles
-// somebody no longer holds do not survive as entries that fail only when
-// used.
-func strip(body string) string { return stripBlock(body, marker, endMarker) }
+// blockMarkers are the markers of the block one profile owns. A named profile
+// has a block of its own, so writing it never replaces the default profile's
+// (or another profile's) profiles; the default profile's markers are the ones
+// this tool has always written.
+func blockMarkers(profile string) (opens, closes string) {
+	if profile == "" {
+		return marker, endMarker
+	}
 
-// stripBlock is the same for any pair of markers: the AWS configuration
-// has one block, and a libpq service file has one per service
-// (credential_pki.go), which is the same rewriting done twice.
-func stripBlock(body, opens, closes string) string {
+	return "# >>> sluisctl (profile " + profile + ") >>>", "# <<< sluisctl (profile " + profile + ") <<<"
+}
+
+// profileArg is the ` --profile <name>` a generated command line ends with:
+// empty for the default profile, so its lines are what they always were.
+func profileArg(profile string) string {
+	if profile == "" {
+		return ""
+	}
+
+	return " --profile " + profile
+}
+
+// errUnterminatedBlock is a begin marker with no end marker after it.
+var errUnterminatedBlock = errors.New("a sluisctl block has no end marker")
+
+// stripBlock removes a block this tool wrote before, so profiles for roles
+// somebody no longer holds do not survive as entries that fail only when
+// used. It works for any pair of markers.
+//
+// A begin marker with no end marker after it is an error, and nothing is
+// removed: everything after it is the person's own file, and with several
+// profiles each owning a block, dropping "the rest" would take the other
+// profiles' blocks and whatever else follows with it.
+func stripBlock(body, opens, closes string) (string, error) {
 	start := strings.Index(body, opens)
 	if start >= 0 {
-		if end := strings.Index(body[start:], closes); end >= 0 {
-			body = body[:start] + body[start+end+len(closes):]
-		} else {
-			// A half-written block: interrupted, or edited by hand. What
-			// follows it is ours too, so it goes with it rather than
-			// being left to merge into the next one.
-			body = body[:start]
+		end := strings.Index(body[start:], closes)
+		if end < 0 {
+			return "", fmt.Errorf("%w: %q has no matching %q after it; fix or remove that line by hand, then run this again",
+				errUnterminatedBlock, opens, closes)
 		}
+		body = body[:start] + body[start+end+len(closes):]
 	}
 	// Exactly one trailing newline, whatever was there. Without this
 	// every run adds a blank line to a file people read, which is a
 	// small wrongness that accumulates into an obvious one.
 	body = strings.TrimRight(body, "\n\t ")
 	if body == "" {
-		return ""
+		return "", nil
 	}
-	return body + "\n"
+	return body + "\n", nil
 }
 
 func awsConfigPath() (string, error) {

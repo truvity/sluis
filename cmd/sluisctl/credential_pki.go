@@ -222,7 +222,7 @@ func writeLeaf(base string, issued leaf) error {
 // certificate and a key that expire on their own, and a path that says
 // which installation, namespace and role they are for.
 func credentialDir(address, namespace, role string) (string, error) {
-	base, err := configDir()
+	base, err := stateDir()
 	if err != nil {
 		return "", err
 	}

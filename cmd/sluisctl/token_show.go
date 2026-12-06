@@ -38,6 +38,11 @@ func showClaims(w io.Writer, compact, format string) error {
 	}
 
 	out := map[string]any{}
+	// Not a claim: the profile this token was issued under, when it is not the
+	// default one, so that a pasted answer says whose sign-in it came from.
+	if profile := profileOrDefault(); profile != "" {
+		out["profile"] = profile
+	}
 	for _, key := range []string{"iss", "sub", "aud", "groups"} {
 		if v, ok := all[key]; ok {
 			out[key] = v

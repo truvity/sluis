@@ -102,7 +102,7 @@ func fetchConfiguration(ctx context.Context, cfg Config) (issuerConfiguration, e
 	case http.StatusNotFound:
 		return issuerConfiguration{}, errNoConfiguration
 	case http.StatusUnauthorized:
-		return issuerConfiguration{}, errNotSignedIn
+		return issuerConfiguration{}, notSignedIn()
 	default:
 		return issuerConfiguration{}, fmt.Errorf("the issuer answered %s", response.Status)
 	}
@@ -118,7 +118,7 @@ func fetchConfiguration(ctx context.Context, cfg Config) (issuerConfiguration, e
 // when it has them, instance and region. The older function and
 // restoreFunction keys, which a person wrote, are left alone.
 func saveBackupConfiguration(doc issuerConfiguration) error {
-	saved, err := readConfigFile()
+	saved, err := readScopedConfig()
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func saveBackupConfiguration(doc issuerConfiguration) error {
 	if doc.Region != "" {
 		saved.Backup.Region = doc.Region
 	}
-	return saveConfig(saved)
+	return saveScopedConfig(saved)
 }
 
 // loginAfterConfiguration is login's best-effort hook: it reads the freshly
@@ -297,7 +297,7 @@ func issuerError(err error) error {
 	}
 	switch coded.Code() {
 	case connect.CodeUnauthenticated:
-		return errNotSignedIn
+		return notSignedIn()
 	case connect.CodePermissionDenied:
 		return fmt.Errorf("%w: %s", errNotGranted, coded.Message())
 	case connect.CodeUnimplemented:

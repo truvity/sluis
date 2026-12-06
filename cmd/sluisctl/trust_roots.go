@@ -51,7 +51,10 @@ func saveTrustRoots(issuer string, bundle trustroots.Bundle) (_ TrustConfig, cha
 	if err != nil {
 		return TrustConfig{}, false, fmt.Errorf("the issuer's trust roots: %w", err)
 	}
-	dir, err := configDir()
+	// The default profile's copy is beside config.yaml; a named profile keeps
+	// its own in its directory, so signing in under it never replaces, or
+	// clears, the roots the default profile uses.
+	dir, err := stateDir()
 	if err != nil {
 		return TrustConfig{}, false, err
 	}
@@ -74,20 +77,20 @@ func saveTrustRoots(issuer string, bundle trustroots.Bundle) (_ TrustConfig, cha
 	if err = os.Rename(tmp.Name(), path); err != nil {
 		return TrustConfig{}, false, err
 	}
-	saved, err := readConfigFile()
+	saved, err := readScopedConfig()
 	if err != nil {
 		return TrustConfig{}, false, err
 	}
 	next := TrustConfig{Issuer: issuer, File: path, Roots: parsed.Roots}
 	changed = !slices.Equal(saved.Trust.Roots, next.Roots) || saved.Trust.Issuer != issuer
 	saved.Trust = next
-	return next, changed, saveConfig(saved)
+	return next, changed, saveScopedConfig(saved)
 }
 
 // clearTrustRoots forgets a saved copy: the issuer signed in at last publishes
 // none, and roots from another installation are not this one's.
 func clearTrustRoots() error {
-	saved, err := readConfigFile()
+	saved, err := readScopedConfig()
 	if err != nil {
 		return err
 	}
@@ -100,7 +103,7 @@ func clearTrustRoots() error {
 		}
 	}
 	saved.Trust = TrustConfig{}
-	return saveConfig(saved)
+	return saveScopedConfig(saved)
 }
 
 // savedTrustRoots is the saved bundle's path, or "" when there is none that
@@ -116,18 +119,65 @@ func savedTrustRoots() string {
 	return saved.Trust.File
 }
 
+// savedTrustRootsFor is savedTrustRoots for the issuer a command is about to
+// use. The roots are the installation they were read from publishes, so they
+// are offered only for that issuer: with another in use, path is "" and
+// elsewhere names the issuer they were saved for. With no issuer to compare
+// (none could be chosen) there are no private roots: a connection is never
+// made on the strength of roots saved for some other installation.
+func savedTrustRootsFor(issuer string) (path, elsewhere string) {
+	path = savedTrustRoots()
+	if path == "" {
+		return "", ""
+	}
+	saved, err := readConfigFile()
+	if err != nil {
+		return "", ""
+	}
+	want, have := trimIssuer(issuer), trimIssuer(saved.Trust.Issuer)
+	switch {
+	case want == "":
+		return "", ""
+	case have != want:
+		return "", saved.Trust.Issuer
+	}
+	return path, ""
+}
+
+func trimIssuer(issuer string) string {
+	return strings.TrimSuffix(strings.TrimSpace(issuer), "/")
+}
+
+// trustIssuerInUse is the issuer a command would talk to, from the same
+// choice every command makes (--issuer, $SLUISCTL_ISSUER, the pin, the one live
+// session, the last sign-in), or "" when none can be made yet.
+func trustIssuerInUse(issuerFlag string) string {
+	cfg, err := loadConfig(issuerFlag, "")
+	if err != nil {
+		return ""
+	}
+	return cfg.Issuer
+}
+
 // openbaoCACert is the CA bundle for the OpenBAO connection: --ca-cert, then
-// $BAO_CACERT, then $VAULT_CACERT, then the trust roots saved at login. saved
+// $BAO_CACERT, then $VAULT_CACERT, then the trust roots saved at login, when
+// they were saved for issuer (the one in use; see [trustIssuerInUse]). saved
 // says it came from the last, which a child `bao` is given only when it
 // verifies the server (see [bundleVerifies]). With none, the system's roots.
-func openbaoCACert(flagValue string) (path string, saved bool) {
+func openbaoCACert(flagValue, issuer string) (path string, saved bool) {
 	if path = strings.TrimSpace(flagValue); path != "" {
 		return path, false
 	}
 	if path = firstEnv(envOpenBAOCACert, envVaultCACert); path != "" {
 		return path, false
 	}
-	if path = savedTrustRoots(); path != "" {
+	path, elsewhere := savedTrustRootsFor(issuer)
+	if elsewhere != "" {
+		_, _ = fmt.Fprintf(os.Stderr, "sluisctl: not using the saved trust roots: they are for %s, not %s; "+
+			"pass --ca-cert, or sign in at %s to save its roots\n", elsewhere, trimIssuer(issuer), trimIssuer(issuer))
+		return "", false
+	}
+	if path != "" {
 		return path, true
 	}
 	return "", false
