@@ -86,6 +86,16 @@ var (
 )
 
 func run(args []string) error {
+	// The profile is per run. A leading `--profile <name>` is read here, before
+	// the command is chosen, which is the one place that reaches every command
+	// (`backup` and `restore` use --profile for the AWS profile after their name).
+	profileFlagValue = nil
+	defer func() { profileFlagValue, profileNoticeWanted = nil, false }()
+	args, err := leadingProfile(args)
+	if err != nil {
+		return err
+	}
+	profileNoticeWanted = len(args) > 0 && profileNoticeCommands[args[0]]
 	if len(args) == 0 {
 		usage(os.Stderr)
 		return badUsage("no command")
@@ -98,6 +108,8 @@ func run(args []string) error {
 		return login(args[1:])
 	case "whoami":
 		return whoami(args[1:])
+	case "profiles":
+		return profilesCommand(args[1:])
 	case "exchange":
 		return exchange(args[1:])
 	case "cloudflare":
@@ -157,6 +169,7 @@ func usage(to *os.File) {
   version       this build's own version (also --version, -version)
   login         sign in at the issuer, once, in a browser
   whoami        who you are, and what your groups open
+  profiles      the profiles on this account and who is signed in under each
   setup         kubeconfig and aws-config together
 
   kubeconfig    a context per cluster you are granted
@@ -183,6 +196,13 @@ func usage(to *os.File) {
   render        an installation in, the service and policy documents out
   policy render the one policy document an installation reads, from its layers
   policy fragment check  a company's own access rows against its ceiling, before they are merged
+
+A profile keeps its own sign-in, so several people (or one person in several
+roles) can be signed in at once under one account: sluisctl --profile <name>
+<command>, or $SLUISCTL_PROFILE. --profile <name> after the command works for
+every command but backup, restore and recovery, where --profile is the AWS
+profile.
+Without either, the default profile is used, exactly as before.
 
 sluisctl's own flags on bao go BEFORE the bao subcommand; bao's own
 (including -namespace) go after it, exactly where bao has always

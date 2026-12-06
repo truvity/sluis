@@ -309,7 +309,7 @@ func legacySessionPath() (string, error) {
 //     the same file and one would lose its token. Separate files make
 //     that impossible rather than unlikely.
 func sessionPath(issuer string) (string, error) {
-	dir, err := configDir()
+	dir, err := stateDir()
 	if err != nil {
 		return "", err
 	}
@@ -353,12 +353,44 @@ func sessionFileName(issuer string) string {
 // that wants a section of this file (sshKnownHosts.go's own list) without
 // needing a signed-in issuer at all. A file that does not exist yet reads
 // as an empty Config, exactly as a fresh `login` would leave it.
+//
+// For a named profile the installation's own state that login saves (the
+// trust roots and the backup addresses) is read from the profile's own copy
+// and laid over this file's: see scopedConfigPath.
 func readConfigFile() (Config, error) {
-	cfg := Config{}
 	path, err := configPath()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg, err := readConfigAt(path)
 	if err != nil {
 		return cfg, err
 	}
+	profile, err := activeProfile()
+	if err != nil || profile == "" {
+		return cfg, err
+	}
+	own, err := readScopedConfig()
+	if err != nil {
+		return cfg, err
+	}
+	if own.Trust.Issuer != "" || own.Trust.File != "" || len(own.Trust.Roots) > 0 {
+		cfg.Trust = own.Trust
+	}
+	cfg.Backup.Endpoint = firstNonEmpty(own.Backup.Endpoint, cfg.Backup.Endpoint)
+	cfg.Backup.RestoreEndpoint = firstNonEmpty(own.Backup.RestoreEndpoint, cfg.Backup.RestoreEndpoint)
+	cfg.Backup.Function = firstNonEmpty(own.Backup.Function, cfg.Backup.Function)
+	cfg.Backup.RestoreFunction = firstNonEmpty(own.Backup.RestoreFunction, cfg.Backup.RestoreFunction)
+	cfg.Backup.Instance = firstNonEmpty(own.Backup.Instance, cfg.Backup.Instance)
+	cfg.Backup.Region = firstNonEmpty(own.Backup.Region, cfg.Backup.Region)
+
+	return cfg, nil
+}
+
+// readConfigAt reads one config file as it is; a file that is not there is an
+// empty Config.
+func readConfigAt(path string) (Config, error) {
+	cfg := Config{}
 	raw, err := os.ReadFile(path) //nolint:gosec // a path this tool owns
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -370,6 +402,59 @@ func readConfigFile() (Config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// scopedConfigPath is the config file that login's own saves go to: config.yaml
+// for the default profile, and <profile dir>/config.yaml for a named one. A
+// named profile's file holds the installation state login saves (trust: and
+// backup:) and nothing else, so signing in under a profile never rewrites, or
+// clears, what the default profile uses.
+func scopedConfigPath() (string, error) {
+	profile, err := activeProfile()
+	if err != nil {
+		return "", err
+	}
+	if profile == "" {
+		return configPath()
+	}
+	dir, err := stateDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(dir, "config.yaml"), nil
+}
+
+// readScopedConfig reads that file as it is, with no overlay.
+func readScopedConfig() (Config, error) {
+	path, err := scopedConfigPath()
+	if err != nil {
+		return Config{}, err
+	}
+
+	return readConfigAt(path)
+}
+
+// saveScopedConfig writes it back: whole for the default profile, as it
+// always was, and atomically for a profile's.
+func saveScopedConfig(cfg Config) error {
+	profile, err := activeProfile()
+	if err != nil {
+		return err
+	}
+	if profile == "" {
+		return saveConfig(cfg)
+	}
+	path, err := scopedConfigPath()
+	if err != nil {
+		return err
+	}
+	body, err := yaml.Marshal(Config{Trust: cfg.Trust, Backup: cfg.Backup})
+	if err != nil {
+		return fmt.Errorf("render the configuration: %w", err)
+	}
+
+	return writeFileAtomic(path, body, 0o600)
 }
 
 // envIssuer pins the issuer for one shell or one credential_process, like
@@ -408,20 +493,39 @@ func resolveConfig(issuer, clientID string, forLogin bool) (Config, error) {
 	if pinned == "" {
 		pinned = strings.TrimSpace(cfg.Issuer)
 	}
+	named := strings.TrimSpace(clientID) != ""
 	if clientID = strings.TrimSpace(clientID); clientID != "" {
 		cfg.ClientID = clientID
+	}
+
+	// The issuer the active profile last signed in at. The default profile's
+	// is in config.yaml; a named profile keeps its own, so signing in there
+	// never moves where the default profile's `login` goes. A named profile
+	// with none yet falls back to the installation's, which is only an address.
+	profile, err := activeProfile()
+	if err != nil {
+		return cfg, err
+	}
+	last := cfg.LastIssuer
+	if profile != "" {
+		if own := readProfileLastIssuer(); own != "" {
+			last = own
+		}
 	}
 
 	switch {
 	case pinned != "":
 		cfg.Issuer = pinned
 	case forLogin:
-		cfg.Issuer = cfg.LastIssuer
+		cfg.Issuer = last
 	default:
 		live := liveSessionIssuers()
 		switch len(live) {
 		case 0:
-			cfg.Issuer = cfg.LastIssuer
+			cfg.Issuer = last
+			if profile != "" && last == "" {
+				return cfg, notSignedIn()
+			}
 		case 1:
 			cfg.Issuer = live[0]
 		default:
@@ -437,6 +541,14 @@ func resolveConfig(issuer, clientID string, forLogin bool) (Config, error) {
 	}
 	if err = checkIssuerURL(cfg.Issuer); err != nil {
 		return cfg, err
+	}
+	// A named profile does not write the client to config.yaml (see login), so
+	// the client it signed in as is the one its session recorded, and that
+	// outranks the installation's.
+	if profile != "" && !named && !forLogin {
+		if held, loadErr := loadSession(cfg.Issuer); loadErr == nil && held.Client != "" {
+			cfg.ClientID = held.Client
+		}
 	}
 	if cfg.ClientID == "" {
 		cfg.ClientID, cfg.ClientDefaulted = DefaultClientID, true
@@ -501,32 +613,20 @@ func configFileHint() string {
 // which could still be used: it parses, carries a refresh token and names
 // its issuer, and does not say it has expired (Expires is zero when the
 // issuer gave no end, which is the usual case). The single-issuer
-// session.json of old releases names no issuer and is not counted.
+// session.json of old releases names no issuer and is not counted. Only the
+// active profile's sessions are looked at.
 func liveSessionIssuers() []string {
-	dir, err := configDir()
-	if err != nil {
-		return nil
-	}
-	entries, err := os.ReadDir(filepath.Join(dir, "sessions"))
+	dir, err := stateDir()
 	if err != nil {
 		return nil
 	}
 	seen := map[string]bool{}
 	var out []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-			continue
-		}
-		session, err := readSession(filepath.Join(dir, "sessions", e.Name()))
-		if err != nil || session.Issuer == "" {
-			continue
-		}
-		if !session.Expires.IsZero() && !session.Expires.After(time.Now()) {
-			continue
-		}
-		if !seen[session.Issuer] {
-			seen[session.Issuer] = true
-			out = append(out, session.Issuer)
+	sessions := liveSessionsIn(dir)
+	for i := range sessions {
+		if issuer := sessions[i].Issuer; !seen[issuer] {
+			seen[issuer] = true
+			out = append(out, issuer)
 		}
 	}
 	sort.Strings(out)
@@ -591,7 +691,7 @@ func loadSession(issuer string) (Session, error) {
 	// issuer, which reads as expiry and sends people to re-run a login
 	// that already worked.
 	if session.Issuer != "" && session.Issuer != issuer {
-		return Session{}, errNotSignedIn
+		return Session{}, notSignedIn()
 	}
 
 	return session, nil
@@ -612,11 +712,11 @@ func readSession(path string) (Session, error) {
 
 	var session Session
 	if err = json.Unmarshal(raw, &session); err != nil {
-		return Session{}, errNotSignedIn
+		return Session{}, notSignedIn()
 	}
 
 	if session.RefreshToken == "" {
-		return Session{}, errNotSignedIn
+		return Session{}, notSignedIn()
 	}
 
 	return session, nil
@@ -635,6 +735,15 @@ func readSession(path string) (Session, error) {
 // than one process reaches this line at once; the legacy file goes when
 // the next login writes a proper one.
 func adoptLegacySession(issuer string) (Session, error) {
+	// The old single-file cache belongs to the default profile alone: a named
+	// profile never inherits a sign-in it did not make.
+	profile, err := activeProfile()
+	if err != nil {
+		return Session{}, err
+	}
+	if profile != "" {
+		return Session{}, notSignedIn()
+	}
 	path, err := legacySessionPath()
 	if err != nil {
 		return Session{}, err
@@ -642,7 +751,7 @@ func adoptLegacySession(issuer string) (Session, error) {
 
 	session, err := readSession(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Session{}, errNotSignedIn
+		return Session{}, notSignedIn()
 	}
 
 	if err != nil {

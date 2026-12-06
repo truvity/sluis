@@ -21,6 +21,7 @@ import (
 // The token goes to stdout only, never to an argument or a file.
 func token(args []string) error {
 	flags := flag.NewFlagSet("token", flag.ContinueOnError)
+	addProfileFlag(flags)
 	audience := flags.String("audience", "", "the client the token is for, e.g. openbao")
 	issuer := flags.String("issuer", "", "the issuer, when not configured")
 	clientID := flags.String("client", "", "the client to present")
@@ -63,6 +64,7 @@ func token(args []string) error {
 // that is not the credential is parsed as the credential.
 func kubeToken(args []string) error {
 	flags := flag.NewFlagSet("kube-token", flag.ContinueOnError)
+	addProfileFlag(flags)
 	audience := flags.String("audience", "", "the cluster's client id, e.g. k8s:prod")
 	issuer := flags.String("issuer", "", "the issuer, when not configured")
 	clientID := flags.String("client", "", "the client to present")
@@ -155,6 +157,7 @@ func requestedExecVersion() string {
 // holds a command and no secret.
 func awsCredentials(args []string) error {
 	flags := flag.NewFlagSet("aws", flag.ContinueOnError)
+	addProfileFlag(flags)
 	audience := flags.String("audience", "", "the role's client id, e.g. aws:1111:power")
 	roleARN := flags.String("role", "", "the role to assume, when it is not in the audience")
 	issuer := flags.String("issuer", "", "the issuer, when not configured")

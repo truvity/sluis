@@ -7,6 +7,10 @@ sluisctl version                            # sluisctl <version> (also --version
 sluisctl login   --issuer https://access.example
 sluisctl login   --device                   # approve a code in a browser on any device
 sluisctl login   --replace                  # switch on purpose from another person's live sign-in
+sluisctl login   --profile work             # a second sign-in under this account ([profiles](#profiles))
+sluisctl --profile work kubeconfig          # the profile before the command reaches every command
+SLUISCTL_PROFILE=work sluisctl whoami       # or from the environment
+sluisctl profiles                           # the profiles here, and who is signed in under each
 sluisctl whoami                             # who you are, and what it opens
 sluisctl setup                              # both of the next two
 
@@ -45,6 +49,7 @@ sluisctl policy fragment check --ceiling ceiling.yaml access.yaml   # a company'
 | `version` | this build's own version (also `--version`, `-version`) | below |
 | `login` | sign in at the issuer, once, in a browser | below |
 | `whoami` | who you are, and what your groups open | below |
+| `profiles` | the profiles on this account and who is signed in under each | [profiles](#profiles) |
 | `setup` | `kubeconfig` and `aws-config` together | below |
 | `kubeconfig` | a context per cluster you are granted | [what it writes](#what-it-writes-into-files-that-are-not-its-own) |
 | `aws-config` | a profile per cloud role you are granted | [what it writes](#what-it-writes-into-files-that-are-not-its-own) |
@@ -65,7 +70,7 @@ sluisctl policy fragment check --ceiling ceiling.yaml access.yaml   # a company'
 | Detail | Behavior |
 |---|---|
 | Source | `usage` in `cmd/sluisctl/main.go` |
-| Shared flags | `--audience`, `--issuer`, `--client`; the client defaults to what `login` wrote. `aws` also takes `--role` |
+| Shared flags | `--audience`, `--issuer`, `--client`; the client defaults to what `login` wrote. `aws` also takes `--role`. `--profile` selects a [profile](#profiles) |
 | Issuer scheme | An issuer must be `https://`. `http://` is accepted for `localhost`, `127.0.0.1` and `::1` only. The sign-in callback on the loopback port ignores a request that does not carry the sign-in's `state` |
 | Issuer choice | `--issuer`, else `$SLUISCTL_ISSUER`, else the `issuer:` key of `config.yaml` (these three pin the issuer), else the one issuer with a live session. When none is pinned and more than one issuer has a live session, the command exits 2 and lists them, rather than using the most recent login. A session counts as live if its file parses, holds a refresh token and does not record an expiry in the past. With no live session the last login is used, so the error is "not signed in". `login` without `--issuer` uses the pin, else the last login |
 | `login` | Authorization code with PKCE on a loopback port. With `--device`, or without `--device=false` where there is no browser to open (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` set, or Linux and other Unix with neither `DISPLAY` nor `WAYLAND_DISPLAY`), the RFC 8628 device grant instead: it prints the page, the code and the page with the code, and polls at the issuer's interval, 5 s more at each `slow_down`, until approval, denial or `expires_in`; the client needs `device_authorization: true`; chosen without the flag, a `404` falls back to the browser sign-in. Both cache the same session. If a session for the issuer is already cached, still live (its recorded end, if any, has not passed) and for a different person, `login` exits 1 with a message naming both and writes nothing, neither `config.yaml` nor the session file, because every process using this account's sign-in would switch to the new person; `--replace` says the switch is meant, and `login` then prints `Replaced the sign-in of <email>.` and carries on as before. Two sessions are the same person when their `sub` is equal, or, if either has none, their email (case ignored); when they cannot be compared (a `sub` on one side and only an email on the other, or a session that names nobody) `login` refuses too, and says it cannot tell. An expired or unreadable session, or none, is replaced without a question. The tokens of a refused sign-in are discarded, not revoked. The policy client is `kind: public` with a loopback redirect and `sign_in_exchange: true`, else later commands exit 4. Then it saves the issuer's `/.well-known/sluis-configuration` in `backup:` of `config.yaml`, when the issuer serves one, and its [trust roots](#trust-roots); a failure does not fail the sign-in |
@@ -155,7 +160,7 @@ sluisctl recovery verifier [--account recovery|conformance]
 
 | File | Holds |
 |---|---|
-| `<config>/config.yaml` | `clientId` and `lastIssuer` (the last sign-in, not a pin), written by `login`; `issuer:` pins the issuer and is only ever set by hand. A file written by an older release holds the last login under `issuer:`, which therefore counts as a pin until that line is removed |
+| `<config>/config.yaml` | Shared by every [profile](#profiles). `clientId` and `lastIssuer` (the last sign-in, not a pin), written by the default profile's `login`; `issuer:` pins the issuer and is only ever set by hand. A file written by an older release holds the last login under `issuer:`, which therefore counts as a pin until that line is removed |
 | `<config>/sessions/<issuer>-<hash>.json` | One per issuer: refresh token, last access token and expiry. A stored issuer that disagrees with the lookup reads as not signed in. Rotated tokens are written back; a refused refresh reads as not signed in |
 | `<config>/sessions/<issuer>-<hash>.json.lock` | A refresh holds it, so concurrent commands do not spend the refresh token twice |
 | `<config>/trust-roots.pem` | The [trust roots](#trust-roots) `login` last saved |
@@ -176,7 +181,30 @@ sluisctl recovery verifier [--account recovery|conformance]
 | Cloudflare refusals | The refusal marker beside a credential is scoped the same way |
 | Older releases | Entries written by v1.90.0 and earlier are not read again. They expire and are not deleted |
 
-A lock beside each file makes many callers one exchange. `login` touches no cache; delete a cache directory to exchange afresh.
+A lock beside each file makes many callers one exchange. `login` touches no cache; delete a directory to exchange afresh.
+
+## Profiles
+
+| Detail | Behavior |
+|---|---|
+| What | One more sign-in under the same operating-system account, with its own sessions and caches |
+| Use | Several people, or one person in several roles, signed in at once on an account that several processes share. Without it `login` refuses the second person |
+| Choosing | `sluisctl --profile <name> <command>`, `<command> --profile <name>`, or `$SLUISCTL_PROFILE`. The flag wins over the variable. `backup`, `restore` and `recovery password` take it only before the command: their own `--profile` is the AWS profile |
+| Empty | `--profile ""` exits 2, so a generated line that lost its name cannot run as the default person. `--profile default` is the explicit default; an empty or unset variable is the default profile |
+| Default | Unset, empty or `default` is the default profile: every path and every generated line is what it was before profiles existed. Nothing is migrated or moved |
+| Name | `[a-z0-9-]`, one to 32 characters, not starting with `-`. Anything else exits 2. `default` always means the default profile |
+| Paths | A named profile keeps `sessions/`, `aws/`, `kube/`, `r2/`, `cloudflare/`, `bao/` and `credentials/` under `<config>/profiles/<name>/`, with the same modes and locks. Its last issuer is `<config>/profiles/<name>/last-issuer` |
+| Shared | `config.yaml` stays at `<config>`: the issuer pin, client id and known hosts belong to the installation. A named `login` writes none of its own sign-in into it; it records its client in its session |
+| Own copy | A named `login` saves the trust roots and backup addresses it reads in `<config>/profiles/<name>/config.yaml` and `trust-roots.pem`, never over the default profile's. The profile reads its own over the shared ones, and private roots apply only to the issuer they were saved for |
+| No fallback | A profile with no session exits 3 with `not signed in (profile <name>)`. It never uses the default profile's session, and the old `session.json` is the default profile's alone |
+| Guard | `login` compares the new person with the session of the chosen profile only, so a different person under another profile is not refused. The refusal suggests `sluisctl login --profile <name>` |
+| Output | `whoami` prints `profile: <name>`, and `token --show` a `profile` key (not a claim), when the profile is not the default |
+| Default entries | `kubeconfig` and `aws-config` entries written for the default profile carry no `--profile`: they follow `$SLUISCTL_PROFILE` from the caller's environment. That keeps their output byte for byte the same, and lets consumers this tool does not generate (an AWS config from another tool, a Pulumi provider) pick the profile from the environment |
+| Warning | **Do not export `SLUISCTL_PROFILE` in a shell.** Every default-named context and profile there then authenticates as that profile's person. Prefix the one command (`SLUISCTL_PROFILE=work kubectl ...`, or `sluisctl --profile work ...`), or use the entries `kubeconfig` and `aws-config` write for the named profile, which carry `--profile` |
+| From the variable | When the profile comes from `$SLUISCTL_PROFILE`, each command that serves a credential or reads a sign-in prints `sluisctl: using profile <name> (from SLUISCTL_PROFILE)` on stderr, once: `aws`, `kube-token`, `token`, `github-token`, `exchange`, `cloudflare`, `r2`, `bao`, `pg`, `psql`, `ssh`, `kubeconfig`, `aws-config`, `setup`, `clients`, `backup`, `restore`. Never on stdout, so credential JSON and env output are unchanged. Not for `--profile`, `whoami`, `profiles`, `login` or `help` |
+| `kubeconfig` | Context `<cluster>+<name>` and user `sluisctl:<cluster>+<name>`, whose plugin runs `kube-token` with `--profile=<name>` |
+| `aws-config` | Profiles `<role>@<account>+<name>` and `<preset>@r2+<name>`, with `--profile <name>` on each `credential_process`, in a block marked `# >>> sluisctl (profile <name>) >>>` that the default block and other profiles' blocks do not touch. A begin marker with no end marker is refused, naming the file, and nothing is written |
+| `profiles` | Lists the default profile and each directory under `profiles/`, with the person per issuer for live sessions. Local files only; `*` marks the active one |
 
 ## Trust roots
 
@@ -184,8 +212,8 @@ A lock beside each file makes many callers one exchange. `login` touches no cach
 |---|---|
 | Source | `trust.roots` of the issuer's [`/.well-known/sluis-configuration`](backup.md#discovery), from `console.trust.roots` |
 | Saved | At every `login`, as `<config>/trust-roots.pem`. `trust:` of `config.yaml` holds `issuer`, `file` and `roots` (each `sha256` and `subject`). A new or changed bundle is listed on stderr. An issuer that publishes none, or answers `404`, clears the copy; one that fails keeps it. A bundle that is not CA certificates is not saved |
-| Used | The default `--ca-cert` of `bao`, `pg`, `psql` and `ssh known-hosts`, after `$BAO_CACERT` and `$VAULT_CACERT`, before the system's roots alone ([wrappers](sluisctl-wrappers.md)) |
-| One copy | The last sign-in's, whichever issuer it was at |
+| Used | The default `--ca-cert` of `bao`, `pg`, `psql` and `ssh known-hosts`, after `$BAO_CACERT` and `$VAULT_CACERT`, before the system's roots alone ([wrappers](sluisctl-wrappers.md)). Only for the issuer in `trust.issuer`: for any other, or when no issuer can be chosen, no private roots are used and stderr says so |
+| One copy | Per profile: the last sign-in's, whichever issuer it was at. A named [profile](#profiles) keeps its own, in its directory |
 | Not checked | No signature covers the bundle yet: it is as good as the TLS connection to the issuer and the sign-in |
 
 ## What it writes into files that are not its own
@@ -193,7 +221,7 @@ A lock beside each file makes many callers one exchange. `login` touches no cach
 | Target | Behavior |
 |---|---|
 | kubeconfig | Through `kubectl config`. Writes the credential and context, not the cluster entry; the address and CA come from the platform's kubeconfig or `aws eks update-kubeconfig` |
-| AWS config | Rewrites everything between `# >>> sluisctl >>>` and `# <<< sluisctl <<<` on each run. A profile is `<role>@<account>` with `credential_process = sluisctl aws --audience aws:<account>:<role>`; no secret |
+| AWS config | Rewrites everything between `# >>> sluisctl >>>` and `# <<< sluisctl <<<` on each run (a named [profile](#profiles) has a block of its own). A profile is `<role>@<account>` with `credential_process = sluisctl aws --audience aws:<account>:<role>`; no secret |
 
 ## In a job
 

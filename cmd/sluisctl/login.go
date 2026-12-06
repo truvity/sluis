@@ -35,6 +35,7 @@ import (
 // response for the same client, cached the same way.
 func login(args []string) error {
 	flags := flag.NewFlagSet("login", flag.ContinueOnError)
+	addProfileFlag(flags)
 	issuer := flags.String("issuer", "", "the sluis issuer, e.g. https://access.example")
 	clientID := flags.String("client", "", "the client to sign in as (default "+DefaultClientID+", else "+LegacyClientID+" if the issuer does not know it)")
 	device := flags.Bool("device", false, "sign in with a code approved in a browser on any device, instead of a browser on this machine "+
@@ -84,18 +85,31 @@ func login(args []string) error {
 	}
 	// Remember the sign-in, but never as a pin: `issuer:` stays whatever
 	// the person wrote there.
-	saved, err := readConfigFile()
-	if err != nil {
-		return err
-	}
-	saved.LastIssuer = cfg.Issuer
-	if !cfg.ClientDefaulted {
-		saved.ClientID = cfg.ClientID
+	profile := profileOrDefault()
+	if profile == "" {
+		saved, readErr := readConfigFile()
+		if readErr != nil {
+			return readErr
+		}
+		saved.LastIssuer = cfg.Issuer
+		if !cfg.ClientDefaulted {
+			saved.ClientID = cfg.ClientID
+		} else {
+			session.Client = cfg.ClientID
+		}
+		if err = saveConfig(saved); err != nil {
+			return err
+		}
 	} else {
+		// A named profile leaves config.yaml as it is: the issuer it signed in
+		// at is its own (last-issuer, beside its sessions), and the client it
+		// signed in as is kept in its session, which a refresh already prefers
+		// to the default. config.yaml belongs to the installation, and a
+		// sign-in under a profile must not change what the default profile does.
 		session.Client = cfg.ClientID
-	}
-	if err = saveConfig(saved); err != nil {
-		return err
+		if err = saveProfileLastIssuer(cfg.Issuer); err != nil {
+			return err
+		}
 	}
 	if err = saveSession(cfg.Issuer, session); err != nil {
 		return err
@@ -114,6 +128,10 @@ func login(args []string) error {
 
 	if replaced != "" {
 		_, _ = fmt.Fprintf(stdout, "Replaced the sign-in of %s.\n", replaced)
+	}
+	if profile != "" {
+		_, _ = fmt.Fprintf(stdout, "Signed in as %s (profile %s).\n", personLabel(session), profile)
+		return nil
 	}
 	_, _ = fmt.Fprintf(stdout, "Signed in as %s.\n", personLabel(session))
 	return nil

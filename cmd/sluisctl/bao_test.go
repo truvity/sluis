@@ -68,8 +68,8 @@ func newFakeBao(t *testing.T) {
 func testRunChild(t *testing.T) func(string, []string, []string) error {
 	t.Helper()
 
-	saved := runChild
-	t.Cleanup(func() { runChild = saved })
+	saved, savedWait := runChild, runChildWait
+	t.Cleanup(func() { runChild, runChildWait = saved, savedWait })
 
 	fn := func(binary string, args []string, env []string) error {
 		cmd := exec.Command(binary, args...) //nolint:gosec // the test's own fake bao
@@ -84,7 +84,7 @@ func testRunChild(t *testing.T) func(string, []string, []string) error {
 		}
 		return err
 	}
-	runChild = fn
+	runChild, runChildWait = fn, fn
 	return fn
 }
 

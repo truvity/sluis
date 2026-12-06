@@ -77,7 +77,7 @@ const baoTokenMargin = sessionTokenMargin
 // caller's mount's token to the other's. Hashed, like the kubectl and
 // AWS caches, because none of these pieces is a filename.
 func baoCachePath(address, namespace, mount, loginRole, subject string) (string, error) {
-	dir, err := configDir()
+	dir, err := stateDir()
 	if err != nil {
 		return "", err
 	}

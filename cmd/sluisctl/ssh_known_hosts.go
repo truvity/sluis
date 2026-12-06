@@ -503,7 +503,7 @@ type sshKnownHostsOptions struct {
 // exact address and CA-bundle resolution order `sluisctl bao` already
 // documents: a flag, then $BAO_ADDR/$BAO_CACERT, then
 // $VAULT_ADDR/$VAULT_CACERT, then (for the bundle) the trust roots login saved.
-func resolveSSHKnownHostsOptions(fileFlag, addressFlag, caCertFlag string) (sshKnownHostsOptions, error) {
+func resolveSSHKnownHostsOptions(fileFlag, addressFlag, caCertFlag, issuer string) (sshKnownHostsOptions, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return sshKnownHostsOptions{}, fmt.Errorf("find the home directory: %w", err)
@@ -520,7 +520,7 @@ func resolveSSHKnownHostsOptions(fileFlag, addressFlag, caCertFlag string) (sshK
 	}
 
 	var roots *x509.CertPool
-	caCert, _ := openbaoCACert(caCertFlag)
+	caCert, _ := openbaoCACert(caCertFlag, issuer)
 	if caCert != "" {
 		if roots, err = openbaoRoots(caCert); err != nil {
 			return sshKnownHostsOptions{}, err
@@ -625,7 +625,7 @@ func sshKnownHosts(args []string) error {
 		return nil
 	}
 
-	opts, err := resolveSSHKnownHostsOptions(*file, *address, *caCert)
+	opts, err := resolveSSHKnownHostsOptions(*file, *address, *caCert, trustIssuerInUse(""))
 	if err != nil {
 		return err
 	}
@@ -652,7 +652,7 @@ func refreshKnownHostsAfterLogin(cfg Config) {
 		return
 	}
 
-	opts, err := resolveSSHKnownHostsOptions("", "", "")
+	opts, err := resolveSSHKnownHostsOptions("", "", "", cfg.Issuer)
 	if err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "sluisctl: ssh known-hosts: %s\n", err)
 		return

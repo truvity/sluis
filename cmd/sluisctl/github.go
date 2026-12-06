@@ -92,6 +92,7 @@ func parseGitHubTokenFlags(args []string) (githubTokenRequest, error) {
 	var out githubTokenRequest
 	var repositories, permissions repeated
 	flags := flag.NewFlagSet("github-token", flag.ContinueOnError)
+	addProfileFlag(flags)
 	flags.StringVar(&out.app, "app", "", "the catalogue App, e.g. publisher")
 	flags.Var(&repositories, "repository", "a repository of the App's organisation, by name; repeat for more")
 	flags.Var(&permissions, "permission", "name=level, e.g. contents=read; repeat for more")

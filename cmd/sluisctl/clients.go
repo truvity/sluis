@@ -45,6 +45,7 @@ type clientsFlags struct {
 func parseClientsFlags(name string, args []string, withOverlap bool) (clientsFlags, error) {
 	var out clientsFlags
 	flags := flag.NewFlagSet("clients "+name, flag.ContinueOnError)
+	addProfileFlag(flags)
 	flags.StringVar(&out.issuer, "issuer", "", "the issuer, when not configured")
 	flags.StringVar(&out.client, "client", "", "the client to present")
 	var overlap string
@@ -197,7 +198,7 @@ func clientsCall(f clientsFlags, action string, body any, into any) error {
 		}
 		return nil
 	case http.StatusUnauthorized:
-		return errNotSignedIn
+		return notSignedIn()
 	case http.StatusForbidden:
 		return fmt.Errorf("%w: %s", errNotGranted, strings.TrimSpace(string(said)))
 	case http.StatusBadRequest:

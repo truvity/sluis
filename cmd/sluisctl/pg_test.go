@@ -77,9 +77,13 @@ func TestPsqlMintsACertificateAndRunsPsql(t *testing.T) {
 	if !strings.Contains(written, "ARGS -h db.example -d orders") {
 		t.Errorf("stdout = %q, want psql's own arguments passed through unchanged", written)
 	}
-	if !strings.Contains(written, "PGSSLCERT="+base+".crt") || !strings.Contains(written, "PGSSLKEY="+base+".key") ||
-		!strings.Contains(written, "PGSSLROOTCERT="+base+"-ca.crt") {
-		t.Errorf("stdout = %q, want the certificate's own files named", written)
+	// The command is given a copy of its own, in a directory made for the run,
+	// not the cache's files.
+	for variable, name := range map[string]string{"PGSSLCERT": "client.crt", "PGSSLKEY": "client.key", "PGSSLROOTCERT": "client-ca.crt"} {
+		got := printedVariable(written, variable)
+		if filepath.Base(got) != name || !strings.HasPrefix(filepath.Base(filepath.Dir(got)), "sluisctl-pg-") || strings.HasPrefix(got, filepath.Dir(base)) {
+			t.Errorf("%s = %q (stdout %q), want %s in a private per-run directory, not in the cache", variable, got, written, name)
+		}
 	}
 	if !strings.Contains(written, "PGSSLMODE=verify-full") {
 		t.Errorf("stdout = %q, want sslmode=verify-full", written)
@@ -314,7 +318,7 @@ func TestPsqlDoesNotOverrideAnExistingRootCertOrMode(t *testing.T) {
 	}
 	// PGSSLCERT and PGSSLKEY are always sluisctl's own: there is no
 	// caller value for them that would make sense to keep instead.
-	if !strings.Contains(written, "PGSSLCERT="+credentialBase(t, bao.URL, "staging", "db-client")+".crt") {
+	if got := printedVariable(written, "PGSSLCERT"); filepath.Base(got) != "client.crt" {
 		t.Errorf("stdout = %q, want PGSSLCERT set regardless", written)
 	}
 }
@@ -631,4 +635,15 @@ func TestPsqlServerRootsFromTheEnvironment(t *testing.T) {
 	if err := run([]string{"psql", "--issuer", issuer, "--address", bao.URL, "-ns", "staging", "--", "-h", "db.example"}); err == nil {
 		t.Error("an unreadable server-roots bundle was accepted")
 	}
+}
+
+// printedVariable is the value of NAME=value in what the fake client printed.
+func printedVariable(written, name string) string {
+	for _, line := range strings.Split(written, "\n") {
+		if value, ok := strings.CutPrefix(line, name+"="); ok {
+			return value
+		}
+	}
+
+	return ""
 }

@@ -23,6 +23,9 @@ import (
 	"github.com/truvity/sluis/internal/trustroots"
 )
 
+// trustIssuer is the issuer the saved roots in these tests were read from.
+const trustIssuer = "https://issuer.example.com"
+
 // trustTestCA is a self-signed CA certificate as PEM, with its fingerprint.
 func trustTestCA(t *testing.T, cn string) (string, string) {
 	t.Helper()
@@ -202,26 +205,26 @@ func TestTheOpenBAOCABundleFallsBackToTheSavedTrustRoots(t *testing.T) {
 	routeEnv(t, &fakeLambda{})
 	t.Setenv(envOpenBAOCACert, "")
 	t.Setenv(envVaultCACert, "")
-	if path, saved := openbaoCACert(""); path != "" || saved {
+	if path, saved := openbaoCACert("", trustIssuer); path != "" || saved {
 		t.Fatalf("nothing saved: %q %v", path, saved)
 	}
 	root, _ := trustTestCA(t, "Example Root")
-	if _, _, err := saveTrustRoots("https://issuer.example.com", trustroots.Bundle{PEM: root}); err != nil {
+	if _, _, err := saveTrustRoots(trustIssuer, trustroots.Bundle{PEM: root}); err != nil {
 		t.Fatal(err)
 	}
 	copyPath := savedTrustRoots()
-	if path, saved := openbaoCACert(""); path != copyPath || !saved {
+	if path, saved := openbaoCACert("", trustIssuer); path != copyPath || !saved {
 		t.Errorf("saved copy: %q %v", path, saved)
 	}
 	t.Setenv(envVaultCACert, "/vault.pem")
-	if path, saved := openbaoCACert(""); path != "/vault.pem" || saved {
+	if path, saved := openbaoCACert("", trustIssuer); path != "/vault.pem" || saved {
 		t.Errorf("$VAULT_CACERT: %q %v", path, saved)
 	}
 	t.Setenv(envOpenBAOCACert, "/bao.pem")
-	if path, _ := openbaoCACert(""); path != "/bao.pem" {
+	if path, _ := openbaoCACert("", trustIssuer); path != "/bao.pem" {
 		t.Errorf("$BAO_CACERT: %q", path)
 	}
-	if path, _ := openbaoCACert(" /flag.pem "); path != "/flag.pem" {
+	if path, _ := openbaoCACert(" /flag.pem ", trustIssuer); path != "/flag.pem" {
 		t.Errorf("--ca-cert: %q", path)
 	}
 
@@ -229,11 +232,11 @@ func TestTheOpenBAOCABundleFallsBackToTheSavedTrustRoots(t *testing.T) {
 	t.Setenv(envOpenBAOCACert, "")
 	t.Setenv(envVaultCACert, "")
 	t.Setenv(envPgServerRoots, "")
-	bao, _, err := parseBaoFlags([]string{"--address", "https://openbao.example.com", "status"})
+	bao, _, err := parseBaoFlags([]string{"--issuer", trustIssuer, "--address", "https://openbao.example.com", "status"})
 	if err != nil || bao.caCert != copyPath || !bao.caSaved || bao.roots == nil {
 		t.Errorf("bao: %+v %v", bao, err)
 	}
-	pg, _, err := parsePgFlags("pg", []string{"--address", "https://openbao.example.com", "--", "pg_dump"})
+	pg, _, err := parsePgFlags("pg", []string{"--issuer", trustIssuer, "--address", "https://openbao.example.com", "--", "pg_dump"})
 	if err != nil || pg.caCert != copyPath || !pg.caSaved {
 		t.Errorf("pg: %+v %v", pg, err)
 	}
@@ -244,10 +247,11 @@ func TestTheOpenBAOCABundleFallsBackToTheSavedTrustRoots(t *testing.T) {
 	}
 	t.Setenv(envPgServerRoots, copyPath+".mine")
 	writeTestFile(t, copyPath+".mine", root, 0o600)
-	if pg, _, err = parsePgFlags("pg", []string{"--address", "https://openbao.example.com", "--", "pg_dump"}); err != nil || pg.serverRoots != copyPath+".mine" {
+	pgArgs := []string{"--issuer", trustIssuer, "--address", "https://openbao.example.com", "--", "pg_dump"}
+	if pg, _, err = parsePgFlags("pg", pgArgs); err != nil || pg.serverRoots != copyPath+".mine" {
 		t.Errorf("$SLUISCTL_PG_ROOTS: %q %v", pg.serverRoots, err)
 	}
-	opts, err := resolveSSHKnownHostsOptions("", "https://openbao.example.com", "")
+	opts, err := resolveSSHKnownHostsOptions("", "https://openbao.example.com", "", trustIssuer)
 	if err != nil || opts.roots == nil {
 		t.Errorf("ssh known-hosts: %+v %v", opts, err)
 	}

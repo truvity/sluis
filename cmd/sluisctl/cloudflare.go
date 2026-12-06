@@ -72,6 +72,7 @@ type cloudflareRequest struct {
 func parseCloudflareFlags(name string, args []string, r2 bool) (cloudflareRequest, error) {
 	var out cloudflareRequest
 	flags := flag.NewFlagSet("cloudflare "+name, flag.ContinueOnError)
+	addProfileFlag(flags)
 	flags.StringVar(&out.issuer, "issuer", "", "the issuer, when not configured")
 	flags.StringVar(&out.client, "client", "", "the client to present")
 	flags.BoolVar(&out.noCache, "no-cache", cloudflareNoCacheDefault(),
@@ -301,7 +302,7 @@ func cloudflareCachePath(issuer, clientID, identity, preset string, lifetime tim
 	if identity == "" {
 		return "", errNoCacheIdentity
 	}
-	dir, err := configDir()
+	dir, err := stateDir()
 	if err != nil {
 		return "", err
 	}
@@ -480,16 +481,22 @@ func writeCloudflareGrants(w io.Writer, grants []cloudflareGrant) {
 // region `auto`, and checksums only where the API requires them, or R2 refuses
 // the SDK's default.
 func r2AWSProfiles(binary, issuer string, grants []cloudflareGrant) (string, []string) {
+	return r2AWSProfilesFor(binary, issuer, "", grants)
+}
+
+// r2AWSProfilesFor is r2AWSProfiles for a profile: a named profile's AWS
+// profiles carry its suffix and run `cloudflare r2 ... --profile <name>`.
+func r2AWSProfilesFor(binary, issuer, profile string, grants []cloudflareGrant) (string, []string) {
 	var b strings.Builder
 	var names []string
 	for _, g := range grants {
 		if !g.R2 || g.Endpoint == "" {
 			continue
 		}
-		name := g.Preset + "@r2"
+		name := g.Preset + "@r2" + profileSuffix(profile)
 		names = append(names, name)
 		_, _ = fmt.Fprintf(&b, "\n[profile %s]\n", name)
-		_, _ = fmt.Fprintf(&b, "credential_process = %s cloudflare r2 %s --issuer %s\n", binary, g.Preset, issuer)
+		_, _ = fmt.Fprintf(&b, "credential_process = %s cloudflare r2 %s --issuer %s%s\n", binary, g.Preset, issuer, profileArg(profile))
 		_, _ = fmt.Fprintf(&b, "endpoint_url = %s\n", g.Endpoint)
 		b.WriteString("region = auto\n")
 		b.WriteString("request_checksum_calculation = when_required\n")

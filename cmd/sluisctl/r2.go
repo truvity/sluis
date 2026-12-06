@@ -92,6 +92,7 @@ type r2Request struct {
 func parseR2Flags(args []string) (r2Request, []string, error) {
 	var request r2Request
 	flags := flag.NewFlagSet("r2", flag.ContinueOnError)
+	addProfileFlag(flags)
 	flags.StringVar(&request.issuer, "issuer", "", "the issuer, when not configured")
 	flags.StringVar(&request.clientID, "client", "", "the client to present")
 	flags.StringVar(&request.audience, "audience", "",
