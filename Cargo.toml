@@ -43,7 +43,7 @@ atoom-transport-spool = { git = "https://github.com/truvity/atoom", tag = "v0.15
 # the names of sluis). v0.21.0 is the first audit release on atoom's generic transport message (atoom 0.9.0), and is on atoom v0.9.0:
 # until audit releases on the atoom above, the tree holds that second copy of atoom-common, atoom-socket and atoom-transport, used by
 # the emitter alone (its correlation id is sluis-kit's, given in its Config; its wire is the same in both releases).
-audit-emitter = { git = "https://github.com/truvity/audit", tag = "v0.21.0" }
+audit-emitter = { git = "https://github.com/truvity/audit", tag = "v0.24.0" }
 
 [workspace.package]
 edition = "2024"
