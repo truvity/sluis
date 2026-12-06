@@ -194,6 +194,10 @@ const envPgServerRoots = "SLUISCTL_PG_ROOTS"
 // runChild, which takes over this process the same way `sluisctl bao`
 // does.
 func runPg(request pgRequest, command []string) error {
+	// A run that was killed outright leaves its private copy behind; clear
+	// the old ones (see sweepStalePrivateCopies) before making this run's own.
+	sweepStalePrivateCopies(os.TempDir(), time.Now(), privateCopyMaxAge)
+
 	binary, err := exec.LookPath(command[0])
 	if err != nil {
 		return fmt.Errorf("%w: no `%s` on PATH", errUnreachable, command[0])
@@ -220,7 +224,9 @@ func runPg(request pgRequest, command []string) error {
 	// while a long psql session is still going, and libpq reads its
 	// certificate and key from disk when it connects (again on a reconnect).
 	// The copy is in a private directory and goes when the command ends, which
-	// is why this command is a child and not an exec (see runChildWait).
+	// is why this command is a child and not an exec (see runChildWait). It is
+	// made only now, once the certificate is in hand, so the time it can be left
+	// behind by a kill is as short as it can be.
 	private, cleanup, err := privateLeaf(issued)
 	if err != nil {
 		return err
@@ -234,11 +240,14 @@ func runPg(request pgRequest, command []string) error {
 // bytes the cache holds: 0600 files in a 0700 directory made for the run.
 // cleanup removes it.
 func privateLeaf(issued leaf) (base string, cleanup func(), err error) {
-	dir, err := os.MkdirTemp("", "sluisctl-pg-")
+	dir, err := os.MkdirTemp("", privateCopyPrefix)
 	if err != nil {
 		return "", nil, fmt.Errorf("create a private directory for the certificate: %w", err)
 	}
-	cleanup = func() { _ = os.RemoveAll(dir) }
+	// The lock says the directory is in use for as long as this process lives,
+	// however long a session is suspended; the sweep of a later run honours it.
+	unlock := lockPrivateCopy(dir)
+	cleanup = func() { _ = os.RemoveAll(dir); unlock() }
 	base = filepath.Join(dir, "client")
 	if err = os.Chmod(dir, 0o700); err != nil {
 		cleanup()

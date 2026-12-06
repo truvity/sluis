@@ -574,7 +574,7 @@ func TestLoginSavesWhereTheFunctionsAreAndKeepsWhatAPersonWrote(t *testing.T) {
 	routeEnv(t, &fakeLambda{})
 	iss := newFakeBackupIssuer(t)
 	path, _ := configPath()
-	writeTestFile(t, path, "clientId: sluisctl\nbackup:\n  function: by-hand\n  restoreFunction: by-hand-restore\n", 0o600)
+	writeTestFile(t, path, "clientId: sluisctl\nbackup:\n  issuer: "+iss.server.URL+"\n  function: by-hand\n  restoreFunction: by-hand-restore\n", 0o600)
 
 	loginAfterConfiguration(t.Context(), Config{Issuer: iss.server.URL, ClientID: "sluisctl"})
 	saved, err := readConfigFile()

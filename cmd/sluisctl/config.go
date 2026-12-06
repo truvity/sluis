@@ -367,8 +367,11 @@ func readConfigFile() (Config, error) {
 		return cfg, err
 	}
 	profile, err := activeProfile()
-	if err != nil || profile == "" {
+	if err != nil {
 		return cfg, err
+	}
+	if profile == "" {
+		return cfg, nil
 	}
 	own, err := readScopedConfig()
 	if err != nil {
@@ -377,12 +380,12 @@ func readConfigFile() (Config, error) {
 	if own.Trust.Issuer != "" || own.Trust.File != "" || len(own.Trust.Roots) > 0 {
 		cfg.Trust = own.Trust
 	}
-	cfg.Backup.Endpoint = firstNonEmpty(own.Backup.Endpoint, cfg.Backup.Endpoint)
-	cfg.Backup.RestoreEndpoint = firstNonEmpty(own.Backup.RestoreEndpoint, cfg.Backup.RestoreEndpoint)
-	cfg.Backup.Function = firstNonEmpty(own.Backup.Function, cfg.Backup.Function)
-	cfg.Backup.RestoreFunction = firstNonEmpty(own.Backup.RestoreFunction, cfg.Backup.RestoreFunction)
-	cfg.Backup.Instance = firstNonEmpty(own.Backup.Instance, cfg.Backup.Instance)
-	cfg.Backup.Region = firstNonEmpty(own.Backup.Region, cfg.Backup.Region)
+	// The backup addresses are one set, never a field-by-field mix, and a
+	// named profile has only its own: whatever the shared config.yaml holds,
+	// stamped by the default profile's login or unstamped, is not read for it,
+	// since which installation it is for cannot be told from another profile's
+	// sessions. The profile's own login stamps its set (see savedBackup).
+	cfg.Backup = own.Backup
 
 	return cfg, nil
 }
