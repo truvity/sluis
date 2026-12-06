@@ -67,7 +67,7 @@ sluisctl r2 --service-url https://r2-broker.example.com -- credentials \
 | Behavior | Rule |
 |---|---|
 | Subcommand | Defaults to `credentials`. Omitting it needs `--` first |
-| Token cache | `<config>/r2/<hash>.json`, `0600`, per issuer, client and audience; same margin as `kube-token`. No `--forget` |
+| Token cache | `<config>/r2/<hash>.json`, `0600`, per issuer, client, signed-in identity and audience; same margin as `kube-token`. No `--forget` |
 | Child | Runs with `R2BROKER_TOKEN` in its environment only, never argv or a file. The process is replaced as for `bao` |
 
 | Code | When |

@@ -13,12 +13,14 @@ const (
 	testIssuer   = "https://issuer.example"
 	testClientID = "laptop"
 	testAudience = "k8s:example"
+	// testIdentity stands for the signed-in person a cache entry is keyed by.
+	testIdentity = "subject-a"
 )
 
 func kubeCacheFile(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path, err := kubeCachePath(testIssuer, testClientID, testAudience)
+	path, err := kubeCachePath(testIssuer, testClientID, testIdentity, testAudience)
 	if err != nil {
 		t.Fatalf("kubeCachePath: %v", err)
 	}
@@ -108,7 +110,7 @@ func TestKubeCachePathSeparatesKeys(t *testing.T) {
 
 	key := func(t *testing.T, issuer, clientID, audience string) string {
 		t.Helper()
-		path, err := kubeCachePath(issuer, clientID, audience)
+		path, err := kubeCachePath(issuer, clientID, testIdentity, audience)
 		if err != nil {
 			t.Fatalf("kubeCachePath: %v", err)
 		}

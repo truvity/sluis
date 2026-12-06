@@ -17,7 +17,7 @@ import (
 func r2CacheFile(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path, err := r2CachePath(testIssuer, testClientID, testAudience)
+	path, err := r2CachePath(testIssuer, testClientID, testIdentity, testAudience)
 	if err != nil {
 		t.Fatalf("r2CachePath: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestR2CachePathSeparatesKeys(t *testing.T) {
 
 	key := func(t *testing.T, issuer, clientID, audience string) string {
 		t.Helper()
-		path, err := r2CachePath(issuer, clientID, audience)
+		path, err := r2CachePath(issuer, clientID, testIdentity, audience)
 		if err != nil {
 			t.Fatalf("r2CachePath: %v", err)
 		}

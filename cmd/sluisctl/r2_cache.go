@@ -38,18 +38,21 @@ import (
 // a re-check loop this command does not have.
 const r2CacheMargin = kubeCacheMargin
 
-// r2CachePath names the cache file for one issuer, client and audience --
-// the same three kube_cache.go's kubeCachePath keys on, because an
+// r2CachePath names the cache file for one issuer, client, signed-in identity
+// and audience -- the same four kube_cache.go's kubeCachePath keys on, because an
 // r2-broker token is the same kind of thing a kube-token credential is: a
 // bearer token for one audience, presented by one client, from one
 // issuer. Hashed, because an issuer is a URL and an audience is a client
 // id, neither of which is a filename.
-func r2CachePath(issuer, clientID, audience string) (string, error) {
+func r2CachePath(issuer, clientID, identity, audience string) (string, error) {
+	if identity == "" {
+		return "", errNoCacheIdentity
+	}
 	dir, err := configDir()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(issuer + "\x00" + clientID + "\x00" + audience))
+	sum := sha256.Sum256([]byte(issuer + "\x00" + clientID + "\x00" + identity + "\x00" + audience))
 
 	return filepath.Join(dir, "r2", hex.EncodeToString(sum[:16])+".json"), nil
 }
@@ -118,7 +121,8 @@ func writeR2Cache(path string, token tokens.Token) error {
 // when nothing cached is good enough -- the same "mint, cache, lock"
 // shape kube_cache.go's kubeToken and bao.go's openBAOLogin both use.
 func r2Token(ctx context.Context, cfg Config, request r2Request) (tokens.Token, error) {
-	path, cacheErr := r2CachePath(cfg.Issuer, cfg.ClientID, request.audience)
+	identity := cacheIdentity(cfg)
+	path, cacheErr := r2CachePath(cfg.Issuer, cfg.ClientID, identity, request.audience)
 	if cacheErr == nil {
 		if cached, ok := readR2Cache(path); ok {
 			return cached, nil
@@ -145,7 +149,7 @@ func r2Token(ctx context.Context, cfg Config, request r2Request) (tokens.Token, 
 		}
 		// A cache that cannot be written is not a reason to withhold a
 		// token the caller already has.
-		if cacheErr == nil {
+		if cacheErr == nil && stillCachedFor(cfg, identity) {
 			_ = writeR2Cache(path, issued)
 		}
 		return issued, nil

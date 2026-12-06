@@ -162,10 +162,18 @@ sluisctl recovery verifier [--account recovery|conformance]
 
 | Cache | Path | Keyed by | Offered until |
 |---|---|---|---|
-| `kube-token` | `<config>/kube/<hash>.json` | the issuer, the client id and the audience, hashed together | a minute before the token's expiry, which is when client-go re-runs the plugin |
-| `aws` | `<config>/aws/<hash>.json` | the audience and the role ARN, hashed | five minutes before the credential's expiry, when the AWS SDK would refresh its own copy |
-| `cloudflare` | `<config>/cloudflare/<hash>.json` | the issuer, the client id, the preset and the lifetime asked for, hashed together | with a third of the credential's lifetime left (the lifetime is stored beside it) |
-| `r2` | `<config>/r2/<hash>.json` | the issuer, the client id and the audience, hashed together | a minute before the token's expiry, the same margin `kube-token` uses |
+| `kube-token` | `<config>/kube/<hash>.json` | the issuer, the client id, the signed-in identity and the audience, hashed together | a minute before the token's expiry, which is when client-go re-runs the plugin |
+| `aws` | `<config>/aws/<hash>.json` | the issuer, the signed-in identity, the audience and the role ARN, hashed together | five minutes before the credential's expiry, when the AWS SDK would refresh its own copy |
+| `cloudflare` | `<config>/cloudflare/<hash>.json` | the issuer, the client id, the signed-in identity, the preset and the lifetime asked for, hashed together | with a third of the credential's lifetime left (the lifetime is stored beside it) |
+| `r2` | `<config>/r2/<hash>.json` | the issuer, the client id, the signed-in identity and the audience, hashed together | a minute before the token's expiry, the same margin `kube-token` uses |
+
+| Identity key | Behavior |
+|---|---|
+| Value | The `sub` of the cached session, its email where the session has none, or the repository in a job. Read from the session file, with no refresh |
+| Another person | A different person signing in at the same issuer is a different key, so a cache never serves one person's credential to another. The first person's entries stay under their own key |
+| Nobody named | A session with no `sub` and no email has no cache, read or written; the command mints each time |
+| Cloudflare refusals | The refusal marker beside a credential is scoped the same way |
+| Older releases | Entries written by v1.90.0 and earlier are not read again. They expire and are not deleted |
 
 A lock beside each file makes many callers one exchange. `login` touches no cache; delete a cache directory to exchange afresh.
 

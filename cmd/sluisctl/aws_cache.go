@@ -32,8 +32,8 @@ import (
 // wrong. Measured 2026-09-22 on a four-provider stack: every run, and the
 // reported error named an unrelated SSO profile.
 //
-// The cache is keyed by what determines the credential and nothing else,
-// written 0600 beside the session, and treated as advisory throughout: any
+// The cache is keyed by what determines the credential -- who it is for
+// included -- and nothing else, written 0600 beside the session, and treated as advisory throughout: any
 // error reading it means mint afresh, never fail.
 
 // awsCacheMargin is how long before expiry a cached credential stops being
@@ -42,17 +42,24 @@ import (
 // and anything much longer wastes the tail of a perfectly good one.
 const awsCacheMargin = 5 * time.Minute
 
-// awsCachePath names the file for one audience-and-role pair.
+// awsCachePath names the file for one issuer, signed-in identity, audience
+// and role.
+//
+// The identity is in the key (see cache_identity.go): the same role asked for
+// by another person is another credential. An empty identity has no file.
 //
 // Hashed rather than spelled out: an audience is `aws:<account>:<role>`
 // and an ARN has slashes, so neither is a filename, and the account id is
 // not something to scatter across a filesystem in cleartext.
-func awsCachePath(audience, roleARN string) (string, error) {
+func awsCachePath(issuer, identity, audience, roleARN string) (string, error) {
+	if identity == "" {
+		return "", errNoCacheIdentity
+	}
 	dir, err := configDir()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(audience + "\x00" + roleARN))
+	sum := sha256.Sum256([]byte(issuer + "\x00" + identity + "\x00" + audience + "\x00" + roleARN))
 
 	return filepath.Join(dir, "aws", hex.EncodeToString(sum[:16])+".json"), nil
 }
