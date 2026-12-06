@@ -39,6 +39,8 @@ func login(args []string) error {
 	clientID := flags.String("client", "", "the client to sign in as (default "+DefaultClientID+", else "+LegacyClientID+" if the issuer does not know it)")
 	device := flags.Bool("device", false, "sign in with a code approved in a browser on any device, instead of a browser on this machine "+
 		"(the default where there is no browser to open: an SSH session, or Linux with no display)")
+	replace := flags.Bool("replace", false, "sign in even if another person is already signed in here: "+
+		"every process using this account's sign-in switches to the new person")
 	if err := flags.Parse(args); err != nil {
 		return usageError{err}
 	}
@@ -62,7 +64,7 @@ func login(args []string) error {
 	var session Session
 	switch {
 	case *device || auto:
-		session, err = deviceLogin(context.Background(), cfg, stdout, sleepContext)
+		session, err = deviceLogin(context.Background(), cfg, stdout, deviceSleep)
 		if auto && errors.Is(err, errDeviceNotServed) {
 			_, _ = fmt.Fprintf(os.Stderr, "sluisctl: %s does not offer device sign-in for %q; signing in with a browser instead.\n",
 				cfg.Issuer, cfg.ClientID)
@@ -71,6 +73,12 @@ func login(args []string) error {
 	default:
 		session, err = browserLogin(cfg)
 	}
+	if err != nil {
+		return err
+	}
+	// Before anything is written: a refusal leaves config.yaml and the
+	// session file exactly as they were. See login_guard.go.
+	replaced, err := guardSession(cfg.Issuer, session, *replace)
 	if err != nil {
 		return err
 	}
@@ -104,11 +112,10 @@ func login(args []string) error {
 	// over a feature it never opted into.
 	refreshKnownHostsAfterLogin(cfg)
 
-	who := session.Email
-	if who == "" {
-		who = session.Subject
+	if replaced != "" {
+		_, _ = fmt.Fprintf(stdout, "Replaced the sign-in of %s.\n", replaced)
 	}
-	_, _ = fmt.Fprintf(stdout, "Signed in as %s.\n", who)
+	_, _ = fmt.Fprintf(stdout, "Signed in as %s.\n", personLabel(session))
 	return nil
 }
 
@@ -117,6 +124,7 @@ func login(args []string) error {
 var (
 	withoutBrowser = func() bool { return noBrowser(os.Getenv, runtime.GOOS) }
 	browserLogin   = loopbackLogin
+	deviceSleep    = sleepContext
 )
 
 // loopbackLogin is the browser on this machine: authorization code with PKCE
