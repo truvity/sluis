@@ -89,7 +89,8 @@ func kubeToken(args []string) error {
 	// starts this plugin once per kubectl process, and only the first of
 	// them should reach the issuer. See kube_cache.go for what goes wrong
 	// when they all do -- it is the whole session, not this one command.
-	cache, cacheErr := kubeCachePath(cfg.Issuer, cfg.ClientID, *audience)
+	identity := cacheIdentity(cfg)
+	cache, cacheErr := kubeCachePath(cfg.Issuer, cfg.ClientID, identity, *audience)
 	if cacheErr == nil {
 		if token, ok := readKubeCache(cache); ok {
 			return answer(token)
@@ -116,7 +117,7 @@ func kubeToken(args []string) error {
 		}
 		// A cache that cannot be written is not a reason to withhold a
 		// token the caller already has.
-		if cacheErr == nil {
+		if cacheErr == nil && stillCachedFor(cfg, identity) {
 			_ = writeKubeCache(cache, token)
 		}
 
@@ -184,7 +185,8 @@ func awsCredentials(args []string) error {
 	// provider process of a tool like Pulumi runs this command, and only
 	// the first of them should reach the issuer. See aws_cache.go for what
 	// goes wrong when they all do.
-	cache, cacheErr := awsCachePath(*audience, arn)
+	identity := cacheIdentity(cfg)
+	cache, cacheErr := awsCachePath(cfg.Issuer, identity, *audience, arn)
 	if cacheErr == nil {
 		if creds, ok := readAWSCache(cache); ok {
 			return tokens.WriteCredentialProcess(stdout, creds)
@@ -215,7 +217,7 @@ func awsCredentials(args []string) error {
 		}
 		// A cache that cannot be written is not a reason to withhold a
 		// credential the caller already has.
-		if cacheErr == nil {
+		if cacheErr == nil && stillCachedFor(cfg, identity) {
 			_ = writeAWSCache(cache, creds)
 		}
 

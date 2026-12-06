@@ -192,7 +192,7 @@ func TestCloudflareLifetimeIsAskedForAndKeysTheCache(t *testing.T) {
 // after, and is readable by this account alone.
 func TestCloudflareCacheRenewsWithAThirdOfTheLifetimeLeft(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	path, err := cloudflareCachePath("https://issuer.example", "cli", "dns-example", 0)
+	path, err := cloudflareCachePath("https://issuer.example", "cli", testIdentity, "dns-example", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestCloudflareExchangesAgainOnceTheCacheIsDue(t *testing.T) {
 		t.Fatalf("exchanged %d times, want 1", n)
 	}
 	// Age the cached credential: move its mint time back past the renewal point.
-	path, _ := cloudflareCachePath(issuer.URL, "", "dns-example", 0)
+	path, _ := cloudflareCachePath(issuer.URL, "", testIdentity, "dns-example", 0)
 	var cached cloudflareCached
 	body, err := os.ReadFile(path)
 	if err != nil {

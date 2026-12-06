@@ -16,7 +16,7 @@ func cacheFile(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("roleFromAudience: %v", err)
 	}
-	path, err := awsCachePath(audience, arn)
+	path, err := awsCachePath(testIssuer, testIdentity, audience, arn)
 	if err != nil {
 		t.Fatalf("awsCachePath: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestAWSCachePathSeparatesKeys(t *testing.T) {
 		if err != nil {
 			t.Fatalf("roleFromAudience(%q): %v", audience, err)
 		}
-		path, err := awsCachePath(audience, arn)
+		path, err := awsCachePath(testIssuer, testIdentity, audience, arn)
 		if err != nil {
 			t.Fatalf("awsCachePath: %v", err)
 		}
@@ -131,7 +131,7 @@ func TestAWSCachePathSeparatesKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("roleFromAudience: %v", err)
 	}
-	overridden, err := awsCachePath("aws:1:power", arn)
+	overridden, err := awsCachePath(testIssuer, testIdentity, "aws:1:power", arn)
 	if err != nil {
 		t.Fatalf("awsCachePath: %v", err)
 	}

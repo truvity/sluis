@@ -212,10 +212,12 @@ func readCloudflareFile(path string) (tokens.CloudflareCredential, error) {
 func cloudflareCredential(ctx context.Context, cfg Config, preset string, lifetime time.Duration, noCache bool) (tokens.CloudflareCredential, error) {
 	audience := tokens.CloudflareAudiencePrefix + preset
 	path, cacheErr := "", error(nil)
+	identity := ""
 	if noCache {
 		cacheErr = errNoCache
 	} else {
-		path, cacheErr = cloudflareCachePath(cfg.Issuer, cfg.ClientID, preset, lifetime)
+		identity = cacheIdentity(cfg)
+		path, cacheErr = cloudflareCachePath(cfg.Issuer, cfg.ClientID, identity, preset, lifetime)
 	}
 	if cacheErr == nil {
 		if cached, ok := readCloudflareCache(path, time.Now()); ok {
@@ -246,7 +248,7 @@ func cloudflareCredential(ctx context.Context, cfg Config, preset string, lifeti
 		var refusal *tokens.RefusalError
 		switch {
 		case errors.As(err, &refusal) && refusal.Status < http.StatusInternalServerError:
-			if cacheErr == nil {
+			if cacheErr == nil && stillCachedFor(cfg, identity) {
 				_ = writeCloudflareRefusal(path, refusal, time.Now())
 			}
 			if refusal.Status == http.StatusTooManyRequests {
@@ -260,7 +262,7 @@ func cloudflareCredential(ctx context.Context, cfg Config, preset string, lifeti
 		case err != nil:
 			return tokens.CloudflareCredential{}, fmt.Errorf("%w: %w", errUnreachable, err)
 		}
-		if cacheErr == nil {
+		if cacheErr == nil && stillCachedFor(cfg, identity) {
 			// A cache that cannot be written is not a reason to withhold a
 			// credential the caller already has.
 			_ = writeCloudflareCache(path, cred, started)
@@ -291,14 +293,19 @@ type cloudflareCached struct {
 	LifetimeSeconds int64 `json:"lifetime_seconds"`
 }
 
-// cloudflareCachePath names the cache file of one issuer, client, preset and
-// asked-for lifetime. Hashed: an issuer is a URL.
-func cloudflareCachePath(issuer, clientID, preset string, lifetime time.Duration) (string, error) {
+// cloudflareCachePath names the cache file of one issuer, client, signed-in
+// identity, preset and asked-for lifetime; the refusal marker beside it
+// (cloudflareRefusalPath) is scoped the same way. An empty identity has no
+// file. Hashed: an issuer is a URL.
+func cloudflareCachePath(issuer, clientID, identity, preset string, lifetime time.Duration) (string, error) {
+	if identity == "" {
+		return "", errNoCacheIdentity
+	}
 	dir, err := configDir()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(issuer + "\x00" + clientID + "\x00" + preset + "\x00" + lifetime.String()))
+	sum := sha256.Sum256([]byte(issuer + "\x00" + clientID + "\x00" + identity + "\x00" + preset + "\x00" + lifetime.String()))
 	return filepath.Join(dir, "cloudflare", hex.EncodeToString(sum[:16])+".json"), nil
 }
 

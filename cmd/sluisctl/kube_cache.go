@@ -42,19 +42,25 @@ import (
 // the life of a token from a client with a short lifetime cap.
 const kubeCacheMargin = time.Minute
 
-// kubeCachePath names the file for one issuer, client and audience.
+// kubeCachePath names the file for one issuer, client, signed-in identity and
+// audience.
 //
-// All three decide what the token is -- the same audience at another
-// issuer, or presented by another client, is a different credential -- and
-// a key that left one out would hand back somebody else's token. Hashed
+// All four decide what the token is -- the same audience at another
+// issuer, presented by another client, or asked for by another person, is a
+// different credential -- and a key that left one out would hand back
+// somebody else's token (see cache_identity.go). An empty identity has no
+// file. Hashed
 // because an issuer is a URL and an audience is `k8s:<cluster>`, neither
 // of which is a filename.
-func kubeCachePath(issuer, clientID, audience string) (string, error) {
+func kubeCachePath(issuer, clientID, identity, audience string) (string, error) {
+	if identity == "" {
+		return "", errNoCacheIdentity
+	}
 	dir, err := configDir()
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(issuer + "\x00" + clientID + "\x00" + audience))
+	sum := sha256.Sum256([]byte(issuer + "\x00" + clientID + "\x00" + identity + "\x00" + audience))
 
 	return filepath.Join(dir, "kube", hex.EncodeToString(sum[:16])+".json"), nil
 }
