@@ -143,7 +143,8 @@ func recoveryPassword(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	name := firstNonEmpty(*instance, settingEnv(envInstance), file.Backup.Instance)
+	kept := savedBackup(file, "")
+	name := firstNonEmpty(*instance, settingEnv(envInstance), kept.Instance)
 	if name == "" {
 		return badUsage("no instance: pass --instance, set $%s, or set backup.instance in %s", envInstance, configFileHint())
 	}
@@ -153,7 +154,7 @@ func recoveryPassword(args []string, out io.Writer) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), recoveryTimeout)
 	defer cancel()
-	client, err := newSSMClient(ctx, *profile, firstNonEmpty(*region, file.Backup.Region))
+	client, err := newSSMClient(ctx, *profile, firstNonEmpty(*region, kept.Region))
 	if err != nil {
 		return err
 	}

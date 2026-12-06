@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -72,6 +73,66 @@ type BackupConfig struct {
 	Instance string `yaml:"instance,omitempty"`
 	// Region is the functions' region, when the AWS configuration names none.
 	Region string `yaml:"region,omitempty"`
+	// Issuer is the issuer `login` saved these addresses from. They are that
+	// installation's, so they are used only while it is the issuer in use (see
+	// [BackupConfig.forIssuer]). A set with none recorded (written by hand, or
+	// by a release before this key) belongs to no issuer we know of: see
+	// [savedBackup] for when it applies.
+	Issuer string `yaml:"issuer,omitempty"`
+}
+
+// empty is whether the set holds no address or setting at all.
+func (b BackupConfig) empty() bool {
+	b.Issuer = ""
+	return b == BackupConfig{}
+}
+
+// forIssuer is the set to use for the issuer a command is about to talk to, or
+// an empty one, with elsewhere naming the issuer a stamped set is for. Like
+// the trust roots, saved addresses are offered only for the installation they
+// were saved for, so a sign-in at one issuer never invokes the functions of
+// another's. A stamped set matches only an issuer in use that is the same; no
+// issuer in use matches none. An unstamped set has no issuer to compare, so it
+// applies only when single says one issuer is all that is in play.
+func (b BackupConfig) forIssuer(issuer string, single bool) (use BackupConfig, elsewhere string) {
+	switch {
+	case b.empty():
+		return b, ""
+	case b.Issuer == "":
+		if single {
+			return b, ""
+		}
+
+		return BackupConfig{}, ""
+	case trimIssuer(issuer) != "" && trimIssuer(b.Issuer) == trimIssuer(issuer):
+		return b, ""
+	}
+
+	return BackupConfig{}, trimIssuer(b.Issuer)
+}
+
+// savedBackup is the saved backup settings that apply to the issuer in use
+// (the choice every command makes, with --issuer when one is given), and says
+// on stderr when it left a set out.
+//
+// A set with no recorded issuer, saved by a release before the key or written
+// by hand, is not read as the last issuer's or the pin's: a later login at
+// another issuer moves both, and the set would follow it. It applies only when
+// one issuer is all there is in this profile (see [onlyIssuerInPlay]); with
+// more, it is left out until a login at its installation records the issuer.
+func savedBackup(file Config, issuerFlag string) BackupConfig {
+	issuer := trustIssuerInUse(issuerFlag)
+	use, elsewhere := file.Backup.forIssuer(issuer, onlyIssuerInPlay(issuer, issuerFlag, file.Issuer))
+	switch {
+	case elsewhere != "":
+		_, _ = fmt.Fprintf(backupStderr, "sluisctl: not using the saved backup settings: they are for %s, not %s; "+
+			"pass --endpoint, or sign in at the issuer in use to save its own\n", elsewhere, firstNonEmpty(trimIssuer(issuer), "the issuer in use"))
+	case use.empty() && !file.Backup.empty():
+		_, _ = fmt.Fprint(backupStderr, "sluisctl: not using the saved backup settings: they record no issuer and more than one is in play; "+
+			"sign in again at their installation (login records it), or pass --endpoint or set $"+envBackupEndpoint+"\n")
+	}
+
+	return use
 }
 
 // backupEndpoint is the saved backup address: endpoint, else the older function.
@@ -221,10 +282,11 @@ func (t *targetFlags) resolve(ctx context.Context, restoreCommand, viaIssuer boo
 		signedIn = &login
 	}
 	var saved, envNew, envOld string
+	kept := savedBackup(file, t.issuerURL)
 	if restoreCommand {
-		saved, envNew, envOld = file.Backup.restoreEndpoint(), envRestoreEndpoint, envRestoreFunction
+		saved, envNew, envOld = kept.restoreEndpoint(), envRestoreEndpoint, envRestoreFunction
 	} else {
-		saved, envNew, envOld = file.Backup.backupEndpoint(), envBackupEndpoint, envBackupFunction
+		saved, envNew, envOld = kept.backupEndpoint(), envBackupEndpoint, envBackupFunction
 	}
 	endpoint, doc := resolveEndpoint(ctx, t.endpoint, envNew, envOld, saved, signedIn, restoreCommand)
 	if endpoint == "" {
@@ -236,15 +298,15 @@ func (t *targetFlags) resolve(ctx context.Context, restoreCommand, viaIssuer boo
 	if err != nil {
 		return target{}, err
 	}
-	region := firstNonEmpty(t.region, file.Backup.Region, regionOf(function))
+	region := firstNonEmpty(t.region, kept.Region, regionOf(function))
 	if doc != nil {
-		region = firstNonEmpty(t.region, file.Backup.Region, regionOf(function), doc.Region)
+		region = firstNonEmpty(t.region, kept.Region, regionOf(function), doc.Region)
 	}
 	if restoreCommand {
 		out.restoreFunction = function
 		// The typed --confirm is held to what this laptop was told when it
 		// signed in, or to --instance; never to a live document.
-		out.instance = firstNonEmpty(t.instance, settingEnv(envInstance), file.Backup.Instance)
+		out.instance = firstNonEmpty(t.instance, settingEnv(envInstance), kept.Instance)
 	} else {
 		out.function = function
 	}
@@ -253,6 +315,57 @@ func (t *targetFlags) resolve(ctx context.Context, restoreCommand, viaIssuer boo
 		return target{}, err
 	}
 	return out, nil
+}
+
+// onlyIssuerInPlay is whether the issuer in use is the only issuer there is in
+// the active profile: no session file at any other issuer (live or not, and a
+// file that cannot be read counts as another), and no other issuer pinned by
+// --issuer, $SLUISCTL_ISSUER or the issuer: key. With no issuer in use it holds
+// only when there is no session file at all and nothing pinned.
+func onlyIssuerInPlay(issuer, issuerFlag, configPin string) bool {
+	want := trimIssuer(issuer)
+	for _, pin := range []string{issuerFlag, os.Getenv(envIssuer), configPin} {
+		if pin = trimIssuer(pin); pin != "" && pin != want {
+			return false
+		}
+	}
+	issuers, clean := sessionIssuersAny()
+	if !clean {
+		return false
+	}
+	for _, other := range issuers {
+		if trimIssuer(other) != want {
+			return false
+		}
+	}
+
+	return true
+}
+
+// sessionIssuersAny is the issuer of every session file in the active profile,
+// whether the session is live or not. clean is false when a file could not be
+// read or names no issuer.
+func sessionIssuersAny() (issuers []string, clean bool) {
+	dir, err := stateDir()
+	if err != nil {
+		return nil, false
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "sessions"))
+	if err != nil {
+		return nil, errors.Is(err, os.ErrNotExist)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		session, err := readSession(filepath.Join(dir, "sessions", e.Name()))
+		if err != nil || session.Issuer == "" {
+			return nil, false
+		}
+		issuers = append(issuers, session.Issuer)
+	}
+
+	return issuers, true
 }
 
 func firstNonEmpty(values ...string) string {

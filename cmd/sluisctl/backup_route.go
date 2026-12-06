@@ -115,13 +115,20 @@ func fetchConfiguration(ctx context.Context, cfg Config) (issuerConfiguration, e
 
 // saveBackupConfiguration saves the issuer's document in config.yaml's backup:
 // section, under the keys the document owns: endpoint, restoreEndpoint, and,
-// when it has them, instance and region. The older function and
-// restoreFunction keys, which a person wrote, are left alone.
-func saveBackupConfiguration(doc issuerConfiguration) error {
+// when it has them, instance and region, and records the issuer they are for.
+// The older function and restoreFunction keys, which a person wrote, are kept
+// only while the set stays the same issuer's. Signing in at another installation
+// (or over a set that records none) drops them with instance and region first,
+// so nothing of another installation's is carried into this one's set.
+func saveBackupConfiguration(issuer string, doc issuerConfiguration) error {
 	saved, err := readScopedConfig()
 	if err != nil {
 		return err
 	}
+	if trimIssuer(saved.Backup.Issuer) != trimIssuer(issuer) {
+		saved.Backup = BackupConfig{}
+	}
+	saved.Backup.Issuer = trimIssuer(issuer)
 	saved.Backup.Endpoint = doc.Backup.Endpoint
 	saved.Backup.RestoreEndpoint = doc.Restore.Endpoint
 	if doc.Instance != "" {
@@ -150,7 +157,7 @@ func loginAfterConfiguration(ctx context.Context, cfg Config) {
 		return
 	}
 	if doc.namesBackup() {
-		if err = saveBackupConfiguration(doc); err != nil {
+		if err = saveBackupConfiguration(cfg.Issuer, doc); err != nil {
 			_, _ = fmt.Fprintf(backupStderr, "sluisctl: could not save where the backup functions are: %v\n", err)
 		}
 	}
