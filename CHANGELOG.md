@@ -1,4 +1,6 @@
-## Unreleased
+## v1.90.0
+
+A minor release: the GitHub controller adopts an organisation setting it did not create, on a match or with `adopt: overwrite` on a secret, and reports one row per declared setting (ADR 0082, #2062, closes #2058); and the Cloudflare pass writes a preset's record of minted tokens only when reconciling changes it (#2046, closes #2044).
 
 ### Changed
 
