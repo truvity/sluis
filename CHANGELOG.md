@@ -1,4 +1,6 @@
-## Unreleased
+## v1.91.0
+
+A minor release: `sluisctl` credential caches are scoped to the signed-in person (#2065); `sluisctl login` refuses to replace another person's live sign-in without `--replace` (#2066); named profiles (`--profile`, `SLUISCTL_PROFILE`) keep several sign-ins at once (#2067); backup addresses are scoped by issuer, and `pg` and `psql` run the command as a child with a private certificate copy (#2068).
 
 ### Added
 
