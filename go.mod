@@ -26,7 +26,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/redis/go-redis/v9 v9.23.0
 	github.com/rs/cors v1.11.1
-	github.com/truvity/policy v1.57.1
+	github.com/truvity/policy v1.59.0
 	github.com/truvity/sluis/audit/sdk v1.91.0
 	github.com/truvity/sluis/storage v1.91.0
 	github.com/urfave/cli/v3 v3.14.0
