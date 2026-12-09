@@ -62,6 +62,26 @@ The lag histogram falls and a search returns the range. Pollers catch up on thei
 
 None. The archive is unaffected.
 
+## Deep Archive records
+
+A reindex skips them. Restore them first.
+
+```sh
+# A reindex reports a Deep Archive record as unreadable and skips it. The record
+# is safe; only search over it is missing. Restore the day range, then repair it
+# as in step 3. Run this once per day. Bulk takes up to 48 hours, Standard 12.
+aws s3api list-objects-v2 --bucket <b> \
+    --prefix records/<profile>/<tenant>/<yyyy>/<mm>/<dd>/ \
+    --query 'Contents[?StorageClass==`DEEP_ARCHIVE`].Key' --output text |
+  tr '\t' '\n' | while read -r key; do
+    aws s3api restore-object --bucket <b> --key "$key" \
+        --restore-request '{"Days":7,"GlacierJobParameters":{"Tier":"Bulk"}}'
+  done
+
+# Ready when Restore reads ongoing-request="false". Reindex before the copy expires.
+aws s3api head-object --bucket <b> --key <object>
+```
+
 ## Retention not extended
 
 The counter `audit.writer.retention.not_extended` means an addendum could not lengthen an earlier record's lock. The failed `audit.retention.extended` record names the record and why: usually it is older than the scan horizon, or the role lacks `s3:PutObjectRetention`. Fix the cause, then lengthen it by hand.
