@@ -298,6 +298,21 @@ The card driver's behaviour is atoom's ([slots, PIN and touch](https://github.co
 - **On a board `key@` has no network, runs under seccomp and keeps the PIN in locked memory (in its card driver).** Its language is in the table of [0012](/decisions/0012-the-language-follows-the-executable/).
 - **Everything that signs on a board signs through `key@`.** No other process uses the card.
 
+**Amended 2026-12-09:** the sentence "`key@` is the only process that uses a board's card" and the bullet "Everything that signs on a board signs through `key@`. No other process uses the card." hold for sluis's own processes, and for a board that sluis alone uses. On a self-hosted machine with one YubiKey, session shares the card with `key@`: one card, one atoom card driver, one key socket and the same PIV slot `9d`. The driver does no per-caller scoping, by the owner's decision of 2026-12-09. The bullets above stay as decided for the rest. The full decision is in session's decision record 0046 (signed recipients list, shared slot); the risk it leaves is below.
+
+### Accepted risk
+
+The trust boundary is the machine plus the card. A compromise of either product exposes both.
+
+- **What it means.** Anything that can reach the driver socket can unwrap both products' working keys. The driver does not tell the callers apart, so the one-socket-per-caller rule above stops at the driver and does not reach through it to the card.
+- **Who accepted it.** The owner, on 2026-12-09, for a self-hosted machine with one YubiKey.
+
+Alternatives not taken:
+
+- The same card with separate slots and a per-caller allow list.
+- The same slot with a per-caller key derivation.
+- A separate card per product.
+
 ### Floors in code
 
 - **The software driver of `key@` refuses to start when the boundary's environment is `production`.** It is allowed in development and staging, with a warning in staging. The floor is sluis's choice, and `key@` turns it on in atoom's software driver (`RefuseProduction`). Configuration chooses only among the modes the floor allows, so a development configuration loaded on the wrong board cannot make a software key a production authority key.
