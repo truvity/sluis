@@ -300,12 +300,12 @@ func ProfileOf(key string) string {
 
 // Observe is what the indexer counts.
 //
-// The one to alert on is Deferred: the archive is fine when it rises, but the
-// index a reader searches is behind it, and nobody notices an index that is
-// quietly behind until it answers wrongly.
+// The ones to alert on are Deferred and Archived: the archive is fine when they
+// rise, but the index a reader searches is behind it, and nobody notices an
+// index that is quietly behind until it answers wrongly.
 type Observe struct {
-	objects, records, deferred, passes metric.Int64Counter
-	indexLag                           metric.Float64Histogram
+	objects, records, deferred, archived, passes metric.Int64Counter
+	indexLag                                     metric.Float64Histogram
 }
 
 // NewObserve makes the indexer's instruments on the given provider.
@@ -324,6 +324,9 @@ func NewObserve(provider metric.MeterProvider) (*Observe, error) {
 		{&o.deferred, "audit.observe.index.deferred", "{object}", // audit:not-an-action — a metric name
 			"Objects the indexer could not index: reason=unreadable were skipped, for they will not read later either; " +
 				"reason=retry will be tried again by the next pass."},
+		{&o.archived, "audit.observe.archived_objects.skipped", "{object}", // audit:not-an-action — a metric name
+			"Objects the indexer skipped because they are in an archive storage class (Deep Archive, Glacier Flexible Retrieval) " +
+				"and cannot be read until restored. Restore them and run audit reindex over their days."},
 	} {
 		counter, err := m.Int64Counter(c.name, metric.WithUnit(c.unit), metric.WithDescription(c.description))
 		if err != nil {
@@ -376,6 +379,13 @@ func (o *Observe) Indexed(profile string, rows int, lag time.Duration) {
 	o.objects.Add(context.Background(), 1, at)
 	o.records.Add(context.Background(), int64(rows), at)
 	o.indexLag.Record(context.Background(), lag.Seconds(), at)
+}
+
+// Archived counts one object the indexer skipped because its storage class
+// holds it offline: it reads only after a restore, and nothing in a pass can
+// make that happen.
+func (o *Observe) Archived(profile string) {
+	o.archived.Add(context.Background(), 1, metric.WithAttributes(attribute.String("profile", profile)))
 }
 
 // Deferred counts one object the indexer did not take. Permanent is an object

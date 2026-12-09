@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"fmt"
 	"hash/fnv"
 	"strings"
 	"testing"
@@ -180,6 +181,50 @@ func TestReindexReportsWhatItCouldNotRead(t *testing.T) {
 	if len(report.Unreadable) != 1 || report.Unreadable[0] != key {
 		t.Fatalf("unreadable: %v, want the corrupt object named", report.Unreadable)
 	}
+}
+
+// An object in an archive storage class is reported apart from one that cannot
+// be decoded: the first is fine and a restore makes it readable, and the rest of
+// the range is indexed regardless.
+func TestReindexReportsArchivedObjectsApartAndGoesOn(t *testing.T) {
+	s := storetest.NewMemory()
+	day := at(t, "2026-09-17T10:17:00Z")
+	old := object(t, s, "security", "acme", day, indexed(t, "018f0000-0000-7000-8000-00000000000a", day))
+	object(t, s, "security", "acme", day.Add(time.Second), indexed(t, "018f0000-0000-7000-8000-00000000000b", day))
+	target := index.NewMemory()
+
+	report, err := cli.Reindex{
+		Store: archivedStore{Store: s, key: old}, Index: target, Fields: catalogueFields,
+		Profile: "security", From: day, To: day, Out: &strings.Builder{},
+	}.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Archived) != 1 || report.Archived[0] != old {
+		t.Fatalf("archived: %v, want %s named", report.Archived, old)
+	}
+	if len(report.Unreadable) != 0 {
+		t.Fatalf("an archived object is not unreadable: %v", report.Unreadable)
+	}
+	if report.Records != 1 || target.Len("security") != 1 {
+		t.Fatalf("%d records indexed, want the readable one", report.Records)
+	}
+	if !strings.Contains(report.String(), "archived") {
+		t.Fatalf("the report does not say so:\n%s", report)
+	}
+}
+
+// archivedStore answers a read of one key as S3 does for an object in Deep Archive.
+type archivedStore struct {
+	store.Store
+	key string
+}
+
+func (a archivedStore) Get(ctx context.Context, key string) ([]byte, error) {
+	if key == a.key {
+		return nil, fmt.Errorf("%w: %s", store.ErrArchived, key)
+	}
+	return a.Store.Get(ctx, key)
 }
 
 // Rebuilding without the catalogue would produce an index missing its data

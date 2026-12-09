@@ -316,6 +316,51 @@ tests:
       - eval_time: 60m
         alertname: AuditIndexRowsDeferred
         exp_alerts: []
+  # ---------------------------------------------------------------- archived objects skipped
+  - name: archived objects the indexer skipped fire, by profile
+    interval: 1m
+    input_series:
+      - series: 'audit_observe_archived_objects_skipped_total{namespace="audit",k8s_cluster_name="example",profile="history"}'
+        values: '0 0 5 5 5 5'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AuditIndexSkippedArchived
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              namespace: audit
+              k8s_cluster_name: example
+              profile: history
+            exp_annotations:
+              summary: '5 archived audit object(s) of profile history were skipped and are not in the index'
+              description: >-
+                The indexer met objects in an archive storage class and skipped
+                them. The records are safe in the archive but not searchable. Restore
+                the objects, then read their days again with
+                `audit reindex --profile <name> --from <day> --to <day>`.
+                The runbook's Deep Archive section has the restore.
+              runbook_url: https://github.com/truvity/sluis/blob/master/docs/guides/audit/operate/respond-to-alerts.md#auditindexskippedarchived
+
+  - name: a skip counter that stopped rising more than an hour ago does not fire
+    interval: 1m
+    input_series:
+      - series: 'audit_observe_archived_objects_skipped_total{namespace="audit",k8s_cluster_name="example",profile="history"}'
+        values: '40x90'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: AuditIndexSkippedArchived
+        exp_alerts: []
+
+  - name: an archived object is not a deferred one
+    interval: 1m
+    input_series:
+      - series: 'audit_observe_archived_objects_skipped_total{namespace="audit",k8s_cluster_name="example",profile="history"}'
+        values: '0 0 5 5 5 5'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AuditIndexRowsDeferred
+        exp_alerts: []
   # ---------------------------------------------------------------- rejections
   - name: a tenth of the records refused fires
     interval: 1m

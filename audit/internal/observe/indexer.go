@@ -302,7 +302,14 @@ func (x *Indexer) tenant(ctx context.Context, profile, tenant string, horizon ti
 			report.Next = ingested.Add(x.settle())
 			return errUnripe
 		}
-		got, unreadable, err := ReadObject(ctx, x.Store, e.Key, x.Fields)
+		got, unreadable, archived, err := ReadObject(ctx, x.Store, e.Key, x.Fields)
+		for _, what := range archived {
+			x.log().ErrorContext(ctx, "an object the archive holds is in an archive storage class and is skipped until it is restored: restore it, then run audit reindex over its days",
+				slog.String("profile", profile), slog.String("object", what))
+			if x.OnDeferred != nil {
+				x.OnDeferred(profile, what, true, store.ErrArchived)
+			}
+		}
 		for _, what := range unreadable {
 			x.log().ErrorContext(ctx, "an object the archive holds could not be read, and is skipped: it will not read later either",
 				slog.String("profile", profile), slog.String("object", what))

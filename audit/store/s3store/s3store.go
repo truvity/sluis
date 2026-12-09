@@ -38,6 +38,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/truvity/sluis/audit/store"
 )
@@ -376,6 +377,9 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, error) {
 		if missing(err) {
 			return nil, fmt.Errorf("%w: %s", store.ErrNotFound, key)
 		}
+		if archived(err) {
+			return nil, fmt.Errorf("%w: %s", store.ErrArchived, key)
+		}
 		return nil, fmt.Errorf("s3store: get %s: %w", key, err)
 	}
 	defer out.Body.Close() //nolint:errcheck // reading is what can fail, and it is reported
@@ -613,6 +617,18 @@ func taken(err error) bool {
 		return response.HTTPStatusCode() == 412 || response.HTTPStatusCode() == 409
 	}
 	return false
+}
+
+// archived reports a read of an object whose storage class holds it offline
+// (Glacier Flexible Retrieval or Deep Archive, not Instant Retrieval): S3
+// answers InvalidObjectState until the object is restored.
+func archived(err error) bool {
+	var state *types.InvalidObjectState
+	if errors.As(err, &state) {
+		return true
+	}
+	var api smithy.APIError
+	return errors.As(err, &api) && api.ErrorCode() == "InvalidObjectState"
 }
 
 func missing(err error) bool {

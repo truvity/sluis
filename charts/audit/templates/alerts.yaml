@@ -178,6 +178,29 @@ spec:
               how a range is read again.
             {{- include "audit.runbook" (dict "root" $ "alert" "AuditIndexRowsDeferred") | nindent 12 }}
         {{- end }}
+        {{- if $r.indexArchived.enabled }}
+        # An object in an archive storage class (Deep Archive, Glacier Flexible
+        # Retrieval) cannot be read until it is restored, so the indexer skips it
+        # and goes on, once. Its records are safe in the archive and missing from
+        # search until the object is restored and its days are reindexed, so any
+        # skip is worth a person's look. It is counted apart from
+        # AuditIndexRowsDeferred, whose cure is a fix and not a restore.
+        - alert: AuditIndexSkippedArchived
+          expr: >-
+            sum by ({{ $c }}, namespace, profile) (increase(audit_observe_archived_objects_skipped_total{ {{- $w -}} }[1h])) > 0
+          for: {{ $r.indexArchived.for }}
+          labels:
+            {{- include "audit.ruleLabels" (dict "root" $ "cfg" $r.indexArchived) | nindent 12 }}
+          annotations:
+            summary: '{{ "{{ $value | printf \"%.0f\" }}" }} archived audit object(s) of profile {{ "{{ $labels.profile }}" }} were skipped and are not in the index'
+            description: >-
+              The indexer met objects in an archive storage class and skipped
+              them. The records are safe in the archive but not searchable. Restore
+              the objects, then read their days again with
+              {{ "`audit reindex --profile <name> --from <day> --to <day>`" }}.
+              The runbook's Deep Archive section has the restore.
+            {{- include "audit.runbook" (dict "root" $ "alert" "AuditIndexSkippedArchived") | nindent 12 }}
+        {{- end }}
         {{- if $r.indexStalled.enabled }}
         # The pod of an indexer that cannot index stays Ready and running, and
         # the index stops where its cursor is: search goes empty or stale and

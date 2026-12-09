@@ -64,6 +64,10 @@ type ReindexReport struct {
 	// reported rather than skipped in silence: an object the archive holds and
 	// nothing can read is a finding, not a detail.
 	Unreadable []string `json:"unreadable,omitempty"`
+	// Archived are objects in an archive storage class, which read only after a
+	// restore. Unlike an unreadable object they are fine: restore them, then
+	// reindex the same range again.
+	Archived []string `json:"archived,omitempty"`
 }
 
 // String is the human form.
@@ -72,6 +76,9 @@ func (r ReindexReport) String() string {
 	fmt.Fprintf(&b, "profile %s: %d records from %d objects\n", r.Profile, r.Records, r.Objects)
 	for _, key := range r.Unreadable {
 		fmt.Fprintf(&b, "  unreadable: %s\n", key)
+	}
+	for _, key := range r.Archived {
+		fmt.Fprintf(&b, "  archived, restore it and reindex again: %s\n", key)
 	}
 	return b.String()
 }
@@ -106,8 +113,12 @@ func (r Reindex) Run(ctx context.Context) (ReindexReport, error) {
 	}
 
 	for _, key := range keys {
-		rows, unreadable, err := observe.ReadObject(ctx, r.Store, key, fields)
+		rows, unreadable, archived, err := observe.ReadObject(ctx, r.Store, key, fields)
 		report.Unreadable = append(report.Unreadable, unreadable...)
+		report.Archived = append(report.Archived, archived...)
+		if len(archived) > 0 {
+			continue
+		}
 		switch {
 		case errors.Is(err, observe.ErrFetch):
 			report.Unreadable = append(report.Unreadable, key)

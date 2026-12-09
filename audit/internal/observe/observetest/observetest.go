@@ -340,6 +340,39 @@ func Run(t *testing.T, mk func(t *testing.T) Env) {
 		}
 	})
 
+	t.Run("skips an archived object, reports it, and goes on past it", func(t *testing.T) {
+		env, clock := mk(t), NewClock()
+		Put(t, env.Store, "security", "acme", Base, Record(t, ID(1), "acme", Base))
+		old := Put(t, env.Store, "security", "acme", Base.Add(time.Second), Record(t, ID(2), "acme", Base))
+		last := Put(t, env.Store, "security", "acme", Base.Add(2*time.Second), Record(t, ID(3), "acme", Base))
+		clock.Set(Base.Add(time.Hour))
+
+		cursors := env.Cursors()
+		x := indexer(env, clock, cursors)
+		x.Store = &archived{Store: env.Store, keys: map[string]bool{old: true}}
+		var skipped []string
+		x.OnDeferred = func(_, key string, permanent bool, err error) {
+			if permanent && errors.Is(err, store.ErrArchived) {
+				skipped = append(skipped, key)
+			}
+		}
+		if _, err := x.Pass(ctx); err != nil {
+			t.Fatalf("an archived object must not fail the pass: %v", err)
+		}
+		same(t, env.Indexed("security"), ids(1, 3))
+		if len(skipped) != 1 || skipped[0] != old {
+			t.Fatalf("skipped %v, want %s named", skipped, old)
+		}
+		if got, _ := cursors.Cursor(ctx, "security", "acme"); got != last {
+			t.Fatalf("the cursor is %q, want it past the archived object at %q", got, last)
+		}
+		// A second pass has nothing left to say.
+		skipped = nil
+		if _, err := x.Pass(ctx); err != nil || len(skipped) != 0 {
+			t.Fatalf("the next pass: %v, skipped %v", err, skipped)
+		}
+	})
+
 	t.Run("stops at an object it cannot fetch and resumes there", func(t *testing.T) {
 		env, clock := mk(t), NewClock()
 		Put(t, env.Store, "security", "acme", Base, Record(t, ID(1), "acme", Base))
@@ -405,6 +438,20 @@ func corrupt(s store.Store, key string) error {
 		return nil
 	}
 	return errors.New("this store cannot be made to hold a corrupt object")
+}
+
+// archived is a store some objects of which are in an archive storage class: a
+// read of one answers store.ErrArchived, as S3 does until it is restored.
+type archived struct {
+	store.Store
+	keys map[string]bool
+}
+
+func (a *archived) Get(ctx context.Context, key string) ([]byte, error) {
+	if a.keys[key] {
+		return nil, fmt.Errorf("%w: %s", store.ErrArchived, key)
+	}
+	return a.Store.Get(ctx, key)
 }
 
 // failing is a store one object of which cannot be fetched until it is fixed.

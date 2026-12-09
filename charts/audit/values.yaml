@@ -161,6 +161,11 @@ alerts:
       severity: warning
       for: 0m
       labels: {}
+    indexArchived:
+      enabled: true
+      severity: warning
+      for: 0m
+      labels: {}
     indexStalled:
       enabled: true
       severity: critical

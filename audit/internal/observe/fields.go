@@ -188,19 +188,24 @@ var ErrFetch = errors.New("observe: the object could not be fetched")
 // An object that is gone (a lifecycle rule took it) yields nothing. An object
 // that cannot be decoded, and a line that cannot, are reported in unreadable
 // and skipped: they never will decode, and an index that waited for them would
-// wait for ever. A fetch that failed, and a record whose catalogue cannot be
-// found, are errors, because both can be fixed and then the object read.
-func ReadObject(ctx context.Context, s store.Store, key string, fields Fields) (rows []index.Row, unreadable []string, err error) {
+// wait for ever. An object in an archive storage class (store.ErrArchived) is
+// reported in archived and skipped for the same reason: no read succeeds until
+// it is restored, and a restore is a person's act that a pass cannot wait for.
+// A fetch that failed, and a record whose catalogue cannot be found, are
+// errors, because both can be fixed and then the object read.
+func ReadObject(ctx context.Context, s store.Store, key string, fields Fields) (rows []index.Row, unreadable, archived []string, err error) {
 	body, err := s.Get(ctx, key)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return nil, nil, nil
+		return nil, nil, nil, nil
+	case errors.Is(err, store.ErrArchived):
+		return nil, nil, []string{key}, nil
 	case err != nil:
-		return nil, nil, fmt.Errorf("%w: %s: %w", ErrFetch, key, err)
+		return nil, nil, nil, fmt.Errorf("%w: %s: %w", ErrFetch, key, err)
 	}
 	lines, err := recobj.Decode(body)
 	if err != nil {
-		return nil, []string{key}, nil
+		return nil, []string{key}, nil, nil
 	}
 	for n, line := range lines {
 		copied, err := line.Decoded()
@@ -210,9 +215,9 @@ func ReadObject(ctx context.Context, s store.Store, key string, fields Fields) (
 		}
 		f, err := fields(ctx, copied)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s:%d: %w", key, n+1, err)
+			return nil, nil, nil, fmt.Errorf("%s:%d: %w", key, n+1, err)
 		}
 		rows = append(rows, index.RowOf(copied, index.ObjectAt{Key: key, Line: n + 1}, f))
 	}
-	return rows, unreadable, nil
+	return rows, unreadable, nil, nil
 }

@@ -7054,6 +7054,32 @@
               },
               "type": "object"
             },
+            "indexArchived": {
+              "additionalProperties": false,
+              "description": "Objects in an archive storage class were skipped by the indexer: restore them, then reindex.",
+              "properties": {
+                "enabled": {
+                  "description": "Render the rule.",
+                  "type": "boolean"
+                },
+                "for": {
+                  "description": "How long the condition holds before the alert fires, as a duration.",
+                  "type": "string"
+                },
+                "labels": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Labels added to this rule only.",
+                  "type": "object"
+                },
+                "severity": {
+                  "description": "The severity label.",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
             "indexDeferred": {
               "additionalProperties": false,
               "description": "Rows reached the archive and not the index.",
