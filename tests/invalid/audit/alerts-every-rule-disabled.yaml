@@ -9,6 +9,7 @@ alerts:
     emitterDrops: {enabled: false}
     indexLag: {enabled: false}
     indexDeferred: {enabled: false}
+    indexArchived: {enabled: false}
     indexStalled: {enabled: false}
     indexFailing: {enabled: false}
     writerRejections: {enabled: false}

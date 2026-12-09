@@ -62,6 +62,13 @@ var ErrExists = errors.New("store: the key already exists")
 // ErrNotFound is returned for a key that was never written.
 var ErrNotFound = errors.New("store: no such object")
 
+// ErrArchived is returned by Get for an object that exists but whose storage
+// class must be restored before it can be read, such as S3 Glacier Flexible
+// Retrieval or Deep Archive. It is not ErrNotFound, because the object is
+// there, and it is not a failure worth retrying: a read cannot succeed until
+// someone restores the object. A store with no archive class never returns it.
+var ErrArchived = errors.New("store: the object is archived and must be restored before it can be read")
+
 // ErrNotLockable is returned by SetLegalHold and ExtendRetention on a store
 // that holds no lock: one configured with no Object Lock mode, or a store
 // whose API has no Object Lock at all. It is a sentinel rather than a plain

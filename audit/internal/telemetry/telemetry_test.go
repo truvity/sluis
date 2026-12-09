@@ -64,6 +64,42 @@ func TestObserveCountsWhatItDidNotIndex(t *testing.T) {
 	}
 }
 
+// An archived object is skipped, and counted on its own so that it can be
+// alerted on with a runbook of its own: the cure is a restore.
+func TestObserveCountsArchivedObjectsApart(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	o, err := telemetry.NewObserve(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Archived("security")
+	o.Archived("security")
+	o.Archived("history")
+
+	var got metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &got); err != nil {
+		t.Fatal(err)
+	}
+	archived := map[string]int64{}
+	for _, scope := range got.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name == "audit.observe.index.deferred" {
+				t.Fatalf("an archived object is not a deferred one: %v", m.Data)
+			}
+			if m.Name != "audit.observe.archived_objects.skipped" {
+				continue
+			}
+			for _, p := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				profile, _ := p.Attributes.Value("profile")
+				archived[profile.AsString()] += p.Value
+			}
+		}
+	}
+	if archived["security"] != 2 || archived["history"] != 1 {
+		t.Fatalf("archived objects by profile: %v", archived)
+	}
+}
+
 func TestProfileOf(t *testing.T) {
 	for key, want := range map[string]string{
 		"records/security/acme/2026/10/03/12/01ARZ3NDEKTSV4RRFFQ69G5FAV":   "security",

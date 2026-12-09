@@ -1,3 +1,16 @@
+## v1.92.0
+
+A minor release: `audit-observe` skips an object in an archive storage class instead of stalling at it, counts it, and the chart alerts on it.
+
+### Added
+
+- **`AuditIndexSkippedArchived` alert and `audit_observe_archived_objects_skipped_total{profile}` counter.** The indexer counts each object it skips because its storage class holds it offline, and the chart's alert rule `alerts.rules.indexArchived` (warning, on by default) fires on any increase over an hour. These objects are not in `audit_observe_index_deferred_total`, so `AuditIndexRowsDeferred` does not fire for them. Restore the objects, then run `audit reindex` over their days; see [respond to an audit alert](docs/guides/audit/operate/respond-to-alerts.md#auditindexskippedarchived).
+- **`audit reindex` reports archived objects apart from unreadable ones.** The report lists them under `archived` (and in the human output) so an operator can tell that a restore helps.
+
+### Fixed
+
+- **`audit-observe` no longer stalls at an object in Glacier Flexible Retrieval or Deep Archive.** A read of such an object fails with `InvalidObjectState` until it is restored, and the indexer treated that as a fetch failure to retry: the pass failed, the cursor stayed and every pass stopped at the same object, so a rebuild from the first key never got past the oldest archived object. The S3 store now returns the new `store.ErrArchived`; the indexer logs the object, skips it, moves the cursor on and indexes the rest. The records stay in the archive and are not searchable until the object is restored and its days are reindexed.
+
 ## v1.91.0
 
 A minor release: `sluisctl` credential caches are scoped to the signed-in person (#2065); `sluisctl login` refuses to replace another person's live sign-in without `--replace` (#2066); named profiles (`--profile`, `SLUISCTL_PROFILE`) keep several sign-ins at once (#2067); backup addresses are scoped by issuer, and `pg` and `psql` run the command as a child with a private certificate copy (#2068).

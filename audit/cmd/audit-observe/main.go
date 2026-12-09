@@ -128,7 +128,13 @@ func run() error {
 			counts.Pass(err)
 		},
 		OnDeferred: func(profile, key string, permanent bool, err error) {
-			counts.Deferred(profile, permanent)
+			if errors.Is(err, store.ErrArchived) {
+				// Skipped, not failed: its own counter, and its own alert, for
+				// the fix is a restore and not a retry.
+				counts.Archived(profile)
+			} else {
+				counts.Deferred(profile, permanent)
+			}
 			// The same object fails the same way every pass until its cause is
 			// mended: say so once, and again only now and then.
 			if log, held := deferred.Allow(profile + "\x00" + key + "\x00" + err.Error()); log {

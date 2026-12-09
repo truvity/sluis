@@ -47,6 +47,7 @@ The gateway stores dots as underscores and adds `_total` and unit suffixes. It k
 | `audit_sink_consume_failures_total` | counter | `transport` | Batches a consumer's target failed, to be redelivered |
 | `audit_observe_index_lag_seconds` | histogram | `profile` | Seconds from an object's put to its rows in the index; `settle` is the floor. Only for objects that arrived |
 | `audit_observe_index_deferred_total` | counter | `profile`, `reason` | Objects not indexed: `retry` is tried again, `unreadable` was skipped |
+| `audit_observe_archived_objects_skipped_total` | counter | `profile` | Objects skipped because they are in an archive storage class and read only after a restore |
 | `audit_observe_passes_total` | counter | `outcome` | Indexing passes, `succeeded` or `failed` |
 | `audit_observe_pass_since_success_seconds` | gauge | | Seconds since a pass last succeeded (since start, before the first) |
 | `audit_observe_objects_indexed_total`, `audit_observe_records_indexed_total` | counter | `profile` | Indexer output |
@@ -93,7 +94,7 @@ One span per write at each hop, continued across processes.
 
 ## Alerts
 
-Nine rules in the group `audit.write-path`. Each rule's comment in `charts/audit/templates/alerts.yaml` gives its threshold and reason.
+Ten rules in the group `audit.write-path`. Each rule's comment in `charts/audit/templates/alerts.yaml` gives its threshold and reason.
 
 <!-- generated: alert-rules -->
 | alert | fires when | threshold and why | severity |

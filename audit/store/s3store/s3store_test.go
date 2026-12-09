@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -16,6 +17,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/truvity/sluis/audit/store"
@@ -34,6 +36,8 @@ type fake struct {
 	holds    []*s3.PutObjectLegalHoldInput
 	// retentions are the extensions asked for.
 	retentions []*s3.PutObjectRetentionInput
+	// getErrs is the error a get of a key answers with, whether or not the key exists.
+	getErrs map[string]error
 	// pageSize is how many keys one listing answers, for tests about paging.
 	pageSize int
 }
@@ -56,6 +60,9 @@ func (f *fake) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3
 }
 
 func (f *fake) GetObject(_ context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	if err, ok := f.getErrs[aws.ToString(in.Key)]; ok {
+		return nil, err
+	}
 	body, ok := f.objects[aws.ToString(in.Key)]
 	if !ok {
 		return nil, &types.NoSuchKey{}
@@ -308,6 +315,35 @@ func TestGetAndHead(t *testing.T) {
 	}
 	if _, err := s.Head(context.Background(), "nothing/here"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("a missing key must be reported as such, got %v", err)
+	}
+}
+
+// An object in an archive storage class (Glacier Flexible Retrieval, Deep
+// Archive) answers a GET with InvalidObjectState until it is restored. That is
+// not a missing key and not a failure to retry, so a reader can tell it apart.
+func TestGetOfAnArchivedObjectIsErrArchived(t *testing.T) {
+	for name, cause := range map[string]error{
+		"typed":   &types.InvalidObjectState{StorageClass: types.StorageClassDeepArchive},
+		"by code": &smithy.GenericAPIError{Code: "InvalidObjectState", Message: "The operation is not valid for the object's storage class"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f := newStore(t, s3store.Options{})
+			f.getErrs = map[string]error{"records/old": fmt.Errorf("operation error S3: GetObject: %w", cause)}
+			_, err := s.Get(context.Background(), "records/old")
+			if !errors.Is(err, store.ErrArchived) {
+				t.Fatalf("got %v, want store.ErrArchived", err)
+			}
+			if errors.Is(err, store.ErrNotFound) {
+				t.Fatal("an archived object is there: it must not read as missing")
+			}
+		})
+	}
+
+	s, f := newStore(t, s3store.Options{})
+	f.getErrs = map[string]error{"records/x": &smithy.GenericAPIError{Code: "AccessDenied"}}
+	_, err := s.Get(context.Background(), "records/x")
+	if err == nil || errors.Is(err, store.ErrArchived) {
+		t.Fatalf("another error must stay what it is, got %v", err)
 	}
 }
 
