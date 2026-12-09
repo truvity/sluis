@@ -1,22 +1,22 @@
 # Repair or rebuild the index
 
-Bring the search index back in step with the archive when `audit-observe` is behind, wrong or gone, and keep the index and deduplication table bounded.
+Bring the search index back in step with the archive when `audit-observe` is behind, wrong or gone, and keep it bounded.
 
 ## Before you start
 
 - Check that `audit verify` passes. It reads the archive alone, so it runs during a rebuild.
 
-- The index has no backup. A rebuild costs search, facets and tail while it runs. A redelivery in the gap is written twice, but the index keeps one row per identifier.
+- The index has no backup. A rebuild costs search, facets and tail while it runs.
 
-- The index is always `settle` behind, two minutes by default. A lag far above that is a fault.
+- The index is always `settle` behind, two minutes by default. A far larger lag is a fault.
 
-- A catalogue is read from `catalogue/<app>/<version>` unless you pass a file. A missing one is an error.
+- A catalogue is read from `catalogue/<app>/<version>` unless you pass a file. A missing one fails.
 
 - Every repair is safe over a range already indexed.
 
 ## Steps
 
-1. Tell whether the index is behind. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the indexer emits `audit.observe.index.lag` and `audit.observe.index.deferred`. `AuditIndexLagHigh` fires at a p99 above ten minutes.
+1. Tell whether the index is behind. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the indexer emits `audit.observe.index.lag` and `.deferred`. `AuditIndexLagHigh` fires at a p99 above ten minutes.
 
    ```
    increase(audit_observe_index_deferred_total[15m]) > 0
@@ -24,15 +24,17 @@ Bring the search index back in step with the archive when `audit-observe` is beh
 
    Read the `audit-observe` log and check `/readyz`.
 
-   - `reason=retry`: the archive was unreadable, the database refused a write, or a catalogue is missing. The cursor stays. Fix the cause and the next pass resumes.
+   - `reason=retry`: the archive was unreadable, the database refused a write, or a catalogue is missing. The cursor stays until you fix the cause.
 
-   - `reason=unreadable`: an object does not decode. It is skipped and the log names its key. Treat it as a finding.
+   - `reason=unreadable`: an object does not decode. It is skipped and the log names its key.
 
 2. Read a profile again from the start.
 
    ```sh
    audit reindex --profile <p> [--tenant <t>] --reset-cursor --database <url>
    ```
+
+   Observe stops at a Deep Archive object. See the warning in step 4.
 
 3. Or read a range of ingest days.
 
@@ -43,12 +45,14 @@ Bring the search index back in step with the archive when `audit-observe` is beh
 
 4. If the index is wrong or gone, drop what is left, recreate the schema and roles, and start `audit-observe`. It reads every profile and tenant from the first key. Start writers once `audit migrate` has run.
 
+   **Warning:** once the archive holds Deep Archive objects, observe stops at the first one and indexes nothing after it. Restore that range first, or rebuild the recent range with `audit reindex --from/--to`.
+
    ```sh
    audit migrate --database "$OWNER_URL" --writer audit_writer \
        --observe audit_observe --reader audit_query --purge audit_purge
    ```
 
-5. Bound the index and deduplication table. `audit purge` removes index rows past each profile's retention and identifiers past the deduplication window. It never touches the archive. `--identifying-after <duration>` also clears actor and subject columns. It has no default.
+5. Bound the index and deduplication table. `audit purge` removes index rows past each profile's retention and identifiers past the deduplication window. `--identifying-after <duration>` also clears actor and subject columns. It has no default.
 
    ```sh
    audit purge --deployment <file> --database <url> [--dry-run]
@@ -56,15 +60,13 @@ Bring the search index back in step with the archive when `audit-observe` is beh
 
 ## Verify
 
-The lag histogram falls and a search returns the range. Pollers catch up on their own.
+The lag histogram falls and a search returns the range.
 
 ## Roll back
 
 None. The archive is unaffected.
 
 ## Deep Archive records
-
-A reindex skips them. Restore them first.
 
 ```sh
 # A reindex reports a Deep Archive record as unreadable and skips it. The record
@@ -84,7 +86,7 @@ aws s3api head-object --bucket <b> --key <object>
 
 ## Retention not extended
 
-The counter `audit.writer.retention.not_extended` means an addendum could not lengthen an earlier record's lock. The failed `audit.retention.extended` record names the record and why: usually it is older than the scan horizon, or the role lacks `s3:PutObjectRetention`. Fix the cause, then lengthen it by hand.
+The counter `audit.writer.retention.not_extended` means an addendum could not lengthen an earlier lock. The failed `audit.retention.extended` record names the record and why, usually its age or a missing `s3:PutObjectRetention`. Fix the cause, then lengthen the lock by hand.
 
 ```sh
 aws s3api put-object-retention --bucket <b> --key <object> \
