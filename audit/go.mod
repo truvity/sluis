@@ -27,7 +27,7 @@ require (
 	github.com/truvity/cnpg/v2 v2.50.0
 	github.com/truvity/gateway-auth v0.7.1
 	github.com/truvity/gemaal v0.26.7
-	github.com/truvity/policy v1.59.0
+	github.com/truvity/policy v1.59.1
 	github.com/truvity/sluis/audit/sdk v1.91.0
 	github.com/truvity/sluis/storage v1.91.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
