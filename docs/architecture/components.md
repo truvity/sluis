@@ -36,7 +36,7 @@ The **credential holders** are exactly store@, exporter@ and key@ ([0002](/decis
 
 The data and keys families are the **foundation**: store@, exporter@ and key@ run in every installation, and their binaries do not change with what runs above them. They are thin hosts of blocks of [atoom](https://github.com/truvity/atoom): store@ hosts `state`, key@ hosts `seal` and exporter@ hosts `export` ([atoom 0008](https://github.com/truvity/atoom/blob/master/docs/decisions/0008-blocks.md)). The blocks hold the mechanics; sluis supplies the rules and the placement. Today the three are sluis's own code on atoom's ports, and the move onto the blocks is planned in atoom's [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md).
 
-Above the foundation sluis has two layers ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The **core** is what every installation runs: sign-in and tokens, the console, KV, the integrations, the limit check and the hardening. **Add-ons** (PKI with SSH and database access, Cloudflare, GitHub) bring their own actors, kinds and key purposes, and no core actor calls one. A layer is a grouping, not a fourth family: each actor stays in one family.
+Above the foundation sluis has two layers ([0044](/decisions/0044-sluis-is-a-core-and-add-ons/)). The **core** is what every installation runs: sign-in and tokens, the console, KV, the integrations and the hardening. **Add-ons** (PKI with SSH and database access, Cloudflare, GitHub) bring their own actors, kinds and key purposes, and no core actor calls one. A layer is a grouping, not a fourth family: each actor stays in one family.
 
 ## Actors
 
@@ -55,7 +55,7 @@ Each actor runs as `<actor>@<boundary>` ([0002](/decisions/0002-families-of-acto
 | `ssh-ca` | add-on | The SSH authority, for user and host certificates | `policy` |
 | `adapter-<vendor>` | core; `adapter-github` is an add-on | The work actor of an integration. Serves one vendor and opens each tenant's connection credential at key@ for each call | `policy` |
 
-Built today: `entry`, `signin`, `exchange`, `policy`, `signer` and `adapter-upstream-oidc`; `ca` is a v0 that is off in the core. Planned: `console`, `kv`, `ssh-ca`, `adapter-github` and `adapter-slack`. The limit check has no actor: it is part of the request path ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)). `kv` is not in the registry yet.
+Built today: `entry`, `signin`, `exchange`, `policy`, `signer` and `adapter-upstream-oidc`; `ca` is a v0 that is off in the core. Planned: `console`, `kv`, `ssh-ca`, `adapter-github` and `adapter-slack`. sluis has no limit check and so no actor for one ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)). `kv` is not in the registry yet.
 
 A compromised `entry` reaches only the sockets it routes to, and each receiver checks the request again. A compromised work actor holds no credential at rest: it yields what it is using at that moment and nothing it could replay later ([principle 16](/principles/#16-few-credential-holders)). key@ is the one holder of keys, serves each caller on a socket of its own and, on a board, has the card to itself ([0006](/decisions/0006-keys-and-sealing/#exclusive-card-access)). store@ never seals or opens a value, so a flaw in it yields ciphertext, hashes, plain values and the values of secret sources, but no plaintext of a sealed value ([0005](/decisions/0005-the-store/#secret-sources)).
 
@@ -74,9 +74,9 @@ Systems that sluis serves but never calls (databases, hosts, cert-manager, GitOp
 A credential minter and a provisioner are effectors by nature, so two conditions keep them from deciding anything:
 
 1. **Core decides, the adapter executes.** An adapter receives a **grant** that `policy` decided and key@ sealed: the decision, the policy digest and the hash of the scope ([0007](/decisions/0007-policy-and-sealed-grants/#sealed-grants)). It refuses a scope the grant does not cover and cannot lengthen the lifetime. A provisioner reconciles to a desired state that a directory adapter wrote as data from `policy`'s answer ([0025](/decisions/0025-integrations/#how-core-authorises-an-effect)).
-2. **Business limits live in core.** Caller caps, mint rates and which group may hold which role are policy or the limit check of [0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/#limits-and-balances), checked before the adapter is called. An adapter enforces only technical limits: the vendor's API rate and maximum lifetime.
+2. **Business limits live in core.** Caller caps, mint rates and which group may hold which role are policy, checked before the adapter is called; sluis has no quota limit and no limit check ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)). An adapter enforces only technical limits: the vendor's API rate and maximum lifetime.
 
-The mint flow. The limit check is planned; until it is built the step has no check.
+The mint flow. sluis has no limit check ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)), so no step counts use.
 
 ```mermaid
 sequenceDiagram
@@ -89,7 +89,6 @@ sequenceDiagram
   X->>P: decide mint
   P->>K: seal the grant
   P-->>X: decision, sealed grant
-  X->>X: check the limit
   X->>A: mint, grant
   A->>K: open the connection credential
   A->>V: create the credential

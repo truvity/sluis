@@ -36,7 +36,7 @@ Every vendor-shaped value travels as an opaque reference or a namespaced attribu
 - A **Provisioner** pulls a desired state **addressed by its digest** and reconciles to it. It does not choose what the state should be ([0026](/decisions/0026-reconcilers/#the-contract)).
 - **Work that no caller starts** has no grant to bring, such as a scheduled directory re-sync or a reconcile pass. The adapter asks `policy` for a grant for that pass, for one tenant at a time ([0025](/decisions/0025-integrations/#adapters-and-connections)).
 
-Caps and rate limits live in core, in `policy` and the limit check on the request path ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)), so an adapter never holds a rule about how much is too much.
+Caps and rate limits live in core, in `policy`, and sluis has no limit check ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)), so an adapter never holds a rule about how much is too much.
 
 ```mermaid
 sequenceDiagram
