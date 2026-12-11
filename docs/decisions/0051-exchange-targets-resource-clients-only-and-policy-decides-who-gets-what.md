@@ -7,7 +7,7 @@ Proposal: [issue #1023](https://github.com/truvity/sluis/issues/1023).
 
 ## Context
 
-[0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/) let `exchange` take a token of the group's identity provider only for "a call down to infrastructure", and it left open how an audience is marked as an infrastructure audience. It left four more points open: what the limit check and policy read as the customer, the organisation and the product; whether a customer still signs in through `signin`; what tenant clients and customer boundaries are for; and, with [0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/), whether KV is built before parity.
+[0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/) let `exchange` take a token of the group's identity provider only for "a call down to infrastructure", and it left open how an audience is marked as an infrastructure audience. It left four more points open: what the limit check and policy read as the customer, the organisation and the product; whether a customer still signs in through `signin`; what tenant clients and customer boundaries are for; and, with [0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/), whether KV is built before parity. <!-- terms-allow: limit-check -->
 
 Marking audiences one by one would give each subject its own rules: one for staff, one for a customer's staff, one for an end user, one for a robot. The maintainer decided on one rule instead. The difference that matters is a property of the client that a token is for, and not of the person or machine that asks.
 
@@ -30,11 +30,12 @@ The kind is a property of the client and not of the person. There is no "infrast
 - **Who gets which resource, and with what scope, is a Cedar policy decision** ([0007](/decisions/0007-policy-and-sealed-grants/)) on facts of the subject token: its issuer and realm, its subject, and the customer and the product (below).
 - **[REQ-EXCH-030](/requirements/exch/#REQ-EXCH-030) keeps its id and is reworded** to "resource clients only".
 
+<!-- terms-allow: limit-check -->
 ### The facts of the limit check and of policy
 
-- **The limit check and policy read the customer and the product as facts of the subject token:** its issuer and context realm, and its audience or claims.
+- **The limit check and policy read the customer and the product as facts of the subject token:** its issuer and context realm, and its audience or claims. <!-- terms-allow: limit-check -->
 - **The organisation is not taken from the token's claims.** A customer's token from the group's identity provider carries no organisation claim.
-- **This closes the open point of 0048 on the limit key.** The counter of the limit check ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)) is keyed by what this section says, and no longer by the three claims of a sluis token.
+- **This closes the open point of 0048 on the limit key.** The counter of the limit check ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)) is keyed by what this section says, and no longer by the three claims of a sluis token. <!-- terms-allow: limit-check -->
 
 ### Only staff and operators sign in to sluis
 
@@ -85,7 +86,7 @@ A record that pointed at 0048 or 0050 in its status line (0020, 0032, 0046 and 0
 ## Follow-ups
 
 - The exchange actor, the client kinds and the refusal of a sign-in client as a target: [#782](https://github.com/truvity/sluis/issues/782), [#785](https://github.com/truvity/sluis/issues/785), [#961](https://github.com/truvity/sluis/issues/961).
-- The facts of policy and of the limit check: [#1843](https://github.com/truvity/sluis/issues/1843), [#841](https://github.com/truvity/sluis/issues/841).
+- The facts of policy: [#1843](https://github.com/truvity/sluis/issues/1843), [#841](https://github.com/truvity/sluis/issues/841).
 - Tenant clients and customer boundaries as resource clients: [#1716](https://github.com/truvity/sluis/issues/1716).
 - Open: whether the organisation is looked up from the group's organisation service or left out of the limit key and the policy facts. A subject token with no customer or product, such as vendor staff or a robot, gives none of these facts, and what the counter uses for it is open ([#841](https://github.com/truvity/sluis/issues/841), [#1843](https://github.com/truvity/sluis/issues/1843)).
 - The KV core, before parity: [#798](https://github.com/truvity/sluis/issues/798).

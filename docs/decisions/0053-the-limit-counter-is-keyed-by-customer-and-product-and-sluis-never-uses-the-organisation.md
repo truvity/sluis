@@ -1,6 +1,6 @@
 # 0053 — The limit counter is keyed by the customer and the product, or by the tenant and the client, and sluis never uses the organisation
 
-**Status:** Accepted
+**Status:** Accepted; partly superseded by 0067
 **Date:** 2026-11-22
 
 Proposal: [issue #841](https://github.com/truvity/sluis/issues/841).

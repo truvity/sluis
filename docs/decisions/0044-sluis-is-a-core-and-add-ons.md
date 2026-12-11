@@ -32,7 +32,7 @@ The core is everything an installation needs. It is built in part today (the loc
 | The hosts of atoom's blocks | `store@` around `state`, `key@` around `seal`, `exporter@` around `export` ([0005](/decisions/0005-the-store/), [0006](/decisions/0006-keys-and-sealing/), [0009](/decisions/0009-export/)) | built with sluis's own implementation; the move onto the blocks is planned |
 | The console | The operator API, which embeds audit's page ([0027](/decisions/0027-the-console/)) | planned |
 | KV | Versioned static secrets in stores that no tenant owns, read by External Secrets ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)) | planned |
-| Limits | The limit check on the request path ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)) | planned |
+| Limits | None: sluis has no quota limits ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)) | withdrawn |
 | Integrations and reconcilers | Adapters for upstream providers and vendors, and the reconcilers that keep outside systems in line ([0025](/decisions/0025-integrations/), [0026](/decisions/0026-reconcilers/)) | `adapter-upstream-oidc` built |
 | Hardening | The FAPI 2.0 profile for the core issuer, refresh-token reuse detection, logout, passkey tiers and abuse limits ([0038](/decisions/0038-fapi-2-profile/), [0036](/decisions/0036-volumetric-abuse/), [0041](/decisions/0041-a-compromised-key-is-revoked-then-replaced/)) | partly built |
 

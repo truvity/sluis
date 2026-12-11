@@ -48,10 +48,10 @@ A record's `milestone` is the milestone of the [roadmap](../roadmap.md) in which
 
 | Slug | Board option | Layer | What belongs to it |
 |---|---|---|---|
-| `core` | Core | core | What every installation needs: the actors and flows, the hosts of atoom's blocks (store, key), policy, the limit check, KV, built before parity (not its External Secrets facade, which is in `backlog`, ADR 0049, ADR 0051), the security hardening, and the local, boards, Lambda and Kubernetes installations with release management. |
+| `core` | Core | core | What every installation needs: the actors and flows, the hosts of atoom's blocks (store, key), policy, KV, built before parity (not its External Secrets facade, which is in `backlog`, ADR 0049, ADR 0051), the security hardening, and the local, boards, Lambda and Kubernetes installations with release management. |
 | `customer-identity` | Customer identity | core | The exchange of a token of the trusted context realm, or of any other subject, for a sluis token for a resource client, with policy on the facts of the subject token (ADR 0048, ADR 0051). A sluis token never carries customer, org or product, and no customer signs in to sluis. Not the cancelled broker. |
-| `quota` | Quota | core | The limit check and its counters (ADR 0046). Usage records are audit's. Not an allowance or a balance. |
-| `parity` | Parity | core | What v1 does and the core does not yet: integrations, clients, the console, backup and restore, what sluis emits to audit. Re-planned after the core, customer identity and the limit check. |
+| `quota` | Quota | core | Usage evidence and meters (ADR 0046); sluis has no quota limit and no limit check (ADR 0067). Usage records are audit's. Not an allowance or a balance. |
+| `parity` | Parity | core | What v1 does and the core does not yet: integrations, clients, the console, backup and restore, what sluis emits to audit. Re-planned after the core and customer identity. |
 | `pki-ssh-db` | PKI, SSH and database | add-on | The certificate, SSH and database add-on: the intermediate hand-off, certificate profiles, SSH certificates, database client certificates. |
 | `backlog` | Backlog | not scheduled | Superseded designs that stay for the record, and later drivers and features, such as sluis KV serving External Secrets (a later option, ADR 0049). |
 
@@ -64,7 +64,7 @@ The areas below changed home or shape. Ids are kept everywhere, so a link or a t
 | Area | What it is now |
 |---|---|
 | `AUDIT` | "Audit: what sluis emits and embeds". The audit log is [audit's](https://github.com/truvity/audit/blob/master/docs/requirements/README.md) now. Fourteen rows stay live, the ones audit marks `owner: sluis`: REQ-AUDIT-019, 078, 079, 081, 122, 123, 159, 160, 165, 180, 181, 182, 184 and 185. Every other row is `withdrawn` with `moved_to` audit's file, in `archive/audit.yaml`; its tests keep their tags here until the code moves. |
-| `QUOTA` | "Limits": the limit check and its counters ([0046](../decisions/0046-limits-on-the-request-path-and-usage-in-audit.md)). The withdrawn rows (allowance, balances, the usage stream) are in `archive/quota.yaml`. |
+| `QUOTA` | "Limits": usage evidence and meters ([0046](../decisions/0046-limits-on-the-request-path-and-usage-in-audit.md)), and the rule that sluis has no quota limit ([0067](../decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota.md)). The withdrawn rows (allowance, balances, the usage stream, the limit check) are in `archive/quota.yaml`. |
 | `SECRETS`, `VAULT` | Retired: all rows withdrawn, files in `archive/`. |
 | `ACCT`, `REG` | Not retired, because a few rows are live (a planned claims rule, the e-mail notifier, two done rows on factor changes). Their withdrawn rows are in `archive/acct.yaml` and `archive/reg.yaml`. |
 | `SESS` | The code stays `SESS`, because tests carry the ids. The title is "Sign-in sessions, refresh and logout" and the actor is `signin`. The executable is still named `session` until a planned step renames it; paths such as `actors/session/` follow the executable. |

@@ -42,7 +42,7 @@ catalogue:
     PERF: {title: "Scale and performance", file: perf.yaml}
     DEPLOY: {title: "Deployment and packaging", file: deploy.yaml}
     SUPPLY: {title: "Release and supply chain", file: supply.yaml}
-    TEST: {title: "Conformance and test strategy", file: test.yaml}
+    TEST: {title: "Conformance and test strategy", file: test.yaml, archive: archive/test.yaml}
     CIAM: {title: "Customer account hosting: scope and boundaries", file: ciam.yaml}
     ACCT: {title: "Customer accounts", file: acct.yaml, archive: archive/acct.yaml}
     SUBJ: {title: "Subjects and sectors", file: subj.yaml}

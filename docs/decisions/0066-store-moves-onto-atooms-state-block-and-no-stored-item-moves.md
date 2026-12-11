@@ -1,6 +1,6 @@
 # 0066 — store@ moves onto atoom's state block: it links the block in process, serves its contract, declares sluis's kinds as data and keeps its rules in the hooks, and no stored item moves
 
-**Status:** Accepted
+**Status:** Accepted; amended by 0067
 **Date:** 2026-12-05
 
 Proposal: [issue #1203](https://github.com/truvity/sluis/issues/1203).
@@ -58,7 +58,7 @@ This part supersedes, once the record is accepted, the parts of earlier records 
 | Compare-and-swap and batches | All or none, at most 64 operations, conditions on several keys | `Write` and `Transact` (0028; store@'s `BATCH_MAX` is 64 too) | A quiet delete of an absent item is not yet a kit case: [#94](https://github.com/truvity/atoom/issues/94) (0036 Rule 5) |
 | Paging and indexes | `List` by tenant or by a declared index, page tokens bound to the caller | Slice 2 (0.13.0); index entries on items | None. v1's set index is not carried (0036 Q4) |
 | Watch | List then watch, a resume point and its epoch, the catching-up claim; policy, key@, `entry`, exporter@ and `LogLevelOverride` readers | Slice 2 on `memory`, `rqlite` and `postgres` | On `dynamodb`: [#94](https://github.com/truvity/atoom/issues/94) (0036 Rule 2), after the load test [#144](https://github.com/truvity/atoom/issues/144). A watch loop in the Go client, for key@: in neither issue (0036 Rule 4 waits for a Go host that asks; key@ is one) |
-| Counters | The limit counter of [0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/) and [0053](/decisions/0053-the-limit-counter-is-keyed-by-customer-and-product-and-sluis-never-uses-the-organisation/): one conditional add per check, with a ceiling | The port's `Add` (0.13.0, four drivers); the block's counter class and `Count` (0041, release 0.15.0) | None. `RateWindow` stays a temp kind written by compare-and-swap: a token bucket refills, and `Count` only adds |
+| Counters | None. sluis has no limit counter ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)); the limit check that 0046 and 0053 planned is withdrawn | The port's `Add` (0.13.0, four drivers); the block's counter class and `Count` (0041, release 0.15.0), which sluis does not use | None. `RateWindow` stays a temp kind written by compare-and-swap: a token bucket refills, and `Count` only adds |
 | Sealing | The store keeps ciphertext, checks the envelope and never opens it; a purpose per segment | The block checks the envelope's version and length (`blocks/state/src/service.rs`); the values hook checks the rest | None |
 | Rules | Deny by default; actor, kind and verb; own ids; one writer; the sealed grant; `create_only`; `MaintenanceMode`; audit facts of refusals | The async rules hook with `Allow::Any` and `Allow::OwnIds`, `authorization`, the events hook (0028, 0031) | None |
 | Signed config | Pinned publishers with `co_signs`, the snapshot all or nothing, the `seq` rule, reload, the second verifier, the offline check | Slice 3 (0.14.0, 0032) | None. sluis converts its documents (above) |
@@ -89,7 +89,7 @@ Each step is one pull request. atoom's steps come first where a sluis step needs
 | S6 | sluis | `sluis.store.v2alpha1` retired: its proto, its generated code and the bridge (Q1 B); the pages follow ([Store API](/reference/store-api/), [Signed config](/reference/signed-config/), [Kinds](/reference/kinds/)) and 0005's built mark changes | S4, S5 | The quota, Lambda and Kubernetes steps below |
 | A2 | atoom | The two new issues above ([#149](https://github.com/truvity/atoom/issues/149), [#150](https://github.com/truvity/atoom/issues/150)); #94's change log on `dynamodb` after #144 | Nothing in sluis | S7 and S9 |
 | S7 | sluis | key@ watches `DataKeyWrap`, `KeyRevocation`, `PinRelease` and `PinReleaseRequest` with the Go watch loop, in place of its rewrap pass bound and its polling | A2's Go watch loop, S5 | 0006's cache rule as written |
-| S8 | sluis | The limit counter: a counter kind keyed as 0053 says, counted by `entry` through `Count` (the quota milestone) | S6 | The limit check of 0046 |
+| S8 | sluis | Withdrawn: there is no limit counter and no counter kind ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)) | None | Nothing |
 | S9 | sluis | Lambda: the `dynamodb` binding, one table per boundary from L2 (0063), its role with `dynamodb:UpdateItem` for `Add`; watchable kinds only once #94's log ships ([#1792](https://github.com/truvity/sluis/issues/1792)) | S6, A2's change log | The Lambda installation |
 | S10 | sluis | Kubernetes: the `postgres` binding, atoom's driver of 0.13.0 ([#1238](https://github.com/truvity/sluis/issues/1238), [#1833](https://github.com/truvity/sluis/issues/1833)) | S6 | The Kubernetes installation |
 | S11 | sluis | audit's own declaration replaces the generated one, and the four `owned_by: audit` rows leave `kinds.yaml` | An audit release that carries its declaration | One registry row per kind, in the product that owns it |

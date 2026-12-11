@@ -1,4 +1,4 @@
-# QUOTA: Limits. The limit check and its counters (ADR 0046). The withdrawn rows of the old quota and metering area are in archive/quota.yaml.
+# QUOTA: Limits. Usage evidence, meters and the rules that sluis keeps no price and no quota limit (ADR 0046, ADR 0067). The withdrawn rows of the old quota and metering area are in archive/quota.yaml.
 schema: 1
 area: QUOTA
 requirements:
@@ -53,64 +53,12 @@ requirements:
     standards: []
     issues: [915]
     verification:
-      - {kind: manual, ref: "interface review: no limit-check or usage call or kind names a price, a plan, an account, a statement or a period"}
+      - {kind: manual, ref: "interface review: no usage call or kind names a price, a plan, an account, a statement or a period"}
       - {kind: integration-test, ref: "no finance export job exists in the actor registry"}
-  - id: REQ-QUOTA-097
-    area: QUOTA
-    statement: "sluis MUST check a limit on the request path against a counter of usage."
-    rationale: "A limit needs a fast check beside the policy decision, while plans, prices and balances stay in the product, and the counter is keyed by the customer and the product of the subject token, or by the tenant and the client when it names neither (ADR 0046, ADR 0051, ADR 0053)."
-    level: MUST
-    source: design-decision
-    status: planned
-    milestone: quota
-    features: ["design"]
-    runtimes: all
-    standards: []
-    verification:
-      - {kind: integration-test, ref: "a request over the limit is refused and one under it is allowed, with the limit written by the product"}
-  - id: REQ-QUOTA-098
-    area: QUOTA
-    statement: "sluis MUST answer a limit check with allow or refuse, beside the policy decision of the request."
-    rationale: "The product writes the limit and sluis holds the counter, so the check is one more answer of the request path (ADR 0046)."
-    level: MUST
-    source: design-decision
-    status: planned
-    milestone: quota
-    runtimes: all
-    standards: []
-    issues: [1846]
-    verification:
-      - {kind: integration-test, ref: "a request under a limit that is reached is refused beside an allowed policy decision, and a request under a limit that is not reached is allowed"}
-  - id: REQ-QUOTA-099
-    area: QUOTA
-    statement: "The limit check MUST read the customer and the product from the subject token's context realm and its audience or claims, and never from a parameter of the request."
-    rationale: "The caller must not be able to name the counter that it is counted against, and no sluis token carries the customer or the product (ADR 0051, ADR 0053, ADR 0048)."
-    level: MUST
-    source: design-decision
-    status: planned
-    milestone: quota
-    runtimes: all
-    standards: []
-    issues: [841]
-    verification:
-      - {kind: integration-test, ref: "a request that names another customer or product as a parameter is counted against the customer and the product of its subject token"}
-  - id: REQ-QUOTA-100
-    area: QUOTA
-    statement: "The limit check MUST key the counter by the tenant and the client of the request when the subject token names no customer and no product."
-    rationale: "Vendor staff and robots have neither, and they are counted like every other caller, so one runaway client cannot pass the limit (ADR 0053)."
-    level: MUST
-    source: design-decision
-    status: planned
-    milestone: quota
-    runtimes: all
-    standards: []
-    issues: [841]
-    verification:
-      - {kind: integration-test, ref: "a sluis sign-in token and a workload token, which name no customer and no product, are counted against the tenant and the client of the request"}
   - id: REQ-QUOTA-101
     area: QUOTA
-    statement: "sluis MUST NOT use an organisation, or look one up, in the limit check or in a policy decision."
-    rationale: "Organisation-level control stays with the products, which own that relationship, and a lookup would put a call to another service on the request path (ADR 0053, ADR 0051)."
+    statement: "sluis MUST NOT use an organisation, or look one up, in a policy decision."
+    rationale: "Organisation-level control stays with the products, which own that relationship, and a lookup would put a call to another service on the request path (ADR 0053, ADR 0051), and the words of ADR 0053 about the limit check lapse with it (ADR 0067)."
     level: MUST
     source: design-decision
     status: planned
@@ -119,4 +67,17 @@ requirements:
     standards: []
     issues: [841, 1843]
     verification:
-      - {kind: integration-test, ref: "a request whose token carries an organisation claim is counted and decided as if it carried none, and the harness sees no call to an organisation service"}
+      - {kind: integration-test, ref: "a request whose token carries an organisation claim is decided as if it carried none, and the harness sees no call to an organisation service"}
+  - id: REQ-QUOTA-102
+    area: QUOTA
+    statement: "sluis MUST NOT check a quota limit, hold a limit that a product writes, or keep a counter of use for one."
+    rationale: "The owner decided on 2026-12-11 that sluis has no quota limits: its operations are held back by rate limits (the edge, Cloudflare's WAF, then entry's token buckets per client and per source, ADR 0036) and by policy caps on mints, never by a count of use per customer or product; a product checks its own quota, and sluis does not check product limits (ADR 0067)."
+    level: MUST
+    source: design-decision
+    status: planned
+    milestone: quota
+    runtimes: all
+    standards: []
+    issues: [841, 1846]
+    verification:
+      - {kind: integration-test, ref: "the kind registry declares no counter kind and no limit kind, and the action table has no limit check"}

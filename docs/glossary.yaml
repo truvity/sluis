@@ -31,7 +31,7 @@ categories:
   shared: "Words shared with ritueel, one owner each (docs/shared-terms.yaml)"
   structure: "The layers of sluis v2 and the shapes of an installation"
   ciam: "Customer-identity installations (the account-hosting setup; superseded on 2026-11-12 by ADR 0032, kept because the withdrawn records use these words)"
-  audit: "Audit (the product truvity/audit): what sluis emits, the usage it records and the limit it checks"
+  audit: "Audit (the product truvity/audit): what sluis emits and the usage it records"
   integrations: "Upstreams and integrations"
 
 terms:
@@ -43,7 +43,7 @@ terms:
     notes: "Written in lower case, also at the start of a sentence."
 
   - term: core
-    definition: "The layer of sluis v2 that every installation needs: sign-in and tokens (`entry`, `signin`, `exchange`, `policy` and `signer`), the hosts of atoom's blocks (`store@`, `key@` and `exporter@`), the console, KV and the limit check. `ca` is built and off by default. The core installs and runs without any add-on."
+    definition: "The layer of sluis v2 that every installation needs: sign-in and tokens (`entry`, `signin`, `exchange`, `policy` and `signer`), the hosts of atoom's blocks (`store@`, `key@` and `exporter@`), the console and KV. `ca` is built and off by default. The core installs and runs without any add-on."
     category: structure
     see: ["0044-sluis-is-a-core-and-add-ons#the-core", "/overview/"]
     avoid: ["first working version (as the name of the core)"]
@@ -999,9 +999,9 @@ terms:
     see: ["0027-the-console"]
 
   - term: product
-    definition: "A customer's or the operator's own application that calls sluis's API for its tenants, for example to write a limit that sluis checks."
+    definition: "A customer's or the operator's own application that calls sluis's API for its tenants, for example to write a setting of its tenant."
     category: boundaries
-    see: ["0046-limits-on-the-request-path-and-usage-in-audit"]
+    see: ["0004-the-data-model"]
     notes: "Not a sluis kind. Write 'a product' in examples, never a real product name."
 
   # ---------------------------------------------------------------- ciam
@@ -1098,13 +1098,6 @@ terms:
     see: ["0046-limits-on-the-request-path-and-usage-in-audit"]
     avoid: ["usage event (for a billed statement)"]
     notes: "A security audit fact may be lost and counted; a usage record may not."
-
-  - term: limit check
-    definition: "The check on the request path that compares a counter of usage in the current period with a limit that the product writes, and answers allow or refuse, next to the policy decision. The counter is keyed by the customer and the product of the subject token, or by the tenant and the client when it names neither; never by an organisation."
-    category: audit
-    see: ["0046-limits-on-the-request-path-and-usage-in-audit#limits-and-balances", "0053-the-limit-counter-is-keyed-by-customer-and-product-and-sluis-never-uses-the-organisation"]
-    avoid: ['quota check', 'balance check']
-    notes: "sluis holds the counter, never a plan, a price or a balance; those live in the product."
 
   - term: usage stream
     definition: "The usage facts, built from the same call as the audit record and kept as a separate stream."
@@ -1265,11 +1258,15 @@ retired:
     allowed_in: ["the sentence that says there is no audit family"]
   - term: "quota actor, limits actor"
     id: quota-actor
-    replacement: "the limit check on the request path (record 0046); it adds no actor"
+    replacement: "nothing: sluis has no limit check and adds no actor (record 0067)"
     allowed_in: ["the sentence that says there is no such actor"]
+  - term: "limit check, limit counter (as something sluis does or keeps)"
+    id: limit-check
+    replacement: "nothing: sluis has no quota limits; its operations are held back by rate limits (the edge, Cloudflare's WAF, then entry's token buckets per client and per source, record 0036) and by policy caps on mints, never by a count of use per customer or product; a product checks its own quota, and sluis does not check product limits (record 0067)"
+    allowed_in: ["the sentence that says sluis has no limit check", "records 0046 and 0053, which are superseded in part by record 0067", "the sentences that say a product has its own limit check"]
   - term: "allowance engine, allowance push, allowance mode"
     id: allowance
-    replacement: "the limit check and the usage record; sluis keeps no balance"
+    replacement: "the usage record; sluis keeps no balance and no quota limit (record 0067)"
     allowed_in: ["the archived record 0039 and the sentences that say it is superseded"]
   - term: "sluis-driver-<name>, `sluis-driver-*` (as the package of a driver)"
     id: sluis-driver
@@ -1285,6 +1282,9 @@ lint:
       - "docs/concepts/index.md"             # the generated vocabulary page prints the retired list and its replacements
       - "docs/decisions/renumbered.json"     # old slugs
       - "docs/decisions/archive/**"          # superseded records are never edited again
+      - "docs/decisions/0046-*.md"           # partly superseded by 0067: the old limit-check text stays, and 0067 lists the parts
+      - "docs/decisions/0053-*.md"
+      - "docs/decisions/0067-*.md"           # the record that withdraws the limit check names it
       - "CHANGELOG.md"                       # history
       - "site/src/content/v1/**"             # v1 documentation keeps v1 words
   # Records that keep their old text for ever are skipped by record, not by file: a requirement record with
@@ -1328,5 +1328,6 @@ lint:
     - {id: module,               pattern: '\b(identity|audit|quota|CIAM) modules?\b'}
     - {id: audit-family,         pattern: '\baudit famil(y|ies)\b', context_allow: '\bno audit famil'}
     - {id: quota-actor,          pattern: '\b(quota|limits?) actors?\b', context_allow: '\bno (limits?|quota) actor'}
+    - {id: limit-check,          pattern: '\blimit (checks?|counters?)\b', context_allow: '(\bno (quota )?limit (check|counter)|\bwithdrawn\b|\b0067\b|\bplanned limit check\b|\bthe limit check that)'}
     - {id: allowance,            pattern: '\ballowance (engine|push|mode)s?\b', context_allow: '(superseded|ADR 0039|\b0039\b)'}
     - {id: sluis-driver,         pattern: '\bsluis-driver-(\*|<)'}

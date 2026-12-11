@@ -9,7 +9,7 @@ Proposal: [issue #916](https://github.com/truvity/sluis/issues/916).
 
 An installation that faces the internet is reachable by anyone, and it spends real resources on each request: a redirect to someone else's identity provider, a signature at key@, a write through store@. The requirements cover the credential endpoints (REQ-SEC-006: rate limits per account, factor and source, with a progressive delay; REQ-SEC-017: no global lock-out). What has to be said is where a limit lives, what bounds the state that unauthenticated requests create, and what a noisy client can do to its neighbours. The [threat model](/security/threat-model/) lists these as the threats T-27 to T-32.
 
-A sign-in limiter protects availability, must be fast, and has no money in it. It is a different thing from the limit check that admits work for a customer and is audited ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)).
+A sign-in limiter protects availability, must be fast, and has no money in it. It is a different thing from a quota limit that admits work for a customer, which sluis does not have ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
 
 ## Decision
 
@@ -33,7 +33,7 @@ A sign-in limiter protects availability, must be fast, and has no money in it. I
 - **Rates per account on the credential endpoints are planned.** They come with a progressive delay and are counted per source and per account together, so an attacker cannot lock a customer out by guessing. No limit locks an account out.
 - **One upstream cannot starve another.** Each upstream has a concurrency limit, a timeout and a circuit breaker. A breaker that is open refuses new sign-ins for that upstream at once with `UNAVAILABLE`. This is planned.
 - **A refusal is `RATE_LIMITED`** ([0025](/decisions/0025-integrations/)): HTTP 429 with `Retry-After`, and a generic page. The word of the limit that refused goes to the audit record only, never to the caller.
-- **The limiter is sluis's own.** It has a narrow interface (allow a cost against a key) and lives in `RateWindow`. The limit check of [0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/) is not on the sign-in path.
+- **The limiter is sluis's own.** It has a narrow interface (allow a cost against a key) and lives in `RateWindow`. sluis has no limit check ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)), so none is on the sign-in path.
 
 ### The threat model
 
@@ -51,7 +51,7 @@ The [threat model](/security/threat-model/) lists the threats T-27 to T-32: a si
 
 - **Everything at the edge.** The edge does not know clients or tenants, so one client's loop would look like traffic.
 - **Everything in sluis.** It spends sluis's own capacity to refuse what a firewall refuses for free, and it puts sluis on a link it cannot defend.
-- **The limit check of 0046 on the sign-in path.** It would make a strict, audited counter an availability dependency of every sign-in.
+- **The limit check of 0046 on the sign-in path.** It would make a strict, audited counter an availability dependency of every sign-in. <!-- terms-allow: limit-check -->
 - **A global lock-out after failures.** It turns guessing into a way to lock customers out.
 - **A bucket on the recovery routes per client.** One attacker could empty it and lock every person out of recovery.
 - **A fixed global rate limit.** One busy product would starve the others.
