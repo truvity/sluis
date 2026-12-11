@@ -2,7 +2,7 @@ module github.com/truvity/sluis/v2/tools/auditlog
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/truvity/atoom/policy v0.12.0
