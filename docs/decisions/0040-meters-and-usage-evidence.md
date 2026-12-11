@@ -31,7 +31,7 @@ The `Meter` kind is declared to atoom's `state` kind registry, which any product
 ### What sluis keeps
 
 - **sluis declares its meters through audit's `Meter` kind.** The actions of its action table name the meters they may carry ([0030](/decisions/0030-audit-records-and-the-usage-stream/)), and its emitter refuses an undeclared meter.
-- **A refusal by policy or by a limit check is never metered use** ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)).
+- **A refusal by policy or by a limit check is never metered use** ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)). <!-- terms-allow: limit-check -->
 - **sluis builds no billing calendar, grace period or close job.** The product builds its billing log from the usage log.
 
 Planned: the `Meter` kind, the meter fields of the action table and the comparison check. The `Meter` kind is a kind of sluis's store today.

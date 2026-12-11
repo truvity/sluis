@@ -41,7 +41,7 @@ Audit is not part of sluis. It is the product of [truvity/audit](https://github.
   The executable of `signin` keeps its old name, `session`, until a planned step renames it. The product `session` of [truvity/session](https://github.com/truvity/session) is a different thing: browser sessions for websites.
 
   The three holders are built today with sluis's own code on atoom's ports. Moving them onto the blocks as thin hosts is planned in atoom's [plan](https://github.com/truvity/atoom/blob/master/docs/plan.md).
-- **There is no limits actor and no quota actor.** The limit check of [0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/) is part of the request path, next to the policy decision, and adds no unit.
+- **There is no limits actor and no quota actor.** sluis has no limit check at all ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)), so nothing sits beside the policy decision on the request path and no unit is added.
 - **There is no audit family.** Every actor has an emit port that hands its audit records to audit's emitter library ([Ports of a work actor](/decisions/0002-families-of-actors/#ports-of-a-work-actor)).
 
 ```mermaid

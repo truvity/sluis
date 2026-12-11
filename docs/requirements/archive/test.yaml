@@ -1,0 +1,19 @@
+# TEST: Conformance and test strategy
+# Withdrawn rows of the area TEST. The id stays reserved.
+schema: 1
+area: TEST
+requirements:
+  - id: REQ-TEST-022
+    area: TEST
+    statement: "CI MUST run a smoke of the limit check against the local installation."
+    rationale: "A check on the request path needs a proof that runs on every change (ADR 0046)."
+    level: MUST
+    source: design-decision
+    # Withdrawn 2026-12-11 (ADR 0067, owner decision): sluis has no quota limits, so it has no limit check to smoke. This was the limit-check half of REQ-TEST-021, which keeps the usage stream.
+    status: withdrawn
+    superseded_by: [REQ-QUOTA-102]
+    runtimes: all
+    standards: []
+    issues: [1848]
+    verification:
+      - {kind: integration-test, ref: "a call over its limit is refused"}

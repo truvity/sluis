@@ -296,8 +296,8 @@ requirements:
       - {kind: integration-test, ref: "a Keycloak token is exchanged in CI for a resource client and the sluis token carries none of customer, org and product, and a token of a second realm is refused"}
   - id: REQ-TEST-021
     area: TEST
-    statement: "CI MUST run a smoke of the usage stream and the limit check against the local installation."
-    rationale: "Records that are never dropped and a check on the request path need a proof that runs on every change (ADR 0046)."
+    statement: "CI MUST run a smoke of the usage stream against the local installation."
+    rationale: "Records that are never dropped need a proof that runs on every change (ADR 0046)."
     level: MUST
     source: design-decision
     status: planned
@@ -306,4 +306,4 @@ requirements:
     standards: []
     issues: [1848]
     verification:
-      - {kind: integration-test, ref: "a call over its limit is refused, a usage record is stored once under its idempotency key, and a full spool fails the operation"}
+      - {kind: integration-test, ref: "a usage record is stored once under its idempotency key, and a full spool fails the operation"}
