@@ -118,7 +118,7 @@ flowchart LR
 
 ### The external API surface
 
-Four kinds of caller identity reach the box, and these are all it has to verify: a person's session cookie, a person's bearer (the access token of a live sign-in), a workload's platform token or the token of the installation's trusted context realm (only as the subject of an exchange, [0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)), and a confidential client's secret. A product service that writes limits for the limit check needs a fifth, which is open and decided with the first caller of the check ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/#limits-and-balances), [#841](https://github.com/truvity/sluis/issues/841)). Only discovery and the key set are public.
+Four kinds of caller identity reach the box, and these are all it has to verify: a person's session cookie, a person's bearer (the access token of a live sign-in), a workload's platform token or the token of the installation's trusted context realm (only as the subject of an exchange, [0048](/decisions/0048-product-apis-take-the-identity-providers-tokens/)), and a confidential client's secret. No product service writes a limit into sluis, so there is no fifth ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)). Only discovery and the key set are public.
 
 #### OIDC and OAuth endpoints
 
@@ -183,7 +183,7 @@ These operations are new in v2; their paths and RPC names are fixed when each is
 - device login (RFC 8628), planned in the core ([#855](https://github.com/truvity/sluis/issues/855)): `POST /device_authorization`, `GET /device` and the `device_code` grant, with a verification page that needs a session with upstream MFA;
 - certificates for workloads, people and hosts, in the PKI, SSH and database add-on after parity: a Connect call for cert-manager's external-issuer library, and `sluis pki` and `sluis ssh` ([0023](/decisions/0023-certificate-authorities/));
 - static publication: public `GET` of CA certificates, CRLs, trust bundles, SSH CA keys and the key revocation list, exported by exporter@ with the directory driver in the core, and with the bucket driver and the edge purge in the Cloudflare add-on ([0009](/decisions/0009-export/#what-is-exportable));
-- limits: the limit check on the request path, with limits that the product writes, and usage records that go to audit ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)); there is no allowance or balance in sluis;
+- limits: sluis has no quota limits, no limit check and no limit that a product writes ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)); usage records go to audit ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/)); there is no allowance or balance in sluis;
 - KV: `sluis kv` for staff, and the Vault KV v2 subset that External Secrets would read, which is a later option ([0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/#what-kv-is), [0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/));
 - the signing API: `SigningService.SignDetached`, a Connect call served by `exchange` through `entry`, for a caller with a CI identity token ([0024](/decisions/0024-root-custody-and-the-signing-api/#the-signing-api)).
 
@@ -219,7 +219,6 @@ Every use case also emits an audit fact through the emit port, which the matrix 
 | Console reads and actions | open r | get r | get, list r | get r | |
 | Rotate signing keys, request intermediates | sign b | get b | create b | | |
 | Discovery and offline verification | | | | | static documents |
-| Check a limit and write a usage record (planned) | mac r | | update r | | |
 
 Three things follow from the matrix, and they shape L2 and L3:
 

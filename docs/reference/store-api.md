@@ -33,7 +33,7 @@ store@ serves the block's contract, `atoom.state.v1alpha1.StateService`, on a Un
 - **The caller is learned from the transport,** never from a field: a peer uid, a Lambda role, a service-account token or a SPIFFE identity. The boundary is the store@ the client is connected to, so a request names none.
 - **A kind is named, never a method.** A new kind adds no method and no generated code on the wire.
 - **Actors use typed clients,** `store.Client[T Kind]` in Go and `Store<K: Kind>` in Rust, generated from the kind's Protobuf message ([0005](/decisions/0005-the-store/#typed-clients)). A client builds the address, and seals and opens a sealed kind at key@ ([Seal and open](/concepts/keys/#seal-and-open)). Both are built, and both pass one conformance suite ([0012](/decisions/0012-the-language-follows-the-executable/)). They move onto atoom's `State<K>` and `state.Client[T]` in steps S4 and S5 of [0066](/decisions/0066-store-moves-onto-atooms-state-block-and-no-stored-item-moves/).
-- **`Describe` and `Count` are refused to every caller** (`permission_denied`, `rule`): no rule of the registry names them, and sluis declares no counter kind yet.
+- **`Describe` and `Count` are refused to every caller** (`permission_denied`, `rule`): no rule of the registry names them, and sluis declares no counter kind.
 - **Every call carries a deadline and a correlation id,** as every sluis call does ([Contracts and errors](/reference/contracts/#every-call)).
 
 ## The four ports downward

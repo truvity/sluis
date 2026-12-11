@@ -28,7 +28,7 @@ Audit's transport carries each message to the project's writer, which seals it i
 
 - **A read of the audit is an audited action.** A search is the action `reader.search` in the action table. The rows for get, export and tail come with those calls.
 - **The grant comes from sluis's policy.** Today the audit reader asks `policy` for a grant, and key@ opens a tenant's records only under a grant that `policy` sealed ([0007](/decisions/0007-policy-and-sealed-grants/)). Planned: audit decides with Cedar as a library and its own schema, and sluis's grants are one input ([audit 0013](https://github.com/truvity/audit/blob/master/docs/decisions/0013-access.md)).
-- **The limit check is sluis's.** It compares a usage counter with a limit on the request path, and a refusal by a limit is not metered use ([0046](/decisions/0046-limits-on-the-request-path-and-usage-in-audit/), [0040](/decisions/0040-meters-and-usage-evidence/)).
+- **sluis has no limit check.** It keeps no counter of use and checks no limit; a product checks its own quota ([0067](/decisions/0067-sluis-has-no-quota-limits-its-operations-are-held-back-by-rate-limits-and-policy-caps-only-and-a-product-checks-its-own-quota/)).
 - **Break-glass recovery does not wait for audit.** It spools its record locally and delivers it later ([Break-glass recovery](/security/break-glass/)).
 - **The requirements that stay in sluis** are at [REQ-AUDIT](/requirements/audit/).
 
@@ -88,7 +88,7 @@ An audit has a front of its own, owned by audit, on a host that is a sibling of 
 |---|---|
 | Emitters in Go and Rust, the security class, the action table | Built here. They move to audit in steps. |
 | The writer, the first indexer and reader, `sluis audit verify` | Built here, as audit pieces. The registry still lists them as actors of this repository. |
-| The usage part of a message, the `Meter` kind, the limit check | Planned ([#841](https://github.com/truvity/sluis/issues/841)). |
+| The usage part of a message, the `Meter` kind | Planned ([#841](https://github.com/truvity/sluis/issues/841)). |
 | The witness, the audit front and console page, audit's own Cedar policy | Planned, in audit. |
 
 Audit's own pages say what is built there: its [README](https://github.com/truvity/audit/blob/master/README.md) and [reference](https://github.com/truvity/audit/blob/master/docs/reference/README.md). The command is `sluis audit verify` until it is renamed to `audit verify`.
