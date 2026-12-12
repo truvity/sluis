@@ -28,13 +28,15 @@ Bring the search index back in step with the archive when `audit-observe` is beh
 
    - `reason=unreadable`: an object does not decode. It is skipped and the log names its key.
 
+   - An object in Glacier Flexible Retrieval or Deep Archive is skipped. `audit_observe_archived_objects_skipped_total` counts it, not `deferred`, and [`AuditIndexSkippedArchived`](respond-to-alerts.md) fires.
+
 2. Read a profile again from the start.
 
    ```sh
    audit reindex --profile <p> [--tenant <t>] --reset-cursor --database <url>
    ```
 
-   Observe stops at a Deep Archive object. See the warning in step 4.
+   See step 4.
 
 3. Or read a range of ingest days.
 
@@ -45,7 +47,7 @@ Bring the search index back in step with the archive when `audit-observe` is beh
 
 4. If the index is wrong or gone, drop what is left, recreate the schema and roles, and start `audit-observe`. It reads every profile and tenant from the first key. Start writers once `audit migrate` has run.
 
-   **Warning:** once the archive holds Deep Archive objects, observe stops at the first one and indexes nothing after it. Restore that range first, or rebuild the recent range with `audit reindex --from/--to`.
+   **Note:** observe skips an archived object once. Restore it, then run `audit reindex --from/--to` as in step 3.
 
    ```sh
    audit migrate --database "$OWNER_URL" --writer audit_writer \
@@ -69,12 +71,13 @@ None. The archive is unaffected.
 ## Deep Archive records
 
 ```sh
-# A reindex reports a Deep Archive record as unreadable and skips it. The record
-# is safe; only search over it is missing. Restore the day range, then repair it
-# as in step 3. Run this once per day. Bulk takes up to 48 hours, Standard 12.
+# Observe and a reindex skip an archived record. A reindex lists it as archived,
+# apart from unreadable ones. The record is safe; only search over it is
+# missing. Restore the day range, then repair it as in step 3. Run this once
+# per day. Bulk takes up to 48 hours, Standard 12.
 aws s3api list-objects-v2 --bucket <b> \
     --prefix records/<profile>/<tenant>/<yyyy>/<mm>/<dd>/ \
-    --query 'Contents[?StorageClass==`DEEP_ARCHIVE`].Key' --output text |
+    --query 'Contents[?StorageClass==`DEEP_ARCHIVE` || StorageClass==`GLACIER`].Key' --output text |
   tr '\t' '\n' | while read -r key; do
     aws s3api restore-object --bucket <b> --key "$key" \
         --restore-request '{"Days":7,"GlacierJobParameters":{"Tier":"Bulk"}}'
