@@ -6,7 +6,7 @@ It describes the project as it is today: one maintainer, a young v2 line, and a 
 ## Branches and versions
 
 - `main` holds **v2**, built from scratch. It started as an orphan branch and shares no history with v1.
-- `master` holds **v1**. It continues its agreed roadmap releases (v1.80 to v1.85) and takes fixes. Any other v1 feature needs a decision issue first. New feature requests target v2.
+- `master` holds **v1**. It continues its agreed roadmap releases and takes fixes until it is switched off ([ADR 0001](docs/decisions/0001-v1-and-v2-lines.md)). Any other v1 feature needs a decision issue first. New feature requests target v2.
 - v2 is built alongside v1 and has to reach parity with v1 as it is at cutover.
 - v1 is supported until it is switched off after the last relying party has moved to v2. There is no fixed end date. See [ADR 0001](docs/decisions/0001-v1-and-v2-lines.md).
 - v1 issues carry the label `line:v1`. An issue without it is about v2. The two lines have their own boards: [sluis v2](https://github.com/orgs/truvity/projects/9) and [sluis v1](https://github.com/orgs/truvity/projects/10).
