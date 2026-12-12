@@ -26,7 +26,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/truvity/cnpg/v2 v2.51.0
 	github.com/truvity/gateway-auth v0.7.1
-	github.com/truvity/gemaal v0.26.7
+	github.com/truvity/gemaal v0.28.0
 	github.com/truvity/policy v1.59.1
 	github.com/truvity/sluis/audit/sdk v1.92.0
 	github.com/truvity/sluis/storage v1.92.0
