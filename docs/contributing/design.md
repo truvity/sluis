@@ -87,7 +87,7 @@ flowchart LR
   cutover --> addons["PKI, SSH<br/>and DB"]
 ```
 
-Design is finished milestone by milestone, and the code for a milestone starts after its design is. Nothing after the exchange for resource clients is planned in detail before the re-plan. Inside the core, the installations (local, boards, Lambda and Kubernetes) are built in the order of the roadmap, and [ADR 0011](/decisions/0011-runtimes-and-installations/) records any change to it.
+Design is finished milestone by milestone, and the code for a milestone starts after its design is. Nothing after the exchange for resource clients is planned in detail before the re-plan. Inside the core, the installations (local, boards, Lambda and Kubernetes) are built in the order of the roadmap: local first, then Lambda, then Kubernetes (owner decision, 2026-12-12), with the boards' deploy and smoke test already built. [ADR 0011](/decisions/0011-runtimes-and-installations/) records any change to the order.
 
 ## Do not make a later screen harder
 

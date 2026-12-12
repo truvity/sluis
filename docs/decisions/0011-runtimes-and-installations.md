@@ -1,7 +1,7 @@
 # 0011 — Runtimes are three kinds, four installations are tested, and every Lambda function runs behind the Web Adapter
 
 **Status:** Accepted
-**Date:** 2026-11-21
+**Date:** 2026-12-12
 
 Proposal: [issue #902](https://github.com/truvity/sluis/issues/902).
 
@@ -53,7 +53,7 @@ Four installations are tested: documented and kept in the test matrix. Any other
 
 The audit blob, transport and index of each installation are audit's drivers, chosen by [audit's distribution record](https://github.com/truvity/audit/blob/master/docs/decisions/0016-distribution-and-the-lambda-shape.md) and its [log record](https://github.com/truvity/audit/blob/master/docs/decisions/0008-the-log.md). An installation needs a blob store with create-if-absent, a transport the writer reads, and an index; the local and boards installations use the local disk, lambda uses S3, SQS and a PostgreSQL index on Aurora, kubernetes uses S3, NATS JetStream and PostgreSQL on CloudNativePG.
 
-Built means the code and the proof are in the repository: the smoke tests of local run in CI on every pull request, and the boards deploy and smoke test pass on three boards over one three-node rqlite cluster. Planned means no deploy code exists yet. The order and the done-when of each are on the [roadmap](/roadmap/).
+Built means the code and the proof are in the repository: the smoke tests of local run in CI on every pull request, and the boards deploy and smoke test pass on three boards over one three-node rqlite cluster. Planned means no deploy code exists yet. The order of the rest is local first, then Lambda, the same path v1 uses, then Kubernetes (owner decision, 2026-12-12); the boards' deploy and smoke test are already built. The done-when of each installation is on the [roadmap](/roadmap/).
 
 - **The reference installations.** The design is checked against three: a self-hosted installation on three boards, an internal installation for a company's own staff on serverless, and a customer installation on Kubernetes on AWS ([0008](/decisions/0008-boundaries-and-tenants/)). The local installation is for development and serves no real user.
 - **The engine and the key store are the two choices that differ.** Every installation has one engine for the durable and temp kinds, which may share it, and one key store behind key@ ([0006](/decisions/0006-keys-and-sealing/)). A work actor sees neither.

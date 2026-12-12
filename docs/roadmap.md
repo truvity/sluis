@@ -48,7 +48,7 @@ The core is the first working version, completed and polished on every installat
 1. **Re-baseline the trackers.** The board gets a `Core` milestone, and the issues and requirement rows that belong to it move in. No other step starts on a stale board.
 2. **Finish the core features,** including the hardening below. Then cut `v2.0.0-alpha.2`, before KV and the installations.
 3. **Build KV** ([ADR 0047](/decisions/0047-kv-is-a-core-service-of-stores-that-no-tenant-owns/)), now and before parity, on the local installation first, without the part that serves External Secrets: stores, policy by path, a data key per store and a blocking audit fact ([ADR 0051](/decisions/0051-exchange-targets-resource-clients-only-and-policy-decides-who-gets-what/)). SSM stays the only secret store for now, and sluis KV serving External Secrets is a later option, decided when v2 reaches parity ([ADR 0049](/decisions/0049-ssm-stays-the-only-secret-store-for-now/)).
-4. **Bring up the installations:** local, boards, Lambda and Kubernetes. Local comes first, because the others reuse its smoke tests; the order of the rest is open ([ADR 0011](/decisions/0011-runtimes-and-installations/)).
+4. **Bring up the installations:** local, boards, Lambda and Kubernetes. Local comes first, because the others reuse its smoke tests. Lambda is the first installation after local, the same path v1 uses, and Kubernetes comes after it (owner decision, 2026-12-12). The boards' deploy and smoke test are already built; their hardening is the Boards row below ([ADR 0011](/decisions/0011-runtimes-and-installations/)).
 5. **Close release management** on every installation.
 
 #### The core is done when
