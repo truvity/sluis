@@ -4,7 +4,7 @@ Thank you for helping. This file is the entry point for work on sluis v2 (`main`
 The working rules are written once, in [docs/contributing/](docs/contributing.md), and published on [sluis.id/contributing](https://sluis.id/contributing/). People and AI agents follow the same pages.
 Who decides what is in [GOVERNANCE.md](GOVERNANCE.md). Security reports go through [SECURITY.md](SECURITY.md), not through issues.
 
-v1 lives on `master`. It builds its own roadmap (v1.80 to v1.85) and takes fixes. New feature requests target v2. Any other v1 feature needs a decision issue first.
+v1 lives on `master`. It builds its own roadmap and takes fixes until it is switched off ([ADR 0001](docs/decisions/0001-v1-and-v2-lines.md)). New feature requests target v2. Any other v1 feature needs a decision issue first.
 For a v1 change, branch from `master` and open the pull request against `master`.
 The two lines are in [ADR 0001](docs/decisions/0001-v1-and-v2-lines.md).
 
