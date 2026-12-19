@@ -201,6 +201,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/truvity/policy v1.59.1 h1:3OZCVXXNNodlo8/q5cDVsfGqbYBObrAquvW41GK1cjk=
 github.com/truvity/policy v1.59.1/go.mod h1:btgI4EWdXksikuc2K9Qz8Jufem1zKCQZuaIuY9DmaSc=
+github.com/truvity/policy v1.60.0 h1:oRi8kvd+96IWh0LdhV32x+zNR6r3zO87LsfNKdA9/ro=
+github.com/truvity/policy v1.60.0/go.mod h1:ZH11vou62FrxXdRVkTCPIbyXXZISfs27TYmVse+Xvog=
 github.com/urfave/cli/v3 v3.14.0 h1:a8414NQlHJs0c/iBsulKLzlES0n/lEAskbL2LKpU4/s=
 github.com/urfave/cli/v3 v3.14.0/go.mod h1:vXn6HxPNccJSzQr2QvwVncOKrgYGIHU0HY5h8B2nQj4=
 github.com/x448/float16 v0.8.4 h1:qLwI1I70+NjRFUR3zs1JPUCgaCXSh3SW62uAKT1mSBM=
