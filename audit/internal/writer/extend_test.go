@@ -86,7 +86,10 @@ type extending struct {
 func buildExtending(t *testing.T) *extending {
 	t.Helper()
 	archive := storetest.NewMemory()
-	return buildExtendingOn(t, archive, &s3scan.Scanner{Store: archive})
+	// The test clock is fixed in September 2026 and the records' ids carry the
+	// real date, so a scan with the default 90-day horizon stopped finding them once
+	// the real date passed the horizon. The horizon is as long as the longest lock.
+	return buildExtendingOn(t, archive, &s3scan.Scanner{Store: archive, Horizon: 20 * 366 * 24 * time.Hour})
 }
 
 // buildExtendingOn is buildExtending over the given archive and locator.
