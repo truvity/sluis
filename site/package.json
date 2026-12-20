@@ -16,8 +16,8 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.4",
-    "@astrojs/markdown-satteri": "0.4.6",
-    "@astrojs/starlight": "0.42.9",
+    "@astrojs/markdown-satteri": "0.5.0",
+    "@astrojs/starlight": "0.43.3",
     "astro": "7.4.7",
     "astro-mermaid": "2.2.0",
     "mermaid": "12.3.0",
