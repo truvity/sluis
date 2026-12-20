@@ -69,12 +69,12 @@ jobs:
           path: v1-src
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The status page reads the org project, which the GITHUB_TOKEN cannot. The
       # read-only sluis-status App mints a short-lived token for the build only.
       - name: Token to read the project
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.SLUIS_STATUS_APP_CLIENT_ID }}
           private-key: ${{ secrets.SLUIS_STATUS_APP_KEY }}
@@ -154,10 +154,10 @@ jobs:
           path: v1-src
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       - name: Token to read the project
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.SLUIS_STATUS_APP_CLIENT_ID }}
           private-key: ${{ secrets.SLUIS_STATUS_APP_KEY }}

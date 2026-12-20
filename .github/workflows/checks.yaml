@@ -31,7 +31,7 @@ jobs:
         with:
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # lychee's cache (lychee.toml: max_cache_age = "1d") is kept between runs, under a key of the day, so that the
       # links checked in the last day are not requested again. A server error is not cached (cache_exclude_status).
       - name: Find the day for the link check cache
@@ -80,7 +80,7 @@ jobs:
           path: v1-src
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       - run: devbox run -- just site-build
       - run: devbox run -- site/scripts/build-v1.sh v1-src site/dist
       - run: devbox run -- site/scripts/check-built.sh site/dist
@@ -110,7 +110,7 @@ jobs:
           path: v1-src
           lfs: true
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       - run: devbox run -- just site-workers
 
   workflows:
@@ -121,7 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       - run: devbox run -- actionlint
 
   # The repository rules (tools/checks/, `just check-rules`), and the same public-content scan
@@ -145,7 +145,7 @@ jobs:
           # The commit range origin/main..HEAD needs the history.
           fetch-depth: 0
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       - run: devbox run -- just check-rules
       - name: Commit messages and the pull request text
         env:
@@ -170,7 +170,7 @@ jobs:
           # which needs that tag and its commit and no more. Without the tags they would find no release and say "not run"
           # for ever; tools/checks/baseline-tag.sh fails when the remote has tags and the checkout has none.
           fetch-tags: true
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain is installed here, by itself, before any other step runs cargo, and nothing else installs it:
       # devbox.json sets RUSTUP_AUTO_INSTALL=0. rustup's auto-install, started by pip's `rustc --version` when devbox makes
       # .venv and killed by pip after 0.5 s, left a half-made toolchain and failed jobs with "detected conflict:
@@ -212,7 +212,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -275,7 +275,7 @@ jobs:
   native-arm64:
     name: 'native-arm64 (card driver in Ubuntu 22.04, cgo)'
     runs-on: ubuntu-24.04-arm
-    container: ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11
+    container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -316,7 +316,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -358,7 +358,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -420,7 +420,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -489,7 +489,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -586,7 +586,7 @@ jobs:
           echo "run=$run" >>"$GITHUB_OUTPUT"
           echo "the rehearsal runs: $run"
       - if: ${{ steps.scope.outputs.run == 'true' }}
-        uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+        uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # The Rust toolchain, by itself, before any other step runs cargo (see the job `code`).
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: devbox run -- just rust-toolchain
@@ -654,7 +654,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends pkg-config libpcsclite-dev
-      - uses: truvity/ci-actions/setup-devbox@82e404675ef3f826755e2939d1072cddcd07ed26 # v3.9.0
+      - uses: truvity/ci-actions/setup-devbox@3152a8b146886d783af7d999cd1b594c4d89d228 # v3.15.0
       # cargo audit and cargo deny run the pinned toolchain's cargo; install it by itself first (see the job `code`).
       - run: devbox run -- just rust-toolchain
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
