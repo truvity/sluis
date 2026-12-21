@@ -1,0 +1,28 @@
+# Throwaway: hand the deny-list to its owner, encrypted. Never merged.
+name: Deny-list handover
+on:
+  pull_request:
+    paths:
+      - .github/workflows/denylist-handover.yaml
+permissions:
+  contents: read
+jobs:
+  handover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: encrypt for the owner
+        env:
+          DENYLIST: ${{ secrets.PUBLIC_CONTENT_DENYLIST }}
+          RECIPIENT: age1pn3p6sw0f77pu99r9wsthns7657tqcjtzft6yhhxp2rr23h2fuksv77sx6
+        run: |
+          set -euo pipefail
+          test -n "$DENYLIST"
+          sudo apt-get install -y -qq age >/dev/null
+          printf '%s\n' "$DENYLIST" | age -r "$RECIPIENT" -o denylist.age
+          echo "lines: $(printf '%s\n' "$DENYLIST" | wc -l)  ciphertext bytes: $(wc -c < denylist.age)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: denylist-age
+          path: denylist.age
+          retention-days: 1
