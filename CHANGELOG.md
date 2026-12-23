@@ -1,6 +1,6 @@
-## Unreleased
+## v1.93.0
 
-A `private_key_jwt` client may name the address its keys are served at.
+A minor release: a `private_key_jwt` client may name the address its keys are served at (`jwksUri`), in place of an inline key set.
 
 ### Added
 
