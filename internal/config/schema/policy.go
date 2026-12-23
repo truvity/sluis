@@ -143,9 +143,10 @@ func clientSchema() m {
 		"backchannel_logout_uri": str("Where a back-channel logout is posted."),
 		"token_endpoint_auth_method": m{
 			"enum":        []string{"private_key_jwt"},
-			"description": "How a confidential client authenticates at the token and revocation endpoints (RFC 7591 2). Absent, with its `secret`; `private_key_jwt`, with an assertion signed by a key of its `jwks` (RFC 7523 2.2), and then it names no `secret`. Confidential only.",
+			"description": "How a confidential client authenticates at the token and revocation endpoints (RFC 7591 2). Absent, with its `secret`; `private_key_jwt`, with an assertion signed by a key of its `jwks` or `jwks_uri` (RFC 7523 2.2), and then it names no `secret`. Confidential only.",
 		},
-		"jwks": obj("The public keys a `private_key_jwt` client's assertions are checked against (RFC 7517 5), inline: one to four, each with a `kid` and an `alg` of ES256, PS256 or RS256. Required with, and refused without, `token_endpoint_auth_method: private_key_jwt`.", m{
+		"jwks_uri": str("The https address a `private_key_jwt` client serves its public keys at (RFC 7591 2), in place of `jwks`: a host and a path, no user info, fragment or dot segments. At most sixteen keys under the rules of `jwks`, cached for at most ten minutes. Whoever controls the address can authenticate as the client."),
+		"jwks": obj("The public keys a `private_key_jwt` client's assertions are checked against (RFC 7517 5), inline: one to four, each with a `kid` and an `alg` of ES256, PS256 or RS256. With `token_endpoint_auth_method: private_key_jwt` exactly one of `jwks` and `jwks_uri` is set; without it, neither.", m{
 			"keys": m{
 				"type": "array", "minItems": 1, "maxItems": 4, "description": "The public JSON Web Keys.",
 				"items": m{"type": "object", "required": []string{"kty", "kid", "alg"}, "description": "A public JSON Web Key (RFC 7517 4)."},

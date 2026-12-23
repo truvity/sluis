@@ -22,7 +22,7 @@ A client's id is the `aud`, unless the request named a [resource](#resources).
 |---|---|
 | `kind` | `public`, `confidential` or `exchange` |
 | `secret` | required for `confidential`, unless it authenticates with a key: a name, or [`{generate: true}`](#a-generated-secret) |
-| `token_endpoint_auth_method`, `jwks` | `private_key_jwt` and its public keys: the client signs an assertion instead of presenting a secret; `confidential` only; see [private_key_jwt](#private_key_jwt) |
+| `token_endpoint_auth_method`, `jwks`, `jwks_uri` | `private_key_jwt` and its public keys, inline or served at an address: the client signs an assertion instead of presenting a secret; `confidential` only; see [private_key_jwt](#private_key_jwt) |
 | `redirects` | paths that start a sign-in |
 | `signed_out` | pages allowed after RP-initiated logout; an address in both lists fails the load; an `exchange` client may declare none |
 | `requires` | internal groups, any one admits |
@@ -55,12 +55,42 @@ clients:
 
 | Rule | |
 |---|---|
+| Keys | one of `jwks` and `jwks_uri`, never both |
 | `jwks` | inline, one to four public keys, each with a distinct `kid` and an `alg` of `ES256` (P-256), `PS256` or `RS256` (RSA, 2048 bits or more); no private material; `use`, when present, `sig`. Nothing is fetched |
-| Key change | declare the new key beside the old, move the client to it, remove the old |
-| The assertion | `client_assertion_type` `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`; `iss` and `sub` the client; `aud` the issuer URL; `jti`; `iat` within the hour; `exp` at most ten minutes ahead; signed by the key its `kid` names (no `kid`: the client's only key) |
+| `jwks_uri` | an `https` address the key set is served at: the second table below |
+| Key change | `jwks`: declare the new key beside the old, move the client to it, remove the old. `jwks_uri`: publish the new key, then sign with it |
+| The assertion | `client_assertion_type` `urn:ietf:params:oauth:client-assertion-type:jwt-bearer`; `iss` and `sub` the client; `aud` the issuer URL; `jti`; `iat` within the hour; `exp` at most ten minutes ahead; signed by the key its `kid` names (no `kid`: the client's only inline key; refused with `jwks_uri`) |
 | Once | each assertion is accepted once, at `/token` or `/revoke`; a second presentation is `invalid_client` |
-| Refused | a `secret` beside it; on a `public` or `exchange` client; `jwks` without it. The client presents no secret, and a token exchange, which takes none, is `invalid_client` for it |
+| Refused | a `secret` beside it; on a `public` or `exchange` client; `jwks` or `jwks_uri` without it, or both with it. The client presents no secret, and a token exchange, which takes none, is `invalid_client` for it |
 | Discovery | while a client declares it, `token_endpoint_auth_methods_supported` and `revocation_endpoint_auth_methods_supported` name `private_key_jwt`, and `token_endpoint_auth_signing_alg_values_supported` and `revocation_endpoint_auth_signing_alg_values_supported` the three algorithms; otherwise neither |
+
+```yaml
+clients:
+  portal:
+    kind: confidential
+    token_endpoint_auth_method: private_key_jwt
+    jwks_uri: https://portal.example.com/.well-known/jwks.json
+    pkce: required
+    redirects: [https://portal.example.com/callback]
+    requires: [devel:portal:user]
+```
+
+| `jwks_uri` | |
+|---|---|
+| Trust | **whoever controls the address can authenticate as this client**: name the client's own host, never a shared one, a bucket others can write to, or a third party's |
+| Use | a relying party that changes its signing key often |
+| Address | `https`, with a host and a path; no user info, fragment or dot segments. In the access document the key is `jwksUri` |
+| Who names it | the policy only; never a request, an assertion header (`jku`) or a client |
+| Network | public addresses only; no redirect is followed; no proxy from the environment; 10 s an attempt, one retry of a transport failure; 64 KiB at most. A client served only inside the cluster or a private network needs `jwks` |
+| The set | one to sixteen keys, each held to the rules of `jwks`: a `kid` and an `alg` are required. One bad key, or any private material, refuses the whole set |
+| Cache | per address, in each process; the answer's `Cache-Control` `max-age` between 1 and 10 minutes, 10 when it names none |
+| A new key | a `kid` the cached set lacks refetches it, at most once per address each 30 s |
+| A withdrawn key | works until the cached set expires: at most 10 minutes, or see below |
+| Site unreachable | on a timeout, a reset or other connection failure, a 5xx or a 429, the last valid set is used for at most 1 hour past its expiry, with a `WARN`. A withdrawn key can work that long if the site is down |
+| Site refuses | any other 4xx, a redirect, a certificate that does not verify, a name that does not exist, a private address or an invalid set drops the cached set |
+| Failure | remembered 30 s. The caller gets `invalid_client`; the cause is in the log, with the client and the host |
+| Start-up | nothing is fetched; one client's address never affects another client or readiness |
+| Egress | the issuer must be able to reach the address: allow it in the network policy |
 
 ### PKCE
 

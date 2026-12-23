@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/truvity/sluis/internal/egress"
+	"github.com/truvity/sluis/internal/urlshape"
 	"github.com/truvity/sluis/policy"
 	"github.com/truvity/sluis/storage/logattr"
 )
@@ -142,26 +143,32 @@ type failedFetch struct {
 // [documentCacheFor] when it states none. `no-store`, `no-cache` and
 // `max-age=0` ask for the floor.
 func cacheLifetime(header http.Header) time.Duration {
-	life := documentCacheFor
+	return lifetimeWithin(header, documentCacheFor, documentCacheMin, documentCacheMax)
+}
+
+// lifetimeWithin is [cacheLifetime] with its default, floor and ceiling given:
+// a client's key set is held under tighter ones ([clientKeysCacheMax]).
+func lifetimeWithin(header http.Header, unstated, floor, ceiling time.Duration) time.Duration {
+	life := unstated
 	for _, value := range header.Values("Cache-Control") {
 		for _, directive := range strings.Split(value, ",") {
 			name, arg, _ := strings.Cut(strings.TrimSpace(directive), "=")
 			switch strings.ToLower(name) {
 			case "no-store", "no-cache":
-				return documentCacheMin
+				return floor
 			case "max-age":
 				seconds, err := strconv.ParseInt(strings.Trim(arg, `"`), 10, 64)
 				if err != nil || seconds < 0 {
 					continue
 				}
-				if seconds > int64(documentCacheMax/time.Second) {
-					seconds = int64(documentCacheMax / time.Second)
+				if seconds > int64(ceiling/time.Second) {
+					seconds = int64(ceiling / time.Second)
 				}
 				life = time.Duration(seconds) * time.Second
 			}
 		}
 	}
-	return max(documentCacheMin, min(life, documentCacheMax))
+	return max(floor, min(life, ceiling))
 }
 
 type cachedDocument struct {
@@ -399,34 +406,14 @@ func documentURL(clientID string) (*url.URL, error) {
 		// named anything.
 		return nil, errNotADocumentClient
 	}
-	target, err := url.Parse(clientID)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %q is not a URL: %w", ErrUnknownTarget, clientID, err)
-	}
-	if target.Host == "" {
-		return nil, fmt.Errorf("%w: %q names no host", ErrUnknownTarget, clientID)
-	}
-	if target.User != nil {
-		return nil, fmt.Errorf("%w: a client document URL carries no credentials", ErrUnknownTarget)
-	}
-	if target.Fragment != "" {
-		// The id is compared byte for byte against the document's own
-		// `client_id`, and a fragment is not sent to the server -- so a
-		// fragment makes the two disagree in a way nobody can see.
-		return nil, fmt.Errorf("%w: a client document URL carries no fragment", ErrUnknownTarget)
-	}
 	// draft-ietf-oauth-client-id-metadata-document 3: the URL has a path
-	// component, and no dot segments. A bare origin names a site, not a
-	// document, and a dot segment is a second spelling of another id that a
-	// byte-for-byte comparison would not see as the same.
-	if target.Path == "" || target.Path == "/" {
-		return nil, fmt.Errorf("%w: a client document URL has a path component; %q names only an origin", ErrUnknownTarget, clientID)
-	}
-	for _, segment := range strings.Split(target.EscapedPath(), "/") {
-		switch strings.ToLower(segment) {
-		case ".", "..", "%2e", "%2e%2e", ".%2e", "%2e.":
-			return nil, fmt.Errorf("%w: a client document URL has no dot segments; %q has %q", ErrUnknownTarget, clientID, segment)
-		}
+	// component, and no dot segments. A fragment is not sent to the server,
+	// while the id is compared byte for byte against the document's own
+	// `client_id`, so it is refused too. The rules are shared with a client's
+	// `jwks_uri`: see [urlshape.Parse].
+	target, err := urlshape.Parse("client document", clientID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnknownTarget, err)
 	}
 	return target, nil
 }

@@ -807,7 +807,7 @@
           },
           "jwks": {
             "additionalProperties": false,
-            "description": "The public keys a `private_key_jwt` client's assertions are checked against (RFC 7517 5), inline: one to four, each with a `kid` and an `alg` of ES256, PS256 or RS256. Required with, and refused without, `token_endpoint_auth_method: private_key_jwt`.",
+            "description": "The public keys a `private_key_jwt` client's assertions are checked against (RFC 7517 5), inline: one to four, each with a `kid` and an `alg` of ES256, PS256 or RS256. With `token_endpoint_auth_method: private_key_jwt` exactly one of `jwks` and `jwks_uri` is set; without it, neither.",
             "properties": {
               "keys": {
                 "description": "The public JSON Web Keys.",
@@ -829,6 +829,11 @@
               "keys"
             ],
             "type": "object"
+          },
+          "jwks_uri": {
+            "description": "The https address a `private_key_jwt` client serves its public keys at (RFC 7591 2), in place of `jwks`: a host and a path, no user info, fragment or dot segments. At most sixteen keys under the rules of `jwks`, cached for at most ten minutes. Whoever controls the address can authenticate as the client.",
+            "minLength": 1,
+            "type": "string"
           },
           "kind": {
             "description": "public, confidential or exchange.",
@@ -910,7 +915,7 @@
             "type": "string"
           },
           "token_endpoint_auth_method": {
-            "description": "How a confidential client authenticates at the token and revocation endpoints (RFC 7591 2). Absent, with its `secret`; `private_key_jwt`, with an assertion signed by a key of its `jwks` (RFC 7523 2.2), and then it names no `secret`. Confidential only.",
+            "description": "How a confidential client authenticates at the token and revocation endpoints (RFC 7591 2). Absent, with its `secret`; `private_key_jwt`, with an assertion signed by a key of its `jwks` or `jwks_uri` (RFC 7523 2.2), and then it names no `secret`. Confidential only.",
             "enum": [
               "private_key_jwt"
             ]

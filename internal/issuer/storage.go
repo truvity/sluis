@@ -264,6 +264,9 @@ type Storage struct {
 	// and a shared one would be a way for one replica's stale answer to
 	// become every replica's.
 	documents *documentClients
+	// clientKeys fetches and caches the keys of a client that names a
+	// `jwks_uri`. Per-process, as documents is.
+	clientKeys *clientKeys
 	// announce delivers back-channel logout tokens. It connects under the
 	// network policy and follows no redirect: see [egressFor] and
 	// [refuseRedirect].
@@ -500,6 +503,7 @@ func NewStorage(
 		secrets:       secrets,
 		state:         state,
 		documents:     newDocumentClientsWith(iss.Policy().ClientDocuments(), egressFor(iss, egress.Public)),
+		clientKeys:    newClientKeys(egressFor(iss, egress.Public)),
 		announce:      newAnnounceClient(egressFor(iss, egress.Declared)),
 		scopingReport: newGroupsScopingReporter(),
 		now:           time.Now,
@@ -2939,18 +2943,30 @@ func (s *Storage) namesOf(ctx context.Context, subject string) (given, family st
 }
 
 // GetKeyByIDAndClientID implements [op.OPStorage]: the public key a client's
-// assertion names by its `kid`, from the client's `jwks` in the policy. Only
-// for a client that declares `token_endpoint_auth_method: private_key_jwt`;
-// any other has no key to authenticate with, whatever it signed. An
-// assertion with no `kid` is checked against a client's only key, and is
-// refused when the client has several: the issuer never tries keys in turn.
+// assertion names by its `kid`, from the client's `jwks` in the policy or
+// from the set its `jwks_uri` serves. Only for a client that declares
+// `token_endpoint_auth_method: private_key_jwt`; any other has no key to
+// authenticate with, whatever it signed. An assertion with no `kid` is
+// checked against a client's only inline key, and is refused when the client
+// has several or names a `jwks_uri`: the issuer never tries keys in turn.
 //
 // The library calls it for a client assertion and for the JWT bearer grant,
 // which is not served ([client.GrantTypes]).
-func (s *Storage) GetKeyByIDAndClientID(_ context.Context, keyID, clientID string) (*jose.JSONWebKey, error) {
+func (s *Storage) GetKeyByIDAndClientID(ctx context.Context, keyID, clientID string) (*jose.JSONWebKey, error) {
 	declared, ok := s.iss.Policy().Client(clientID)
 	if !ok || !declared.PrivateKeyJWT() {
 		return nil, errors.New("the client authenticates with no key")
+	}
+
+	if declared.JWKSURI != "" {
+		key, err := s.clientKeys.Key(ctx, clientID, declared.JWKSURI, keyID)
+		if err != nil {
+			// A fixed refusal: what was wrong at the address is the log's,
+			// never the caller's.
+			return nil, deny(ctx, oidc.ErrInvalidClient, err,
+				logattr.SafeString("client", clientID), logattr.SafeString("jwks_host", hostOf(declared.JWKSURI)))
+		}
+		return key, nil
 	}
 
 	keys, err := declared.JWKS.KeySet()

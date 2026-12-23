@@ -1,3 +1,15 @@
+## Unreleased
+
+A `private_key_jwt` client may name the address its keys are served at.
+
+### Added
+
+- **`jwks_uri` for a `private_key_jwt` client (RFC 7591 2), in place of the inline `jwks`** (`jwksUri` in the access document), so a relying party that changes its signing key daily keeps working. Exactly one of the two is declared. **Whoever controls the address can authenticate as that client: name the client's own host.** The address is `https` with a host and a path, is named by the policy only, and is fetched at sign-in (never at start) from public addresses only, following no redirect. The set is held to the rules of an inline one, up to 16 keys, and one bad key or any private material refuses all of it; an assertion must carry a `kid`. A set is cached for at most 10 minutes, so a withdrawn key stops working within that; an unknown `kid` refetches it at most once each 30 seconds. While the site cannot be reached (timeout, reset, 5xx, 429) the last valid set is used for at most an hour past its expiry, with a warning. See [private_key_jwt](docs/reference/sluis/policy-clients.md#private_key_jwt). Upgrade notes: none; an older binary refuses a policy with `jwks_uri`, so upgrade before adding one.
+
+### Changed
+
+- **An inline `jwks` key carrying a private member (`p`, `q`, `dp`, `dq`, `qi`, `oth`, `k`) is refused even without `d`.** Such a key used to load as a public one.
+
 ## v1.92.0
 
 A minor release: `audit-observe` skips an object in an archive storage class instead of stalling at it, counts it, and the chart alerts on it.
