@@ -104,6 +104,29 @@ func TestAConfidentialClientMayAuthenticateWithPrivateKeyJWT(t *testing.T) {
 	if !access.Clients["portal"].PrivateKeyJWT() || access.Clients["portal"].JWKS == nil {
 		t.Error("tokenEndpointAuthMethod and jwks did not reach the layer")
 	}
+
+	const address = "https://portal.example/.well-known/jwks.json"
+
+	declared, err = parseSessionPolicy(t, keyClientPolicy(", token_endpoint_auth_method: private_key_jwt, jwks_uri: '"+address+"'"))
+	if err != nil {
+		t.Fatalf("a client with a jwks_uri: %v, want accepted", err)
+	}
+	if got := declared.Clients["portal"]; got.JWKSURI != address || got.JWKS != nil || got.HoldsSecret() {
+		t.Errorf("client = %+v, want the address, no inline keys and no secret", got)
+	}
+
+	access, err = policy.ParseAccess([]byte("version: 1\n" +
+		"access:\n" +
+		"  groups: [{ name: a, members: [g@h.example] }]\n" +
+		"  clients:\n" +
+		"    - { name: portal, kind: confidential, redirects: ['https://portal.example/cb'], requires: [a], " +
+		"tokenEndpointAuthMethod: private_key_jwt, jwksUri: '" + address + "' }\n"))
+	if err != nil {
+		t.Fatalf("the access document: %v", err)
+	}
+	if access.Clients["portal"].JWKSURI != address {
+		t.Error("jwksUri did not reach the layer")
+	}
 }
 
 func TestPrivateKeyJWTRefusals(t *testing.T) {
@@ -127,6 +150,10 @@ func TestPrivateKeyJWTRefusals(t *testing.T) {
 	good := jwk(t, &ec.PublicKey, "k1", "ES256", nil)
 	with := func(keys ...string) string {
 		return ", token_endpoint_auth_method: private_key_jwt, jwks: { keys: [" + strings.Join(keys, ", ") + "] }"
+	}
+
+	uri := func(u string) string {
+		return ", token_endpoint_auth_method: private_key_jwt, jwks_uri: '" + u + "'"
 	}
 
 	for name, tc := range map[string]struct{ rest, want string }{
@@ -187,6 +214,38 @@ func TestPrivateKeyJWTRefusals(t *testing.T) {
 				jwk(t, &ec.PublicKey, "c", "ES256", nil), jwk(t, &ec.PublicKey, "d", "ES256", nil), jwk(t, &ec.PublicKey, "e", "ES256", nil))),
 			"5 keys, at most 4",
 		},
+		"a private factor and no d": {
+			keyClientPolicy(with(jwk(t, &ec.PublicKey, "k1", "ES256", map[string]any{"p": "AQAB"}))),
+			"holds private material",
+		},
+		"jwks_uri without the method": {
+			keyClientPolicy(", secret: s, jwks_uri: 'https://rp.example/jwks.json'"),
+			"declares jwks_uri without token_endpoint_auth_method",
+		},
+		"jwks and jwks_uri": {
+			keyClientPolicy(with(good) + ", jwks_uri: 'https://rp.example/jwks.json'"),
+			"both jwks and jwks_uri",
+		},
+		"an empty jwks and a jwks_uri": {
+			keyClientPolicy(uri("https://rp.example/jwks.json") + ", jwks: { keys: [] }"),
+			"both jwks and jwks_uri",
+		},
+		"jwks_uri on a public client": {
+			"clients:\n  cli: { kind: public, redirects: ['http://127.0.0.1/cb'], requires: [a]" + uri("https://rp.example/k") + " }\n",
+			"is public and declares token_endpoint_auth_method: private_key_jwt",
+		},
+		"jwks_uri beside a secret":   {keyClientPolicy(", secret: s" + uri("https://rp.example/k")), "also names a secret"},
+		"jwks_uri over http":         {keyClientPolicy(uri("http://rp.example/k")), "is not an https URL"},
+		"jwks_uri of another scheme": {keyClientPolicy(uri("file:///etc/keys")), "is not an https URL"},
+		"jwks_uri with no host":      {keyClientPolicy(uri("https:///k")), "names no host"},
+		"jwks_uri with a port only":  {keyClientPolicy(uri("https://:443/k")), "names no host"},
+		"jwks_uri with no path":      {keyClientPolicy(uri("https://rp.example")), "has a path component"},
+		"jwks_uri of an origin":      {keyClientPolicy(uri("https://rp.example/")), "has a path component"},
+		"jwks_uri with user info":    {keyClientPolicy(uri("https://u:p@rp.example/k")), "carries no credentials"},
+		"jwks_uri with a fragment":   {keyClientPolicy(uri("https://rp.example/k#f")), "carries no fragment"},
+		"jwks_uri with an empty one": {keyClientPolicy(uri("https://rp.example/k#")), "carries no fragment"},
+		"jwks_uri with dot segments": {keyClientPolicy(uri("https://rp.example/a/../k")), "has no dot segments"},
+		"jwks_uri with encoded dots": {keyClientPolicy(uri("https://rp.example/a/%2E%2e/k")), "has no dot segments"},
 		"no secret and no method": {
 			keyClientPolicy(""),
 			"is confidential and names no secret",

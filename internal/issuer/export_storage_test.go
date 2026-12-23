@@ -2,6 +2,7 @@ package issuer
 
 import (
 	"fmt"
+	"net/http"
 
 	"github.com/truvity/sluis/internal/clientcreds"
 	"github.com/truvity/sluis/internal/egress"
@@ -17,6 +18,10 @@ func NewTestStorage(
 	storage, _, err := NewTestStorageRings(iss, verify, secrets, key, additional, state)
 	return storage, err
 }
+
+// SetClientKeysTransport replaces how a client's `jwks_uri` is fetched: a
+// test's relying party is on the loopback interface with its own certificate.
+func SetClientKeysTransport(s *Storage, rt http.RoundTripper) { s.clientKeys.fetch.Transport = rt }
 
 // NewTestStorageRings is [NewTestStorage] that also returns the rings, which
 // are what rotation is fed to.

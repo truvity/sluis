@@ -719,11 +719,18 @@ type Client struct {
 	// JWKS is the public key set a `private_key_jwt` client's assertions are
 	// checked against, inline (RFC 7591 2, `jwks`): one to [MaxClientKeys]
 	// public keys, each with a `kid` and an `alg` of
-	// [ClientAssertionAlgs]. Inline rather than fetched from a `jwks_uri`:
-	// nothing is fetched at sign-in, and a key changes with the policy, as
-	// a client's secret name does. Required with, and refused without,
-	// [AuthPrivateKeyJWT].
+	// [ClientAssertionAlgs]. Inline, nothing is fetched at sign-in and a key
+	// changes with the policy, as a client's secret name does. With
+	// [AuthPrivateKeyJWT] exactly one of this and [Client.JWKSURI] is
+	// declared; without it, neither.
 	JWKS *ClientJWKS `yaml:"jwks,omitempty"`
+	// JWKSURI is the https address the client serves its public key set at
+	// (RFC 7591 2, `jwks_uri`), in place of [Client.JWKS], for a relying
+	// party that changes its signing key often. The keys are held to the
+	// rules of an inline set, at most sixteen of them, fetched at sign-in
+	// and cached for at most ten minutes. WHOEVER CONTROLS THE ADDRESS CAN
+	// AUTHENTICATE AS THIS CLIENT, so it is the client's own host.
+	JWKSURI string `yaml:"jwks_uri,omitempty"`
 	// SigningAlg pins which algorithm a token FOR THIS CLIENT is signed
 	// with: an ID token always, an access token whenever this client is
 	// its own audience (no `resource` named). Empty uses the installation
@@ -1299,7 +1306,7 @@ func (c Client) validate(id string, p Policy) error {
 	}
 	if c.HoldsSecret() && c.Secret.IsZero() {
 		return fmt.Errorf("client %q is confidential and names no secret: name one, write `secret: {generate: true}` to have the issuer make it, "+
-			"or declare `token_endpoint_auth_method: private_key_jwt` with its `jwks`", id)
+			"or declare `token_endpoint_auth_method: private_key_jwt` with its `jwks` or `jwks_uri`", id)
 	}
 	if c.Kind != KindConfidential && c.Secret.Generate {
 		return fmt.Errorf("client %q is %s and holds no secret: only a confidential client may have the issuer generate one", id, c.Kind)

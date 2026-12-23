@@ -204,10 +204,11 @@ type AccessClient struct {
 	GroupsDelimiter     string   `yaml:"groupsDelimiter,omitempty"`
 	SignInExchange      bool     `yaml:"signInExchange,omitempty"`
 	DeviceAuthorization bool     `yaml:"deviceAuthorization,omitempty"`
-	// TokenEndpointAuthMethod and JWKS are [Client.TokenEndpointAuthMethod]
-	// and [Client.JWKS].
+	// TokenEndpointAuthMethod, JWKS and JWKSURI are
+	// [Client.TokenEndpointAuthMethod], [Client.JWKS] and [Client.JWKSURI].
 	TokenEndpointAuthMethod string         `yaml:"tokenEndpointAuthMethod,omitempty"`
 	JWKS                    *ClientJWKS    `yaml:"jwks,omitempty"`
+	JWKSURI                 string         `yaml:"jwksUri,omitempty"`
 	Requires                []string       `yaml:"requires,omitempty"`
 	Groups                  GroupsOverride `yaml:"groups,omitempty"`
 	Session                 string         `yaml:"session,omitempty"`
@@ -527,7 +528,8 @@ func (a Access) clients() (map[string]Client, error) {
 			SignInExchange: c.SignInExchange, BackChannelLogout: c.BackchannelLogout, SigningAlg: c.SigningAlg,
 			Groups: c.Groups, GroupsDelimiter: c.GroupsDelimiter, Session: c.Session, PKCE: c.PKCE,
 			Harness: c.Harness, DeviceAuthorization: c.DeviceAuthorization,
-			TokenEndpointAuthMethod: c.TokenEndpointAuthMethod, JWKS: c.JWKS, Delegation: c.Delegation,
+			TokenEndpointAuthMethod: c.TokenEndpointAuthMethod, JWKS: c.JWKS, JWKSURI: c.JWKSURI,
+			Delegation: c.Delegation,
 		}
 	}
 	return out, nil

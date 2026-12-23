@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -155,6 +157,178 @@ clients:
 	t.Cleanup(server.Close)
 
 	return server, iss, keyClient{id: "portal", kid: "portal-1", key: key, issuer: issuerURL}
+}
+
+// jwksURIServer serves an issuer whose policy has two private_key_jwt clients,
+// `portal` and `other`, each naming its own jwks_uri on a test site, which
+// answers what site says at the time.
+func jwksURIServer(t *testing.T, site func(path string) (int, []byte)) (*httptest.Server, *issuer.Issuer) {
+	t.Helper()
+
+	keys := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		status, body := site(r.URL.Path)
+		w.WriteHeader(status)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(keys.Close)
+
+	doc := `
+version: 1
+groups:
+  devel:k8s:viewer: { members: [engineering@north.example] }
+lifetimes: { default: 12h }
+clients:
+  portal:
+    kind: confidential
+    token_endpoint_auth_method: private_key_jwt
+    jwks_uri: ` + keys.URL + `/portal.json
+    redirects: [https://portal.example/_session/callback]
+    requires: [devel:k8s:viewer]
+  other:
+    kind: confidential
+    token_endpoint_auth_method: private_key_jwt
+    jwks_uri: ` + keys.URL + `/other.json
+    redirects: [https://other.example/_session/callback]
+    requires: [devel:k8s:viewer]
+`
+
+	declared, err := policy.Parse([]byte(doc))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	set, err := policy.NewSet(declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	iss := issuer.New(issuer.Config{URL: "http://issuer.example", AllowInsecure: true}, set, adaDirectory(), issuer.NewMemoryState())
+
+	storage, err := issuer.NewTestStorage(iss, fakeVerifier{}, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer.SetClientKeysTransport(storage, keys.Client().Transport)
+
+	h, err := handler(iss, storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(h)
+	t.Cleanup(server.Close)
+
+	return server, iss
+}
+
+// A client that names a jwks_uri signs with the keys served there, changes
+// them without a change of policy, and no other client's keys count for it.
+// What is wrong at the address reaches the caller as a bare invalid_client.
+func TestAPrivateKeyJWTClientWithAJWKSURISignsAndRotates(t *testing.T) {
+	t.Parallel()
+
+	newKey := func(id, kid string) keyClient {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return keyClient{id: id, kid: kid, key: key, issuer: "http://issuer.example"}
+	}
+
+	day1, day2 := newKey("portal", "day-1"), newKey("portal", "day-2")
+	theirs := newKey("other", "other-1")
+
+	var mu sync.Mutex
+
+	published := []keyClient{day1}
+	broken := false
+
+	server, iss := jwksURIServer(t, func(path string) (int, []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		keys := published
+		if path == "/other.json" {
+			if broken {
+				return http.StatusNotFound, []byte("secret internal detail")
+			}
+			keys = []keyClient{theirs}
+		}
+
+		set := make([]string, 0, len(keys))
+		for _, c := range keys {
+			set = append(set, publicJWK(t, c.key, c.kid))
+		}
+
+		return http.StatusOK, []byte(`{"keys":[` + strings.Join(set, ",") + `]}`)
+	})
+
+	refreshed := 0
+	refresh := func(c keyClient) refusedAt {
+		t.Helper()
+
+		refreshed++
+		token := "rt-" + strconv.Itoa(refreshed)
+		openKeySession(t, iss, c.id, token)
+
+		return postForm(t, server, "/token", c.form(c.assertion(t, nil), refreshOf(token)), "", "", nil)
+	}
+	signsIn := func(c keyClient) {
+		t.Helper()
+
+		if got := refresh(c); got.status != http.StatusOK || got.body["access_token"] == nil {
+			t.Fatalf("%s with %s: %d %s", c.id, c.kid, got.status, got.raw)
+		}
+	}
+	refused := func(c keyClient) {
+		t.Helper()
+
+		got := refresh(c)
+		if got.status != http.StatusUnauthorized && got.status != http.StatusBadRequest {
+			t.Fatalf("%s with %s: %d %s, want a refusal", c.id, c.kid, got.status, got.raw)
+		}
+		if got.body["error"] != "invalid_client" || got.body["access_token"] != nil {
+			t.Errorf("%s with %s: %d %s, want invalid_client", c.id, c.kid, got.status, got.raw)
+		}
+		for _, detail := range []string{"jwks", "127.0.0.1", "404", "kid", "internal detail"} {
+			if strings.Contains(got.raw, detail) {
+				t.Errorf("the refusal names %q: %s", detail, got.raw)
+			}
+		}
+	}
+
+	signsIn(day1)
+
+	mu.Lock()
+	published = []keyClient{day1, day2}
+	broken = true
+	mu.Unlock()
+
+	signsIn(day2) // at once, inside the cached set's life
+	signsIn(day1)
+
+	refused(theirs) // its own address fails: it alone is refused
+	signsIn(day2)
+
+	// Another client's key, under its kid and under one of portal's.
+	refused(keyClient{id: "portal", kid: theirs.kid, key: theirs.key, issuer: theirs.issuer})
+	// Under portal's own kid the signature does not verify, which is refused
+	// as it is for an inline key.
+	if got := refresh(keyClient{id: "portal", kid: day1.kid, key: theirs.key, issuer: theirs.issuer}); got.status < 400 ||
+		got.body["access_token"] != nil {
+		t.Errorf("another client's key under portal's kid: %d %s, want a refusal", got.status, got.raw)
+	}
+	// No kid, even where the client has one key only.
+	refused(keyClient{id: "portal", key: day1.key, issuer: day1.issuer})
+
+	// Revocation takes the same keys.
+	openKeySession(t, iss, "portal", "rt-revoke")
+	got := postForm(t, server, "/revoke", day2.form(day2.assertion(t, nil),
+		url.Values{"token": {"rt-revoke"}, "token_type_hint": {"refresh_token"}}), "", "", nil)
+	if got.status != http.StatusOK {
+		t.Fatalf("revoke with an assertion: %d %s", got.status, got.raw)
+	}
 }
 
 func openKeySession(t *testing.T, iss *issuer.Issuer, client, refresh string) {
