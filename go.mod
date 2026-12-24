@@ -5,10 +5,10 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	atoom.id/common v0.25.0
-	atoom.id/directory v0.0.0
-	atoom.id/directory/google v0.0.0-20261224203539-39411a2d4681
-	atoom.id/socket v0.25.0
+	atoom.id/common v0.26.0
+	atoom.id/directory v0.26.0
+	atoom.id/directory/google v0.26.0
+	atoom.id/socket v0.26.0
 	connectrpc.com/connect v1.21.1
 	connectrpc.com/connect/v2 v2.0.1
 	connectrpc.com/otelconnect v0.12.0
@@ -146,13 +146,6 @@ require (
 // storage/vX is tagged the require above is a placeholder that this replace
 // resolves.
 replace github.com/truvity/sluis/storage => ./storage
-
-// Temporary, until the directory library is released: its Google driver
-// requires it, and in its tests its conformance kit, as v0.0.0, which these
-// point at the commit under review.
-replace atoom.id/directory v0.0.0 => atoom.id/directory v0.0.0-20261224203539-39411a2d4681
-
-replace atoom.id/directory/conformance v0.0.0 => atoom.id/directory/conformance v0.0.0-20261224203539-39411a2d4681
 
 // The audit SDK is developed beside this module and released with it. Until
 // audit/sdk/vX is tagged the require above is a placeholder that this replace
