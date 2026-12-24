@@ -338,6 +338,9 @@ type UserResult struct {
 	FamilyName    string
 	Authoritative bool
 	SnapshotAt    time.Time
+	// DirectoryID is the directory's own id of the account, empty when
+	// nothing was found or the backend gives none.
+	DirectoryID string
 }
 
 // GroupResult is one group's flat membership.
@@ -754,6 +757,7 @@ func (h *Hub) ResolveUser(ctx context.Context, email string, maxAge *time.Durati
 		FamilyName:    p.account.FamilyName,
 		Authoritative: p.authoritative,
 		SnapshotAt:    p.snapshotAt,
+		DirectoryID:   p.account.ID,
 	}, nil
 }
 

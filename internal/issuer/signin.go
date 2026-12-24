@@ -69,6 +69,21 @@ func identify(ctx context.Context, provider SignIn, code, state string) (email, 
 	return email, "", err
 }
 
+// logSubjectMatch says whether a Google sign-in's subject is the id the
+// directory has for the account: "equal" or "different", and neither value
+// nor who it was about. Nothing is decided on it. It says nothing when
+// either side is missing.
+func logSubjectMatch(ctx context.Context, log *slog.Logger, provider, subject, directoryID string) {
+	if provider != "google" || subject == "" || directoryID == "" {
+		return
+	}
+	match := "different"
+	if subject == directoryID {
+		match = "equal"
+	}
+	log.InfoContext(ctx, "sign-in subject and directory id compared", slog.String("match", match))
+}
+
 // signInURL is where to send the browser for provider, under the request's
 // context where the provider takes one.
 func signInURL(ctx context.Context, provider SignIn, state string) (string, error) {
@@ -867,6 +882,7 @@ func (s *signIn) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	logSubjectMatch(r.Context(), s.deps.Log, provider.Kind(), subject, standing.DirectoryID)
 	who, secret := s.established(w, r, email, provider.Kind())
 	err = s.deps.Storage.Complete(r.Context(), request, who)
 	// Handed over whatever the request's fate: the person authenticated,

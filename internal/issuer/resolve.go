@@ -34,6 +34,9 @@ type Standing struct {
 	// normal and a consumer falls back to the address.
 	GivenName  string
 	FamilyName string
+	// DirectoryID is the directory's own id of the account, empty when the
+	// directory gives none. It is never put in a token.
+	DirectoryID string
 }
 
 // lastKnown is what the issuer remembers about an identity so that a hub
@@ -124,6 +127,8 @@ type Resolution struct {
 	// memory would be a claim this issuer could not currently vouch for.
 	GivenName  string
 	FamilyName string
+	// DirectoryID travels like the names and is not remembered either.
+	DirectoryID string
 }
 
 // Refused reports that no token may be issued, with the reason.
@@ -175,9 +180,10 @@ func (r *Resolver) resolve(ctx context.Context, email string) (Resolution, error
 		r.remember(ctx, email, lastKnown{groups: standing.Groups, at: now})
 
 		return Resolution{
-			Groups:     standing.Groups,
-			GivenName:  standing.GivenName,
-			FamilyName: standing.FamilyName,
+			Groups:      standing.Groups,
+			GivenName:   standing.GivenName,
+			FamilyName:  standing.FamilyName,
+			DirectoryID: standing.DirectoryID,
 		}, nil
 	}
 

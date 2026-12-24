@@ -76,5 +76,6 @@ func (d *Directory) ResolveUser(ctx context.Context, email string) (issuer.Stand
 		Authoritative: got.Authoritative,
 		GivenName:     got.GivenName,
 		FamilyName:    got.FamilyName,
+		DirectoryID:   got.DirectoryID,
 	}, nil
 }

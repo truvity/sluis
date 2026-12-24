@@ -1,3 +1,17 @@
+## Unreleased
+
+### Changed
+
+- **The Google directory is read through the `atoom.id/directory` library** instead of Google's generated client. Credentials, scopes and configuration are unchanged, and so are the groups and members of people. Differences: a member the directory types as `EXTERNAL` is no longer listed; a refused token request (a revoked consent, a grant that was taken away) is a refusal and not an unavailable directory; bulk reads retry throttling and server errors, and a read somebody waits for has a deadline of 10 seconds; a 404 counts as an absence only with the directory's own reason.
+
+### Added
+
+- **A Google sign-in logs whether its subject is the directory's id of the account** (`match` `equal` or `different`), with neither value. Nothing is decided on it.
+
+### Fixed
+
+- **The documentation no longer says that nested Google groups are expanded.** The Google directory never passed a group inside a group to the hub, so its members were and are not included.
+
 ## v1.93.0
 
 A minor release: a `private_key_jwt` client may name the address its keys are served at (`jwksUri`), in place of an inline key set.

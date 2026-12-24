@@ -1,3 +1,7 @@
+atoom.id/directory v0.0.0-20261224180507-16f3367cbfcc h1:d21iMU+ZFbMZsMQwwESZDmtDB2FNWnCJXzIoTjyK/PY=
+atoom.id/directory v0.0.0-20261224180507-16f3367cbfcc/go.mod h1:7rT9bN+++OyXaFoJLhIcl4Z8Y/6gbQWjVXo4FMYj8eA=
+atoom.id/directory/google v0.0.0-20261224180507-16f3367cbfcc h1:Pkgvqj/KZf1up2WpVuJU8JCF8ztmgyD8d6VS+w10tqc=
+atoom.id/directory/google v0.0.0-20261224180507-16f3367cbfcc/go.mod h1:oqKjzpvCuxEsKDE9wrnG/DnYgsA+tjbwo/XkqmSq4VM=
 c2sp.org/CCTV/age v0.0.0-20260829155415-4448f2097b2d h1:Blprhc2SbChNZtWcU+BLTM4YdoqYAS9V7cJgOwJKyAs=
 c2sp.org/CCTV/age v0.0.0-20260829155415-4448f2097b2d/go.mod h1:SrHC2C7r5GkDk8R+NFVzYy/sdj0Ypg9htaPXQq5Cqeo=
 cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a h1:jW1ZLFy9oa5ai8LOI40z6s+DL1cO/L1KSm9hVGnibn8=
