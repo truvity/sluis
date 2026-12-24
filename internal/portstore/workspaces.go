@@ -58,6 +58,7 @@ type wsRecord struct {
 	ProbedAt    time.Time `json:"probedAt,omitzero"`
 	Healthy     bool      `json:"healthy,omitempty"`
 	Error       string    `json:"error,omitempty"`
+	ReadError   string    `json:"readError,omitempty"`
 	Declared    bool      `json:"declared,omitempty"`
 	SyncGroups  []string  `json:"syncGroups,omitempty"`
 }
@@ -67,7 +68,8 @@ func toWSRecord(ws hub.Workspace) wsRecord {
 		ID: ws.ID, Backend: ws.Backend, Domains: ws.Domains, Serve: ws.Serve, Admin: ws.Admin,
 		Credential: string(ws.Credential), ConnectedBy: ws.ConnectedBy, ConnectedAt: ws.ConnectedAt,
 		ProbedAt: ws.Health.ProbedAt, Healthy: ws.Health.OK, Error: ws.Health.Error,
-		Declared: ws.Declared, SyncGroups: ws.SyncGroups,
+		ReadError: ws.Health.ReadError,
+		Declared:  ws.Declared, SyncGroups: ws.SyncGroups,
 	}
 }
 
@@ -75,7 +77,7 @@ func (r wsRecord) workspace() hub.Workspace {
 	return hub.Workspace{
 		ID: r.ID, Backend: r.Backend, Domains: r.Domains, Serve: r.Serve, Admin: r.Admin,
 		Credential: hub.CredentialType(r.Credential), ConnectedBy: r.ConnectedBy, ConnectedAt: r.ConnectedAt,
-		Health:   hub.Health{ProbedAt: r.ProbedAt, OK: r.Healthy, Error: r.Error},
+		Health:   hub.Health{ProbedAt: r.ProbedAt, OK: r.Healthy, Error: r.Error, ReadError: r.ReadError},
 		Declared: r.Declared, SyncGroups: r.SyncGroups,
 	}
 }

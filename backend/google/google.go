@@ -45,10 +45,12 @@ const liveTimeout = 10 * time.Second
 // of them underneath would only add waiting.
 //
 // Concurrency is how many live requests of one Workspace are in flight at
-// once; the rest wait, inside their own deadline. Google documents 2400
-// Directory API queries a minute per user and project, which 40 requests
-// of a second each reach exactly, and a concurrent-requests limit per
-// account without a number, past which it answers 403 or 429.
+// once; the rest wait, inside their own deadline. It bounds what is in
+// flight and NOT the rate: at 100 ms an answer, 40 in flight are about
+// 24,000 requests a minute, ten times the 2400 Directory API queries a
+// minute Google documents per user and project. Nothing here limits the
+// rate. Google also has a concurrent-requests limit per account, without a
+// number; past either it answers 403 or 429.
 // https://developers.google.com/workspace/admin/directory/v1/limits
 var liveLimits = directory.Limits{Attempts: 1, Concurrency: 40}
 
@@ -146,7 +148,8 @@ func openRefresh(client OAuthClient, refreshToken, admin string, at endpoints) (
 }
 
 func open(tokens directory.TokenSource, admin string, cred backend.Credential, at endpoints) (*Backend, error) {
-	options := workspace.Options{Tokens: tokens, BaseURL: at.api, Account: admin, Domains: true}
+	options := workspace.Options{Tokens: tokens, BaseURL: at.api, Account: admin, Domains: true,
+		HTTPClient: &http.Client{Transport: inTime{http.DefaultTransport}}}
 	bulk, err := workspace.New(options)
 	if err != nil {
 		return nil, fmt.Errorf("google: open the directory: %w", err)
@@ -206,7 +209,7 @@ func (b *Backend) Probe(ctx context.Context) error {
 
 func (b *Backend) tenant(ctx context.Context) (tenant *v1.GetTenantResponse, err error) {
 	err = b.bounded(ctx, func(ctx context.Context) error {
-		port, stop := serve(b.live)
+		port, stop := serve(&held{Directory: b.live, caller: ctx})
 		defer stop()
 		response, err := port.GetTenant(ctx, connect.NewRequest(&v1.GetTenantRequest{}))
 		if err == nil {
@@ -221,7 +224,7 @@ func (b *Backend) tenant(ctx context.Context) (tenant *v1.GetTenantResponse, err
 // partial list is worse than none, and a stream that does not end cleanly
 // gives none.
 func (b *Backend) Accounts(ctx context.Context) ([]backend.Account, error) {
-	port, stop := serve(b.bulk)
+	port, stop := serve(&held{Directory: b.bulk, caller: ctx})
 	defer stop()
 	accounts, err := directory.ReadAccounts(ctx, port)
 	if err != nil {
@@ -247,13 +250,20 @@ func (b *Backend) Accounts(ctx context.Context) ([]backend.Account, error) {
 //
 // A group or an account without an id or an address fails the read too,
 // rather than being skipped: a list that is short takes access away with
-// nothing having changed, and the last good snapshot takes none.
+// nothing having changed, and the last good snapshot takes none. When one
+// group's members are what failed, the error names it by the directory's
+// id of it.
 func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
-	port, stop := serve(b.bulk)
+	reader := &held{Directory: b.bulk, caller: ctx}
+	port, stop := serve(reader)
 	defer stop()
 	groups, err := directory.ReadGroups(ctx, port)
 	if err != nil {
-		return nil, fmt.Errorf("google: list the groups: %w", reason(err))
+		err = reason(err)
+		if id := reader.failedGroup(); id != "" {
+			err = fmt.Errorf("the members of group %s: %w", id, err)
+		}
+		return nil, fmt.Errorf("google: list the groups: %w", err)
 	}
 	out := make([]backend.Group, len(groups))
 	var omitted backend.Omissions
@@ -268,7 +278,8 @@ func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
 			case kind == v1.MemberKind_MEMBER_KIND_ACCOUNT:
 				members = append(members, m.GetAddress())
 			case kind != v1.MemberKind_MEMBER_KIND_GROUP && kind != v1.MemberKind_MEMBER_KIND_EVERYONE:
-				return nil, fmt.Errorf("%w: google: list the groups: a member of a kind this hub does not know", backend.ErrUnavailable)
+				return nil, fmt.Errorf("%w: google: list the groups: a member of a kind this hub does not know in group %q",
+					backend.ErrUnavailable, group.GetId())
 			}
 		}
 		out[i] = backend.Group{Email: group.GetAddress(), Members: members}
@@ -283,7 +294,7 @@ func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
 func (b *Backend) Account(ctx context.Context, email string) (backend.Account, bool, error) {
 	var found *v1.Account
 	err := b.bounded(ctx, func(ctx context.Context) error {
-		port, stop := serve(b.live)
+		port, stop := serve(&held{Directory: b.live, caller: ctx})
 		defer stop()
 		response, err := port.GetAccount(ctx, connect.NewRequest(&v1.GetAccountRequest{Account: byAddress(email)}))
 		if err == nil {
@@ -305,7 +316,7 @@ func (b *Backend) Account(ctx context.Context, email string) (backend.Account, b
 func (b *Backend) GroupsOf(ctx context.Context, email string) ([]string, error) {
 	var groups []*v1.Group
 	err := b.bounded(ctx, func(ctx context.Context) error {
-		port, stop := serve(b.live)
+		port, stop := serve(&held{Directory: b.live, caller: ctx})
 		defer stop()
 		response, err := port.ListGroupsOf(ctx, connect.NewRequest(&v1.ListGroupsOfRequest{Account: byAddress(email)}))
 		if err == nil {

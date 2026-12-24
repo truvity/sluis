@@ -142,6 +142,11 @@ func oldReason(err error) error {
 	return fmt.Errorf("%d: %s", api.Code, api.Message)
 }
 
+func (o oldReader) probe(ctx context.Context) error {
+	_, err := o.svc.Users.List().Customer("my_customer").MaxResults(1).Context(ctx).Do()
+	return oldReason(err)
+}
+
 func (o oldReader) tenant(ctx context.Context, admin string) (backend.Tenant, error) {
 	user, err := o.svc.Users.Get(admin).Context(ctx).Do()
 	if err != nil {

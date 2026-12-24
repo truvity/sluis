@@ -39,6 +39,8 @@ type record struct {
 	ProbedAt time.Time `json:"probedAt,omitempty"`
 	Healthy  bool      `json:"healthy,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	// ReadError is why the last read of the directory failed.
+	ReadError string `json:"readError,omitempty"`
 	// Declared marks a workspace that came from the deployment's values.
 	// It is stored so that a restart can tell one apart from a workspace
 	// connected in the console — the second needs a credential read back,
@@ -65,6 +67,7 @@ func toRecord(ws hub.Workspace) record {
 		ProbedAt:    ws.Health.ProbedAt,
 		Healthy:     ws.Health.OK,
 		Error:       ws.Health.Error,
+		ReadError:   ws.Health.ReadError,
 		Declared:    ws.Declared,
 		SyncGroups:  ws.SyncGroups,
 	}
@@ -80,7 +83,7 @@ func (r record) workspace() hub.Workspace {
 		Credential:  hub.CredentialType(r.Credential),
 		ConnectedBy: r.ConnectedBy,
 		ConnectedAt: r.ConnectedAt,
-		Health:      hub.Health{ProbedAt: r.ProbedAt, OK: r.Healthy, Error: r.Error},
+		Health:      hub.Health{ProbedAt: r.ProbedAt, OK: r.Healthy, Error: r.Error, ReadError: r.ReadError},
 		Declared:    r.Declared,
 		SyncGroups:  r.SyncGroups,
 	}

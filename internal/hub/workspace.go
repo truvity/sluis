@@ -44,6 +44,11 @@ type Health struct {
 	OK bool
 	// Error carries the failure reason when OK is false.
 	Error string
+	// ReadError is why the last read of the whole directory failed, empty
+	// after one that succeeded. The probe can pass while every read fails,
+	// and then the snapshot only ages. It is a signal for an operator:
+	// nothing decides on it, OK included.
+	ReadError string
 }
 
 // Workspace is one directory tenant the hub holds a credential for.

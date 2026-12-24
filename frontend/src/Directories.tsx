@@ -148,7 +148,7 @@ export function Directories({ operator, onDone }: { operator: boolean; onDone: (
                   </TableCell>
                   <TableCell>
                     {index === 0 ? (
-                      <State kind={tenant.health?.ok ? "healthy" : "failing"} title={tenant.health?.ok ? undefined : (tenant.health?.error ?? "not probed yet")} />
+                      <State kind={tenant.health?.ok ? "healthy" : "failing"} label={tenant.health?.ok && tenant.health.error ? "last read failed" : undefined} title={tenant.health?.ok ? tenant.health.error || undefined : (tenant.health?.error ?? "not probed yet")} />
                     ) : null}
                   </TableCell>
                   <TableCell>{index === 0 ? ago(at(tenant.snapshotAt)) : null}</TableCell>
@@ -390,7 +390,7 @@ export function Directory({
       facts={[
         { label: "Acting as", value: tenant.admin || "—" },
         { label: "Connected by", value: tenant.connectedBy || undefined },
-        { label: "Health", value: <State kind={tenant.health?.ok ? "healthy" : "failing"} title={tenant.health?.ok ? undefined : (tenant.health?.error ?? "not probed yet")} /> },
+        { label: "Health", value: <State kind={tenant.health?.ok ? "healthy" : "failing"} label={tenant.health?.ok && tenant.health.error ? "last read failed" : undefined} title={tenant.health?.ok ? tenant.health.error || undefined : (tenant.health?.error ?? "not probed yet")} /> },
         { label: "Snapshot", value: ago(at(tenant.snapshotAt)) },
         { label: "Origin", value: tenant.declared ? <State kind="declared" /> : "connected here" },
       ]}

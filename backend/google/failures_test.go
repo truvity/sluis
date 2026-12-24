@@ -54,6 +54,8 @@ type was struct{ old, now string }
 
 func same(o string) was { return was{o, o} }
 
+const domainList = `{"kind":"admin#directory#domains","domains":[{"domainName":"example.com","verified":true}]}`
+
 // The two readers against one failing directory. Where the outcome is not
 // the same, both are written down, and each is what CHANGELOG.md says.
 func TestTheNewReaderFailsAsTheOldOne(t *testing.T) {
@@ -68,12 +70,14 @@ func TestTheNewReaderFailsAsTheOldOne(t *testing.T) {
 	member := func(typ string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			switch {
+			case strings.HasSuffix(r.URL.Path, "/domains"):
+				_, _ = io.WriteString(w, domainList)
 			case strings.HasSuffix(r.URL.Path, "/members"):
 				_, _ = io.WriteString(w, `{"kind":"admin#directory#members","members":[{"id":"1","email":"x@other.example","type":"`+typ+`"}]}`)
 			case strings.HasSuffix(r.URL.Path, "/groups"):
 				_, _ = io.WriteString(w, `{"kind":"admin#directory#groups","groups":[{"id":"g","email":"eng@example.com"}]}`)
 			default:
-				_, _ = io.WriteString(w, `{"id":"1","primaryEmail":"ada@example.com"}`)
+				_, _ = io.WriteString(w, `{"id":"1","customerId":"C1","primaryEmail":"ada@example.com"}`)
 			}
 		}
 	}
@@ -83,10 +87,12 @@ func TestTheNewReaderFailsAsTheOldOne(t *testing.T) {
 			case r.URL.Query().Get("pageToken") != "":
 				w.Header().Set("Retry-After", "0")
 				googletest.Error(w, status, reason, "no")
+			case strings.HasSuffix(r.URL.Path, "/domains"):
+				_, _ = io.WriteString(w, domainList)
 			case strings.HasSuffix(r.URL.Path, "/groups"):
 				_, _ = io.WriteString(w, `{"kind":"admin#directory#groups","nextPageToken":"2"}`)
 			default:
-				_, _ = io.WriteString(w, `{"id":"1","primaryEmail":"ada@example.com"}`)
+				_, _ = io.WriteString(w, `{"id":"1","customerId":"C1","primaryEmail":"ada@example.com"}`)
 			}
 		}
 	}
@@ -96,59 +102,73 @@ func TestTheNewReaderFailsAsTheOldOne(t *testing.T) {
 		token           bool // the token is refused
 		account, groups was
 		groupsOf        was
+		tenant, probe   was
 		differ          bool // the members of the listing differ
 	}{
 		{
 			name: "400 userKey", handler: fail(http.StatusBadRequest, "invalid", "Type not supported: userKey"),
 			account: same(absent), groups: was{refused, unavailable}, groupsOf: was{refused, answered},
+			tenant: was{refused, unavailable}, probe: was{refused, unavailable},
 		},
 		{
 			name: "403", handler: fail(http.StatusForbidden, "forbidden", "no"),
 			account: same(refused), groups: same(refused), groupsOf: same(refused),
+			tenant: same(refused), probe: same(refused),
 		},
 		{
 			name: "403 rate limit", handler: fail(http.StatusForbidden, "userRateLimitExceeded", "no"),
 			account: was{refused, unavailable}, groups: was{refused, unavailable}, groupsOf: was{refused, unavailable},
+			tenant: was{refused, unavailable}, probe: was{refused, unavailable},
 		},
 		{
 			name: "429", handler: fail(http.StatusTooManyRequests, "rateLimitExceeded", "no"),
 			account: was{refused, unavailable}, groups: was{refused, unavailable}, groupsOf: was{refused, unavailable},
+			tenant: was{refused, unavailable}, probe: was{refused, unavailable},
 		},
 		{
 			name: "500", handler: fail(http.StatusInternalServerError, "backendError", "no"),
 			account: same(unavailable), groups: same(unavailable), groupsOf: same(unavailable),
+			tenant: same(unavailable), probe: same(unavailable),
 		},
 		{
 			name: "503", handler: fail(http.StatusServiceUnavailable, "backendError", "no"),
 			account: same(unavailable), groups: same(unavailable), groupsOf: same(unavailable),
+			tenant: same(unavailable), probe: same(unavailable),
 		},
 		{
 			name: "404 with no reason", handler: fail(http.StatusNotFound, "", ""),
 			account: was{absent, unavailable}, groups: was{refused, unavailable}, groupsOf: was{answered, unavailable},
+			tenant: was{refused, unavailable}, probe: was{refused, unavailable},
 		},
 		{
 			name: "a refused token", handler: member("USER"), token: true,
 			account: was{unavailable, refused}, groups: was{unavailable, refused}, groupsOf: was{unavailable, refused},
+			tenant: was{unavailable, refused}, probe: was{unavailable, refused},
 		},
 		{
 			name: "a later page fails", handler: laterPage(http.StatusServiceUnavailable, "backendError"),
 			account: same(answered), groups: same(unavailable), groupsOf: same(unavailable),
+			tenant: same(answered), probe: same(answered),
 		},
 		{
 			name: "a later page is gone", handler: laterPage(http.StatusNotFound, "notFound"),
 			account: same(answered), groups: was{refused, unavailable}, groupsOf: was{answered, unavailable},
+			tenant: same(answered), probe: same(answered),
 		},
 		{
 			name: "a member of no type", handler: member(""),
 			account: same(answered), groups: was{answered, unavailable}, groupsOf: was{},
+			tenant: same(answered), probe: same(answered),
 		},
 		{
 			name: "a member of an unknown type", handler: member("ROBOT"),
 			account: same(answered), groups: was{answered, unavailable}, groupsOf: was{},
+			tenant: same(answered), probe: same(answered),
 		},
 		{
 			name: "an external member", handler: member("EXTERNAL"),
 			account: same(answered), groups: same(answered), groupsOf: was{}, differ: true,
+			tenant: same(answered), probe: same(answered),
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -206,6 +226,15 @@ func TestTheNewReaderFailsAsTheOldOne(t *testing.T) {
 			}
 			if c.differ && (len(oldGroups) != 1 || len(oldGroups[0].Members) != 1 || len(groups) != 1 || len(groups[0].Members) != 0) {
 				t.Errorf("members: %+v then, %+v now", oldGroups, groups)
+			}
+
+			_, oldErr = old.tenant(ctx, admin)
+			_, err = now.Tenant(ctx)
+			if got := (was{outcome(oldReason(oldErr)), outcome(err)}); got != c.tenant {
+				t.Errorf("tenant: %+v, want %+v (%v)", got, c.tenant, err)
+			}
+			if got := (was{outcome(old.probe(ctx)), outcome(now.Probe(ctx))}); got != c.probe {
+				t.Errorf("probe: %+v, want %+v", got, c.probe)
 			}
 
 			if c.groupsOf == (was{}) {
