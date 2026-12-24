@@ -2,7 +2,13 @@
 
 ### Changed
 
-- **The Google directory is read through the `atoom.id/directory` library** instead of Google's generated client, through its directory port, called in process. Credentials, scopes and configuration are unchanged, and so are the groups and members of people. Differences: a member the directory types as `EXTERNAL` is no longer listed; a refused token request (a revoked consent, a grant that was taken away) is a refusal and not an unavailable directory; bulk reads retry throttling and server errors, and a read somebody waits for has a deadline of 10 seconds; a 404 counts as an absence only with the directory's own reason; a request the directory calls wrong in a list or a probe, and a listing with nobody in it, count as "could not ask".
+- **The Google directory is read through the `atoom.id/directory` library** instead of Google's generated client, through its directory port, called in process. Credentials, scopes and configuration are unchanged. Differences:
+  - **A member the directory types as `EXTERNAL` is no longer a member of its group.** `ResolveGroups` and the console no longer name it. A Slack channel or an Outline group that follows such a group stops adding that person, and where the reconciler removes people who have left the source (a `strict` private Slack channel, a managed Outline group), it now sees that person as gone. This includes a person of another connected Workspace if the directory types them so. The log says how many were left out per Workspace (`group memberships left out of the snapshot`), without addresses.
+  - A member of no type, or of one the reader does not know, fails the pass, and the last good snapshot stays.
+  - A refused token request (a revoked consent, a grant that was taken away) is a refusal and not an unavailable directory. Throttling (429, or 403 with a rate-limit reason) is "could not ask" and not a refusal.
+  - A 404 counts as an absence only with the directory's own reason. A request the directory calls wrong in a list or a probe, and a listing with nobody in it, count as "could not ask".
+  - Listings retry throttling and server errors. A read somebody waits for is tried once, within 10 seconds, and at most 40 of them per Workspace are in flight at once (there was no limit; Google documents 2400 queries a minute per user and project).
+  - An error names the HTTP status, the directory's code and a short cause (DNS, TLS, connection refused, timeout), and no longer the directory's message.
 
 ### Added
 

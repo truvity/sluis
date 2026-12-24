@@ -36,13 +36,21 @@ import (
 var Scopes = append(workspace.Scopes(), workspace.ScopeDomains)
 
 // liveTimeout bounds a read somebody is waiting for: one account, its
-// groups, a probe or the tenant.
+// groups, a probe or the tenant. It covers the whole read, the wait for a
+// free request included.
 const liveTimeout = 10 * time.Second
 
 // liveLimits ask once. A sign-in waits on a live read and falls back to
 // the snapshot, and the probe has retries of its own, so a second round
 // of them underneath would only add waiting.
-var liveLimits = directory.Limits{Attempts: 1}
+//
+// Concurrency is how many live requests of one Workspace are in flight at
+// once; the rest wait, inside their own deadline. Google documents 2400
+// Directory API queries a minute per user and project, which 40 requests
+// of a second each reach exactly, and a concurrent-requests limit per
+// account without a number, past which it answers 403 or 429.
+// https://developers.google.com/workspace/admin/directory/v1/limits
+var liveLimits = directory.Limits{Attempts: 1, Concurrency: 40}
 
 // Backend reads one Google Workspace.
 type Backend struct {
@@ -51,6 +59,8 @@ type Backend struct {
 	bulk, live *workspace.Directory
 	admin      string
 	cred       backend.Credential
+	// timeout is liveTimeout; only tests shorten it.
+	timeout time.Duration
 }
 
 var _ backend.Backend = (*Backend)(nil)
@@ -146,7 +156,7 @@ func open(tokens directory.TokenSource, admin string, cred backend.Credential, a
 	if err != nil {
 		return nil, fmt.Errorf("google: open the directory: %w", err)
 	}
-	return &Backend{bulk: bulk, live: live, admin: admin, cred: cred}, nil
+	return &Backend{bulk: bulk, live: live, admin: admin, cred: cred, timeout: liveTimeout}, nil
 }
 
 // Credential implements [backend.Portable]: what a store writes down so
@@ -195,7 +205,7 @@ func (b *Backend) Probe(ctx context.Context) error {
 }
 
 func (b *Backend) tenant(ctx context.Context) (tenant *v1.GetTenantResponse, err error) {
-	err = bounded(ctx, func(ctx context.Context) error {
+	err = b.bounded(ctx, func(ctx context.Context) error {
 		port, stop := serve(b.live)
 		defer stop()
 		response, err := port.GetTenant(ctx, connect.NewRequest(&v1.GetTenantRequest{}))
@@ -230,7 +240,14 @@ func (b *Backend) Accounts(ctx context.Context) ([]backend.Account, error) {
 //
 // Only accounts with an address are members. A nested group is not: the
 // hub's model is flat addresses, and passing a group's address up would
-// let the resolver above expand it and grant access nobody has today.
+// let the resolver above expand it and grant access nobody has today. Nor
+// is a member the directory types as external, or an account it lists
+// with no address: both are counted ([backend.NoteOmissions]). A member of
+// no known type fails the read, in the library's driver.
+//
+// A group or an account without an id or an address fails the read too,
+// rather than being skipped: a list that is short takes access away with
+// nothing having changed, and the last good snapshot takes none.
 func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
 	port, stop := serve(b.bulk)
 	defer stop()
@@ -239,15 +256,24 @@ func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
 		return nil, fmt.Errorf("google: list the groups: %w", reason(err))
 	}
 	out := make([]backend.Group, len(groups))
+	var omitted backend.Omissions
 	for i, group := range groups {
 		var members []string
 		for _, m := range group.GetMembers() {
-			if m.GetKind() == v1.MemberKind_MEMBER_KIND_ACCOUNT && m.GetAddress() != "" {
+			switch kind := m.GetKind(); {
+			case kind == v1.MemberKind_MEMBER_KIND_OTHER:
+				omitted.External++
+			case kind == v1.MemberKind_MEMBER_KIND_ACCOUNT && m.GetAddress() == "":
+				omitted.WithoutAddress++
+			case kind == v1.MemberKind_MEMBER_KIND_ACCOUNT:
 				members = append(members, m.GetAddress())
+			case kind != v1.MemberKind_MEMBER_KIND_GROUP && kind != v1.MemberKind_MEMBER_KIND_EVERYONE:
+				return nil, fmt.Errorf("%w: google: list the groups: a member of a kind this hub does not know", backend.ErrUnavailable)
 			}
 		}
 		out[i] = backend.Group{Email: group.GetAddress(), Members: members}
 	}
+	backend.NoteOmissions(ctx, omitted)
 	return out, nil
 }
 
@@ -256,7 +282,7 @@ func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
 // else is an error, from which nothing may be concluded.
 func (b *Backend) Account(ctx context.Context, email string) (backend.Account, bool, error) {
 	var found *v1.Account
-	err := bounded(ctx, func(ctx context.Context) error {
+	err := b.bounded(ctx, func(ctx context.Context) error {
 		port, stop := serve(b.live)
 		defer stop()
 		response, err := port.GetAccount(ctx, connect.NewRequest(&v1.GetAccountRequest{Account: byAddress(email)}))
@@ -278,7 +304,7 @@ func (b *Backend) Account(ctx context.Context, email string) (backend.Account, b
 // address the tenant does not have is in no group here.
 func (b *Backend) GroupsOf(ctx context.Context, email string) ([]string, error) {
 	var groups []*v1.Group
-	err := bounded(ctx, func(ctx context.Context) error {
+	err := b.bounded(ctx, func(ctx context.Context) error {
 		port, stop := serve(b.live)
 		defer stop()
 		response, err := port.ListGroupsOf(ctx, connect.NewRequest(&v1.ListGroupsOfRequest{Account: byAddress(email)}))
@@ -353,11 +379,14 @@ func account(a *v1.Account) backend.Account {
 // bounded gives a read somebody is waiting for its own deadline. When
 // that deadline passes and the caller's has not, the directory could not
 // be asked; a caller's own context error is left as it is.
-func bounded(ctx context.Context, read func(context.Context) error) error {
-	short, cancel := context.WithTimeout(ctx, liveTimeout)
+func (b *Backend) bounded(ctx context.Context, read func(context.Context) error) error {
+	short, cancel := context.WithTimeout(ctx, b.timeout)
 	defer cancel()
 	err := read(short)
-	if err != nil && ctx.Err() == nil && errors.Is(short.Err(), context.DeadlineExceeded) {
+	// The port's handler hears of the deadline from the request and may
+	// answer "deadline exceeded" before this side's own timer has fired.
+	expired := errors.Is(short.Err(), context.DeadlineExceeded) || connect.CodeOf(err) == connect.CodeDeadlineExceeded
+	if err != nil && ctx.Err() == nil && expired {
 		return fmt.Errorf("%w: %w", backend.ErrUnavailable, err)
 	}
 	return err

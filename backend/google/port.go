@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"atoom.id/common/call"
 	"atoom.id/directory"
@@ -28,6 +29,10 @@ const (
 	statusHeader = "Sluis-Provider-Status"
 	causeHeader  = "Sluis-Provider-Error-Bin"
 )
+
+// adminNotFound is the driver's own words for a configured account the
+// directory answers 404 for.
+const adminNotFound = "the configured account was not found"
 
 // serve puts a driver behind the port and returns its client and the
 // function that stops it. Each read has a server of its own, which costs
@@ -97,8 +102,15 @@ func reason(err error) error {
 	if !errors.As(err, &refusal) {
 		return err
 	}
-	if cause, decodeErr := connect.DecodeBinaryHeader(refusal.Meta().Get(causeHeader)); decodeErr == nil && len(cause) > 0 {
+	cause, decodeErr := connect.DecodeBinaryHeader(refusal.Meta().Get(causeHeader))
+	if decodeErr == nil && len(cause) > 0 {
 		err = fmt.Errorf("%w: %s", err, cause)
+	}
+	// The directory answered, and what it said is that the account this
+	// backend acts as is not there. That is a fault a person fixes, not a
+	// directory that could not be asked.
+	if strings.Contains(string(cause), adminNotFound) {
+		return fmt.Errorf("the admin account this key acts as was not found in the Workspace: %w", err)
 	}
 	if refusal.Code() == connect.CodeUnavailable {
 		return fmt.Errorf("%w: %w", backend.ErrUnavailable, err)

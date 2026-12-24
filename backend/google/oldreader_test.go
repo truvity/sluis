@@ -7,6 +7,7 @@ package google
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -61,7 +62,7 @@ func (o oldReader) groups(ctx context.Context) ([]backend.Group, error) {
 			return nil
 		})
 	if err != nil {
-		return nil, err
+		return nil, oldReason(err)
 	}
 	out := make([]backend.Group, len(groups))
 	for i, group := range groups {
@@ -76,7 +77,7 @@ func (o oldReader) groups(ctx context.Context) ([]backend.Group, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, oldReason(err)
 		}
 		out[i] = backend.Group{Email: strings.ToLower(group.Email), Members: members}
 	}
@@ -85,12 +86,11 @@ func (o oldReader) groups(ctx context.Context) ([]backend.Group, error) {
 
 func (o oldReader) account(ctx context.Context, email string) (backend.Account, bool, error) {
 	user, err := o.svc.Users.Get(strings.ToLower(email)).Projection("basic").Context(ctx).Do()
-	var api *googleapi.Error
 	switch {
-	case errors.As(err, &api) && api.Code == http.StatusNotFound:
+	case oldNotFound(err), oldNotAUser(err):
 		return backend.Account{Email: strings.ToLower(email)}, false, nil
 	case err != nil:
-		return backend.Account{}, false, err
+		return backend.Account{}, false, oldReason(err)
 	}
 	return oldAccount(user), true, nil
 }
@@ -104,11 +104,42 @@ func (o oldReader) groupsOf(ctx context.Context, email string) ([]string, error)
 			}
 			return nil
 		})
-	var api *googleapi.Error
-	if errors.As(err, &api) && api.Code == http.StatusNotFound {
+	if oldNotFound(err) {
 		return nil, nil
 	}
-	return out, err
+	if err != nil {
+		return nil, oldReason(err)
+	}
+	return out, nil
+}
+
+// The old reader's error mapping, as it was: a failure with no HTTP answer
+// (which a refused token was, coming out of the transport) and a 5xx are
+// "could not ask"; every other status is a refusal.
+
+func oldNotAUser(err error) bool {
+	var api *googleapi.Error
+	return errors.As(err, &api) && api.Code == http.StatusBadRequest &&
+		strings.Contains(api.Message, "Type not supported: userKey")
+}
+
+func oldNotFound(err error) bool {
+	var api *googleapi.Error
+	return errors.As(err, &api) && api.Code == http.StatusNotFound
+}
+
+func oldReason(err error) error {
+	var api *googleapi.Error
+	if !errors.As(err, &api) {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("%w: %w", backend.ErrUnavailable, err)
+		}
+		return err
+	}
+	if api.Code >= http.StatusInternalServerError {
+		return fmt.Errorf("%w: %d: %s", backend.ErrUnavailable, api.Code, api.Message)
+	}
+	return fmt.Errorf("%d: %s", api.Code, api.Message)
 }
 
 func (o oldReader) tenant(ctx context.Context, admin string) (backend.Tenant, error) {

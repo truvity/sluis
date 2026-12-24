@@ -1012,9 +1012,16 @@ func (h *Hub) Refresh(ctx context.Context, workspaceID string) (time.Time, error
 		if err != nil {
 			return time.Time{}, fmt.Errorf("read accounts: %w", err)
 		}
-		groups, err := b.Groups(ctx)
+		listing, omitted := backend.CountOmissions(ctx)
+		groups, err := b.Groups(listing)
 		if err != nil {
 			return time.Time{}, fmt.Errorf("read groups: %w", err)
+		}
+		// A membership the reader leaves out takes access away, so it is
+		// said, by number and never by address.
+		if omitted.External > 0 || omitted.WithoutAddress > 0 {
+			h.log.InfoContext(ctx, "group memberships left out of the snapshot", logattr.SafeString("workspace", workspaceID),
+				slog.Int("external", omitted.External), slog.Int("without_address", omitted.WithoutAddress))
 		}
 		// Every group the directory held, before narrowing: it is what an
 		// operator picks from when choosing which to sync, and a picker

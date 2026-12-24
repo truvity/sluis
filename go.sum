@@ -1,11 +1,11 @@
 atoom.id/common v0.25.0 h1:lpLafldfatYylv7sKbZoVpLU9wLeR1OdHH5Xm8AdrsY=
 atoom.id/common v0.25.0/go.mod h1:g4LK48BK3Q064YRARd/vP0qdzuokLIq7svcb6wWsx20=
-atoom.id/directory v0.0.0-20261224194035-74405d86390c h1:2jeXLSahbQVhDNOk8IzjdQHg9EnQeQSHuF3TmyuKejk=
-atoom.id/directory v0.0.0-20261224194035-74405d86390c/go.mod h1:VUqkxdGNPT6qWc5xN/CgYiOv73kiSYqHfS0KqBX/DFE=
-atoom.id/directory/conformance v0.0.0-20261224194035-74405d86390c h1:zTbb5fDiwnh05mZ2k8WL6xKyTkURojc7gqJI0NoLGwc=
-atoom.id/directory/conformance v0.0.0-20261224194035-74405d86390c/go.mod h1:I7byYuLedMqzy9FYAJKYpPKEM4R4JgMIpeI67GPKEH4=
-atoom.id/directory/google v0.0.0-20261224194035-74405d86390c h1:/dD8d+hHv5bZcYhc+zeLz6cRLmelIf8Iuejca19r9F0=
-atoom.id/directory/google v0.0.0-20261224194035-74405d86390c/go.mod h1:SXbnQFWkdRaBhl+aIzc8erNskxY2Wutq0wlKVtl/V6A=
+atoom.id/directory v0.0.0-20261224203539-39411a2d4681 h1:6J/ehT4lN0jYsRklPF1FrkiLsZsBAZ5K4fTYk9jTfmE=
+atoom.id/directory v0.0.0-20261224203539-39411a2d4681/go.mod h1:VUqkxdGNPT6qWc5xN/CgYiOv73kiSYqHfS0KqBX/DFE=
+atoom.id/directory/conformance v0.0.0-20261224203539-39411a2d4681 h1:a2YAeKOdQWmahmIrkIeM1UPRLBGLyuapR6BvJZlc1dk=
+atoom.id/directory/conformance v0.0.0-20261224203539-39411a2d4681/go.mod h1:I7byYuLedMqzy9FYAJKYpPKEM4R4JgMIpeI67GPKEH4=
+atoom.id/directory/google v0.0.0-20261224203539-39411a2d4681 h1:x/t93rJdwut6eH2Hc2ETMyowa3ZIzkJ+DRHjes8m5vs=
+atoom.id/directory/google v0.0.0-20261224203539-39411a2d4681/go.mod h1:SXbnQFWkdRaBhl+aIzc8erNskxY2Wutq0wlKVtl/V6A=
 atoom.id/socket v0.25.0 h1:C0M7qUQVcl1casZSa+b04+47tcqwiFZ4/llTxLF0p/Q=
 atoom.id/socket v0.25.0/go.mod h1:A92/s8XzoHr4Y0S/VtF7ihopB2oVMcH9f6N4p8piGK4=
 c2sp.org/CCTV/age v0.0.0-20260829155415-4448f2097b2d h1:Blprhc2SbChNZtWcU+BLTM4YdoqYAS9V7cJgOwJKyAs=
