@@ -5,8 +5,11 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
+	atoom.id/common v0.25.0
 	atoom.id/directory v0.0.0
-	atoom.id/directory/google v0.0.0-20261224180507-16f3367cbfcc
+	atoom.id/directory/google v0.0.0-20261224194035-74405d86390c
+	atoom.id/socket v0.25.0
+	connectrpc.com/connect v1.21.1
 	connectrpc.com/connect/v2 v2.0.1
 	connectrpc.com/otelconnect v0.12.0
 	filippo.io/age v1.3.2
@@ -58,7 +61,6 @@ require (
 	cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.0 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	connectrpc.com/connect v1.21.1 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.22 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.3 // indirect
@@ -146,8 +148,11 @@ require (
 replace github.com/truvity/sluis/storage => ./storage
 
 // Temporary, until the directory library is released: its Google driver
-// requires it as v0.0.0, which this points at the commit under review.
-replace atoom.id/directory v0.0.0 => atoom.id/directory v0.0.0-20261224180507-16f3367cbfcc
+// requires it, and in its tests its conformance kit, as v0.0.0, which these
+// point at the commit under review.
+replace atoom.id/directory v0.0.0 => atoom.id/directory v0.0.0-20261224194035-74405d86390c
+
+replace atoom.id/directory/conformance v0.0.0 => atoom.id/directory/conformance v0.0.0-20261224194035-74405d86390c
 
 // The audit SDK is developed beside this module and released with it. Until
 // audit/sdk/vX is tagged the require above is a placeholder that this replace

@@ -28,9 +28,13 @@ import (
 const admin = "ada@example.com"
 
 // fixture is the library's: eng holds two people and the group ops, which
-// holds a third. A member standing for the whole company is added.
+// holds two. A member standing for the whole company is added, and the
+// members the directory types as neither a person nor a group are left out:
+// they are the one difference between the readers, shown on its own below.
 func fixture() directorytest.Fixture {
 	f := directorytest.NewFixture()
+	f.Members[directorytest.Mixed] = slices.DeleteFunc(f.Members[directorytest.Mixed],
+		func(m directory.Member) bool { return m.Kind == directory.KindOther })
 	f.Members[directorytest.Eng] = append(f.Members[directorytest.Eng],
 		directory.Member{Kind: directory.KindEveryone, ID: "C0example"})
 	return f
@@ -239,14 +243,15 @@ func TestAGroupThatDisappearsFailsTheSnapshot(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/groups"):
 			_, _ = io.WriteString(w, `{"kind":"admin#directory#groups","groups":[`+
 				`{"id":"1","email":"a@example.com"},{"id":"2","email":"gone@example.com"}]}`)
-		case strings.Contains(r.URL.Path, "gone@"):
+		case strings.HasSuffix(r.URL.Path, "/groups/2/members"):
 			googletest.Error(w, http.StatusNotFound, "notFound", "Resource Not Found: groupKey")
 		default:
 			_, _ = io.WriteString(w, `{"kind":"admin#directory#members"}`)
 		}
 	})
 	groups, err := b.Groups(context.Background())
-	if groups != nil || !errors.Is(err, directory.ErrNoSuchGroup) || errors.Is(err, backend.ErrUnavailable) {
+	// The port says the directory gave no full answer: a group that went away is not an absence of anything asked about.
+	if groups != nil || !errors.Is(err, backend.ErrUnavailable) || directory.IsAbsent(err) {
 		t.Fatal(groups, err)
 	}
 }
@@ -278,9 +283,9 @@ func TestErrorsAreMarkedAndExplained(t *testing.T) {
 	}{
 		{http.StatusUnauthorized, "authError", false, "client id"},
 		{http.StatusForbidden, "forbidden", false, "privileges"},
-		{http.StatusForbidden, "userRateLimitExceeded", true, ""},
+		{http.StatusForbidden, "userRateLimitExceeded", true, "userRateLimitExceeded"},
 		{http.StatusTooManyRequests, "rateLimitExceeded", true, ""},
-		{http.StatusServiceUnavailable, "backendError", true, ""},
+		{http.StatusServiceUnavailable, "backendError", true, "backendError"},
 		{http.StatusNotFound, "", true, ""},
 		{http.StatusBadRequest, "invalid", false, ""},
 	} {
@@ -288,14 +293,35 @@ func TestErrorsAreMarkedAndExplained(t *testing.T) {
 			w.Header().Set("Retry-After", "0")
 			googletest.Error(w, c.status, c.reason, "no")
 		})
-		for name, err := range map[string]error{
-			"probe":   b.Probe(context.Background()),
-			"account": second(b.Account(context.Background(), admin)),
-		} {
-			if err == nil || errors.Is(err, backend.ErrUnavailable) != c.unavailable || !strings.Contains(err.Error(), c.says) {
+		probe := b.Probe(context.Background())
+		account := second(b.Account(context.Background(), admin))
+		for name, err := range map[string]error{"probe": probe, "account": account} {
+			// The probe names nothing, so a request the provider calls
+			// wrong there is a directory that could not be asked.
+			unavailable := c.unavailable || (name == "probe" && c.status == http.StatusBadRequest)
+			if err == nil || errors.Is(err, backend.ErrUnavailable) != unavailable || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("%d %s, %s: %v", c.status, c.reason, name, err)
 			}
 		}
+	}
+}
+
+// A refused token request says which refusal it was, and is nothing to retry.
+func TestARefusedTokenSaysWhy(t *testing.T) {
+	t.Parallel()
+	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+	}))
+	t.Cleanup(token.Close)
+	server := googletest.New(t, fixture())
+	b, err := openRefresh(OAuthClient{ID: "client", Secret: "secret"}, "refresh", admin, endpoints{api: server.URL, token: token.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = b.Probe(context.Background())
+	if err == nil || errors.Is(err, backend.ErrUnavailable) || !strings.Contains(err.Error(), "invalid_grant") {
+		t.Fatal(err)
 	}
 }
 

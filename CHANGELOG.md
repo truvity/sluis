@@ -2,7 +2,7 @@
 
 ### Changed
 
-- **The Google directory is read through the `atoom.id/directory` library** instead of Google's generated client. Credentials, scopes and configuration are unchanged, and so are the groups and members of people. Differences: a member the directory types as `EXTERNAL` is no longer listed; a refused token request (a revoked consent, a grant that was taken away) is a refusal and not an unavailable directory; bulk reads retry throttling and server errors, and a read somebody waits for has a deadline of 10 seconds; a 404 counts as an absence only with the directory's own reason.
+- **The Google directory is read through the `atoom.id/directory` library** instead of Google's generated client, through its directory port, called in process. Credentials, scopes and configuration are unchanged, and so are the groups and members of people. Differences: a member the directory types as `EXTERNAL` is no longer listed; a refused token request (a revoked consent, a grant that was taken away) is a refusal and not an unavailable directory; bulk reads retry throttling and server errors, and a read somebody waits for has a deadline of 10 seconds; a 404 counts as an absence only with the directory's own reason; a request the directory calls wrong in a list or a probe, and a listing with nobody in it, count as "could not ask".
 
 ### Added
 

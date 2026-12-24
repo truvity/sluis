@@ -17,8 +17,9 @@ import (
 	"time"
 
 	"atoom.id/directory"
+	v1 "atoom.id/directory/gen/atoom/directory/v1alpha1"
 	workspace "atoom.id/directory/google"
-	"golang.org/x/sync/errgroup"
+	"connectrpc.com/connect"
 
 	"github.com/truvity/sluis/backend"
 )
@@ -33,11 +34,6 @@ import (
 // is not a code change, it is asking every administrator who has already
 // consented to consent again.
 var Scopes = append(workspace.Scopes(), workspace.ScopeDomains)
-
-// memberReaders is how many group-membership reads may be in flight at
-// once. See [Backend.Groups] for why it is bounded rather than one per
-// group.
-const memberReaders = 8
 
 // liveTimeout bounds a read somebody is waiting for: one account, its
 // groups, a probe or the tenant.
@@ -140,11 +136,13 @@ func openRefresh(client OAuthClient, refreshToken, admin string, at endpoints) (
 }
 
 func open(tokens directory.TokenSource, admin string, cred backend.Credential, at endpoints) (*Backend, error) {
-	bulk, err := workspace.New(workspace.Options{Tokens: tokens, BaseURL: at.api})
+	options := workspace.Options{Tokens: tokens, BaseURL: at.api, Account: admin, Domains: true}
+	bulk, err := workspace.New(options)
 	if err != nil {
 		return nil, fmt.Errorf("google: open the directory: %w", err)
 	}
-	live, err := workspace.New(workspace.Options{Tokens: tokens, BaseURL: at.api, Limits: liveLimits})
+	options.Limits = liveLimits
+	live, err := workspace.New(options)
 	if err != nil {
 		return nil, fmt.Errorf("google: open the directory: %w", err)
 	}
@@ -177,134 +175,133 @@ func (b *Backend) Tenant(ctx context.Context) (backend.Tenant, error) {
 	if b.admin == "" {
 		return backend.Tenant{}, errors.New("google: no admin to read the customer id from")
 	}
-	var tenant workspace.Tenant
-	err := bounded(ctx, func(ctx context.Context) (err error) {
-		tenant, err = b.live.Tenant(ctx, b.admin)
-		return err
-	})
+	tenant, err := b.tenant(ctx)
 	if err != nil {
 		return backend.Tenant{}, fmt.Errorf("google: read the tenant: %w", reason(err))
 	}
-	return backend.Tenant{ID: tenant.ID, Domains: tenant.Domains}, nil
+	return backend.Tenant{ID: tenant.GetId(), Domains: tenant.GetDomains()}, nil
 }
 
 // Probe implements [backend.Backend]: exercise the credential now.
 //
-// One page of one user is enough and is deliberately the cheapest call
-// that proves the whole chain: the key parses, the impersonation is
-// granted, the scopes are present and the tenant answers.
+// Reading the tenant is the port's way of it, and proves the whole chain:
+// the key parses, the impersonation is granted, the scopes are present and
+// the tenant answers.
 func (b *Backend) Probe(ctx context.Context) error {
-	if err := bounded(ctx, b.live.Probe); err != nil {
+	if _, err := b.tenant(ctx); err != nil {
 		return fmt.Errorf("google: probe: %w", reason(err))
 	}
 	return nil
 }
 
+func (b *Backend) tenant(ctx context.Context) (tenant *v1.GetTenantResponse, err error) {
+	err = bounded(ctx, func(ctx context.Context) error {
+		port, stop := serve(b.live)
+		defer stop()
+		response, err := port.GetTenant(ctx, connect.NewRequest(&v1.GetTenantRequest{}))
+		if err == nil {
+			tenant = response.Msg
+		}
+		return err
+	})
+	return tenant, err
+}
+
 // Accounts implements [backend.Backend]: every account in the tenant. A
-// partial list is worse than none, and the driver never returns one.
+// partial list is worse than none, and a stream that does not end cleanly
+// gives none.
 func (b *Backend) Accounts(ctx context.Context) ([]backend.Account, error) {
-	people, err := b.bulk.People(ctx)
+	port, stop := serve(b.bulk)
+	defer stop()
+	accounts, err := directory.ReadAccounts(ctx, port)
 	if err != nil {
 		return nil, fmt.Errorf("google: list the accounts: %w", reason(err))
 	}
 	var out []backend.Account
-	for _, p := range people {
-		out = append(out, account(p))
+	for _, a := range accounts {
+		out = append(out, account(a))
 	}
 	return out, nil
 }
 
-// Groups implements [backend.Backend]: every group with its members.
+// Groups implements [backend.Backend]: every group with its members, all
+// of it or an error. A snapshot short of one group would drop people out
+// of their access without anything having changed.
+//
+// Only accounts with an address are members. A nested group is not: the
+// hub's model is flat addresses, and passing a group's address up would
+// let the resolver above expand it and grant access nobody has today.
 func (b *Backend) Groups(ctx context.Context) ([]backend.Group, error) {
-	groups, err := b.bulk.Groups(ctx)
+	port, stop := serve(b.bulk)
+	defer stop()
+	groups, err := directory.ReadGroups(ctx, port)
 	if err != nil {
 		return nil, fmt.Errorf("google: list the groups: %w", reason(err))
 	}
-
-	// One round trip per group, overlapped and bounded: the Admin SDK's
-	// quota is per tenant, not per reader.
-	//
-	// The pass stays atomic: the first failure cancels the rest and the
-	// whole read fails, because a snapshot short of one group would drop
-	// people out of their access without anything having changed. A group
-	// that is gone by the time its members are read fails the pass too.
-	// Positions are assigned before the reads start, so the result is in
-	// the directory's order however the reads finish.
 	out := make([]backend.Group, len(groups))
-	readers, rctx := errgroup.WithContext(ctx)
-	readers.SetLimit(memberReaders)
 	for i, group := range groups {
-		readers.Go(func() error {
-			members, err := b.membersOf(rctx, group.Email)
-			if err != nil {
-				return err
+		var members []string
+		for _, m := range group.GetMembers() {
+			if m.GetKind() == v1.MemberKind_MEMBER_KIND_ACCOUNT && m.GetAddress() != "" {
+				members = append(members, m.GetAddress())
 			}
-			out[i] = backend.Group{Email: group.Email, Members: members}
-			return nil
-		})
-	}
-	if err = readers.Wait(); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// membersOf reads one group's flat membership.
-//
-// Only people with an address are members. A nested group is not: the
-// hub's model is flat addresses, and passing a group's address up would
-// let the resolver above expand it and grant access nobody has today.
-func (b *Backend) membersOf(ctx context.Context, groupEmail string) ([]string, error) {
-	members, err := b.bulk.Members(ctx, groupEmail)
-	if err != nil {
-		return nil, fmt.Errorf("google: list the members of %s: %w", groupEmail, reason(err))
-	}
-	var out []string
-	for _, m := range members {
-		if m.Kind == directory.KindPerson && m.Email != "" {
-			out = append(out, m.Email)
 		}
+		out[i] = backend.Group{Email: group.GetAddress(), Members: members}
 	}
 	return out, nil
 }
 
-// Account implements [backend.Backend]. A not-found is authoritative and
-// is reported as found=false with no error; anything else is an error,
-// from which nothing may be concluded.
+// Account implements [backend.Backend]. A refusal that says absent is
+// authoritative and is reported as found=false with no error; anything
+// else is an error, from which nothing may be concluded.
 func (b *Backend) Account(ctx context.Context, email string) (backend.Account, bool, error) {
-	var person directory.Person
-	err := bounded(ctx, func(ctx context.Context) (err error) {
-		person, err = b.live.Person(ctx, strings.ToLower(email))
+	var found *v1.Account
+	err := bounded(ctx, func(ctx context.Context) error {
+		port, stop := serve(b.live)
+		defer stop()
+		response, err := port.GetAccount(ctx, connect.NewRequest(&v1.GetAccountRequest{Account: byAddress(email)}))
+		if err == nil {
+			found = response.Msg.GetAccount()
+		}
 		return err
 	})
 	switch {
-	case errors.Is(err, directory.ErrNoSuchPerson):
+	case directory.IsAbsent(err):
 		return backend.Account{Email: strings.ToLower(email)}, false, nil
 	case err != nil:
 		return backend.Account{}, false, fmt.Errorf("google: read %s: %w", email, reason(err))
 	}
-	return account(person), true, nil
+	return account(found), true, nil
 }
 
 // GroupsOf implements [backend.Backend]: the groups one account is in. An
 // address the tenant does not have is in no group here.
 func (b *Backend) GroupsOf(ctx context.Context, email string) ([]string, error) {
-	var groups []directory.Group
-	err := bounded(ctx, func(ctx context.Context) (err error) {
-		groups, err = b.live.GroupsOf(ctx, strings.ToLower(email))
+	var groups []*v1.Group
+	err := bounded(ctx, func(ctx context.Context) error {
+		port, stop := serve(b.live)
+		defer stop()
+		response, err := port.ListGroupsOf(ctx, connect.NewRequest(&v1.ListGroupsOfRequest{Account: byAddress(email)}))
+		if err == nil {
+			groups = response.Msg.GetGroups()
+		}
 		return err
 	})
 	switch {
-	case errors.Is(err, directory.ErrNoSuchPerson):
+	case directory.IsAbsent(err):
 		return nil, nil
 	case err != nil:
 		return nil, fmt.Errorf("google: list the groups of %s: %w", email, reason(err))
 	}
 	var out []string
 	for _, g := range groups {
-		out = append(out, g.Email)
+		out = append(out, g.GetAddress())
 	}
 	return out, nil
+}
+
+func byAddress(email string) *v1.Ref {
+	return &v1.Ref{By: &v1.Ref_Address{Address: strings.ToLower(email)}}
 }
 
 // Revoke implements [backend.Backend].
@@ -340,16 +337,16 @@ func (b *Backend) Revoke(ctx context.Context) error {
 	return nil
 }
 
-// account maps one person of the directory. A suspended or archived
-// account is not live.
-func account(p directory.Person) backend.Account {
+// account maps one account of the port. Only an active one is live: a
+// suspended or archived one is not.
+func account(a *v1.Account) backend.Account {
 	return backend.Account{
-		ID:         p.ID,
-		Email:      p.Email,
-		Live:       !p.Suspended,
-		GivenName:  p.GivenName,
-		FamilyName: p.FamilyName,
-		Aliases:    p.Aliases,
+		ID:         a.GetId(),
+		Email:      a.GetAddress(),
+		Live:       a.GetState() == v1.AccountState_ACCOUNT_STATE_ACTIVE,
+		GivenName:  a.GetGivenName(),
+		FamilyName: a.GetFamilyName(),
+		Aliases:    a.GetAliases(),
 	}
 }
 
@@ -364,28 +361,4 @@ func bounded(ctx context.Context, read func(context.Context) error) error {
 		return fmt.Errorf("%w: %w", backend.ErrUnavailable, err)
 	}
 	return err
-}
-
-// reason marks what a retry may help with and says what a human can act
-// on. The kinds are looked at before anything else: a request that timed
-// out carries a context error inside and is still a directory that did
-// not answer.
-func reason(err error) error {
-	if errors.Is(err, directory.ErrRateLimited) || errors.Is(err, directory.ErrUnavailable) {
-		return fmt.Errorf("%w: %w", backend.ErrUnavailable, err)
-	}
-	var refused *directory.Error
-	if !errors.As(err, &refused) {
-		return err
-	}
-	switch refused.Status {
-	case http.StatusUnauthorized:
-		return fmt.Errorf("unauthorized (401): the Workspace has not granted this key's client id the directory scopes, "+
-			"or the impersonated admin does not exist in this tenant: %w", err)
-	case http.StatusForbidden:
-		return fmt.Errorf("forbidden (403): the impersonated admin lacks the Admin console privileges to read "+
-			"users and groups, or the Admin SDK API is not enabled: %w", err)
-	default:
-		return err
-	}
 }
