@@ -209,6 +209,26 @@ func TestAnExternalMemberIsDropped(t *testing.T) {
 	}
 }
 
+// A group inside a group gives no access: the adapter drops a member of type
+// GROUP, address and all. Passing it up would let the hub's resolver expand
+// it, so whatever reader lies underneath must keep this.
+func TestAMemberThatIsAGroupIsDropped(t *testing.T) {
+	t.Parallel()
+	b := served(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/members") {
+			_, _ = io.WriteString(w, `{"kind":"admin#directory#members","members":[`+
+				`{"id":"1","email":"ada@example.com","type":"USER"},{"id":"g2","email":"inner@example.com","type":"GROUP"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"kind":"admin#directory#groups","groups":[{"id":"g1","email":"outer@example.com"}]}`)
+	})
+	groups, err := b.Groups(context.Background())
+	want := []backend.Group{{Email: "outer@example.com", Members: []string{admin}}}
+	if err != nil || !reflect.DeepEqual(groups, want) {
+		t.Fatal(groups, err)
+	}
+}
+
 // A group that is gone by the time its members are read fails the whole
 // pass, and so does any other failing group: a snapshot short of one group
 // would take access away.

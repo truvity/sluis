@@ -65,11 +65,11 @@ exchange_limits:               # per identity, the only clients its proof may be
     clients: [aws:1111:power]
 ```
 
-`memberships` is refused as unknown. Name a directory group in a group's `members`.
+`memberships` is refused as unknown. `members` names directory groups: direct members only, nested groups give nothing.
 
 ## Layers
 
-The policy is one file or a directory of `*.yaml` files, each `version: 1`. `sluisctl policy render` merges them ([rendering](policy-document.md#rendering)). Validation runs once on the result ([policy-validation.md](policy-validation.md)).
+One file or a directory of `*.yaml` files, each `version: 1`. `sluisctl policy render` merges them ([rendering](policy-document.md#rendering)). Validated once, merged ([policy-validation.md](policy-validation.md)).
 
 | Table | Merge across files |
 |---|---|
