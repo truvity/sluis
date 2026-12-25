@@ -6,6 +6,10 @@ sluis is an OpenID Connect issuer for workforce access. It signs people in again
 [![Release](https://img.shields.io/github/v/release/truvity/sluis?include_prereleases)](https://github.com/truvity/sluis/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+| The next sluis |
+|---|
+| This repository holds sluis v1. The next sluis is a new implementation with a home of its own: [sluis.id](https://sluis.id/) has its documentation and leads to its source code and releases. Its versions start again at 0.1.0; the first alpha is out, to try and not for production. Report problems with v1 here. |
+
 | The name |
 |---|
 | *sluis* is Dutch for a sluice or canal lock (plural *sluizen*). Pronounced /slœy̯s/, roughly "slouse", with the Dutch *ui* sound of *huis*. [Hear it](https://commons.wikimedia.org/wiki/File:Nl-sluis.ogg) · [Wiktionary](https://en.wiktionary.org/wiki/sluis) |
