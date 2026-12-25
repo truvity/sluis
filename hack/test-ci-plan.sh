@@ -9,16 +9,18 @@ cd "$(dirname "$0")/.."
 fail=0
 plan() { CI_PLAN_FILES="$1" EVENT=pull_request GITHUB_OUTPUT=/dev/stdout hack/ci-plan.sh; }
 
+# The plan is read whole before grep looks at it: grep -q leaves at the first match, and a plan still writing would then
+# fail the pipe (pipefail) on a busy machine.
 # has|hasnt <paths> <group>: the groups line must (not) name the group
 has() {
-  if plan "$1" | grep -q "^groups=.*\"$2\""; then :; else echo "FAIL: [$1] does not plan $2" >&2; fail=1; fi
+  if grep -q "^groups=.*\"$2\"" <<<"$(plan "$1")"; then :; else echo "FAIL: [$1] does not plan $2" >&2; fail=1; fi
 }
 hasnt() {
-  if plan "$1" | grep -q "^groups=.*\"$2\""; then echo "FAIL: [$1] plans $2" >&2; fail=1; fi
+  if grep -q "^groups=.*\"$2\"" <<<"$(plan "$1")"; then echo "FAIL: [$1] plans $2" >&2; fail=1; fi
 }
 # services <paths> <script>: the services job runs it
 services() {
-  if plan "$1" | grep -q "^services=.*$2"; then :; else echo "FAIL: [$1] does not run $2" >&2; fail=1; fi
+  if grep -q "^services=.*$2" <<<"$(plan "$1")"; then :; else echo "FAIL: [$1] does not run $2" >&2; fail=1; fi
 }
 
 has 'deploy/pulumi/lambda.go' go-lint
@@ -39,7 +41,7 @@ has 'audit/server/x.go' audit
 services 'storage/kv.go' hack/storage-conformance.sh
 services 'audit/server/x.go' hack/audit-service-tests.sh
 if [ -n "$(plan 'docs/index.md' | sed -n 's/^services=//p')" ]; then echo "FAIL: a docs change runs the services job" >&2; fail=1; fi
-if ! plan 'audit/server/x.go' | grep -q '^audit=true'; then echo "FAIL: audit change does not plan e2e" >&2; fail=1; fi
+if ! grep -q '^audit=true' <<<"$(plan 'audit/server/x.go')"; then echo "FAIL: audit change does not plan e2e" >&2; fail=1; fi
 
 # The groups hold the recipes this table is about: `lint` and the nested
 # modules' tests in go-lint, `audit-lint` in audit.
