@@ -92,6 +92,15 @@ func DomainsProto(domains []hub.DomainStanding) []*directoryrosterv1.WorkspaceDo
 	return out
 }
 
+// healthText is what the contract's health says: why the probe failed, or,
+// beside a probe that passed, that the last read of the directory failed.
+func healthText(h hub.Health) string {
+	if h.OK && h.ReadError != "" {
+		return "the last read of the directory failed: " + h.ReadError
+	}
+	return h.Error
+}
+
 // WorkspaceProto is a connected workspace as the contract tells it.
 func WorkspaceProto(v *hub.WorkspaceView) *directoryrosterv1.Workspace {
 	ws := v.Workspace
@@ -106,7 +115,7 @@ func WorkspaceProto(v *hub.WorkspaceView) *directoryrosterv1.Workspace {
 		Health: &directoryrosterv1.Health{
 			ProbedAt: Stamp(ws.Health.ProbedAt),
 			Ok:       ws.Health.OK,
-			Error:    ws.Health.Error,
+			Error:    healthText(ws.Health),
 		},
 		SnapshotAt:       Stamp(v.SnapshotAt),
 		Declared:         ws.Declared,

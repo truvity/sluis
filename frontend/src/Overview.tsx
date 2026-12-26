@@ -23,6 +23,9 @@ export function Overview({ me, operator }: { me?: Me; operator: boolean }) {
   const clients = policy.value?.clients ?? [];
 
   const failing = list.filter((w) => !w.health?.ok);
+  // The probe passed and the last read did not: everything still looks
+  // served, and the snapshot is only getting older.
+  const unread = list.filter((w) => w.health?.ok && w.health.error);
   // Only a SERVED domain has a standing. One this hub was told not to
   // read is not a degraded answer, it is no answer — and counting those
   // as problems is what put "0/7 served, 7 on hold" on this page while
@@ -43,7 +46,7 @@ export function Overview({ me, operator }: { me?: Me; operator: boolean }) {
     .filter(Boolean)
     .sort((a, b) => (a && b ? a.getTime() - b.getTime() : 0))[0];
 
-  const clean = failing.length + contested.length + provisional.length === 0 && list.length > 0;
+  const clean = failing.length + unread.length + contested.length + provisional.length === 0 && list.length > 0;
 
   // A directory connected moments ago has no snapshot yet, and its first
   // read lands seconds later. Without this the counts on the page that
@@ -119,6 +122,11 @@ export function Overview({ me, operator }: { me?: Me; operator: boolean }) {
             {failing.map((w) => (
               <Row key={w.id} severity="error" title={`${w.id} is not answering`}>
                 {w.health?.error || "the last probe failed"}. Its domains are provisional until it recovers. <Ref to={paths.directory(w.id)}>Open it</Ref>.
+              </Row>
+            ))}
+            {unread.map((w) => (
+              <Row key={w.id} severity="warning" title={`${w.id} could not be read`}>
+                {w.health?.error}. Its snapshot is ageing, and its domains turn provisional if this goes on. <Ref to={paths.directory(w.id)}>Open it</Ref>.
               </Row>
             ))}
             {contested.map((d) => (

@@ -5,6 +5,11 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
+	atoom.id/common v0.26.0
+	atoom.id/directory v0.26.0
+	atoom.id/directory/google v0.26.0
+	atoom.id/socket v0.26.0
+	connectrpc.com/connect v1.21.1
 	connectrpc.com/connect/v2 v2.0.1
 	connectrpc.com/otelconnect v0.12.0
 	filippo.io/age v1.3.2
@@ -56,7 +61,6 @@ require (
 	cloud.google.com/go/auth v0.24.1-0.20261001053825-dbc26066f70a // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.0 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	connectrpc.com/connect v1.21.1 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.22 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.3 // indirect

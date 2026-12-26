@@ -338,6 +338,9 @@ type UserResult struct {
 	FamilyName    string
 	Authoritative bool
 	SnapshotAt    time.Time
+	// DirectoryID is the directory's own id of the account, empty when
+	// nothing was found or the backend gives none.
+	DirectoryID string
 }
 
 // GroupResult is one group's flat membership.
@@ -754,6 +757,7 @@ func (h *Hub) ResolveUser(ctx context.Context, email string, maxAge *time.Durati
 		FamilyName:    p.account.FamilyName,
 		Authoritative: p.authoritative,
 		SnapshotAt:    p.snapshotAt,
+		DirectoryID:   p.account.ID,
 	}, nil
 }
 
@@ -1006,11 +1010,22 @@ func (h *Hub) Refresh(ctx context.Context, workspaceID string) (time.Time, error
 		}
 		accounts, err := b.Accounts(ctx)
 		if err != nil {
-			return time.Time{}, fmt.Errorf("read accounts: %w", err)
+			err = fmt.Errorf("read accounts: %w", err)
+			h.noteRead(ctx, workspaceID, err)
+			return time.Time{}, err
 		}
-		groups, err := b.Groups(ctx)
+		listing, omitted := backend.CountOmissions(ctx)
+		groups, err := b.Groups(listing)
 		if err != nil {
-			return time.Time{}, fmt.Errorf("read groups: %w", err)
+			err = fmt.Errorf("read groups: %w", err)
+			h.noteRead(ctx, workspaceID, err)
+			return time.Time{}, err
+		}
+		// A membership the reader leaves out takes access away, so it is
+		// said, by number and never by address.
+		if omitted.External > 0 || omitted.WithoutAddress > 0 {
+			h.log.InfoContext(ctx, "group memberships left out of the snapshot", logattr.SafeString("workspace", workspaceID),
+				slog.Int("external", omitted.External), slog.Int("without_address", omitted.WithoutAddress))
 		}
 		// Every group the directory held, before narrowing: it is what an
 		// operator picks from when choosing which to sync, and a picker
@@ -1038,8 +1053,11 @@ func (h *Hub) Refresh(ctx context.Context, workspaceID string) (time.Time, error
 		}
 		snap.carryAbsences(prev, ws.Served())
 		if err = h.snapshots.Put(ctx, snap); err != nil {
-			return time.Time{}, fmt.Errorf("store snapshot: %w", err)
+			err = fmt.Errorf("store snapshot: %w", err)
+			h.noteRead(ctx, workspaceID, err)
+			return time.Time{}, err
 		}
+		h.noteRead(ctx, workspaceID, nil)
 		// The duration is the number an operator needs when a tenant feels
 		// slow, and it is measured on the wall clock rather than the hub's
 		// so that a test with a frozen clock still reports the truth.
@@ -1053,6 +1071,35 @@ func (h *Hub) Refresh(ctx context.Context, workspaceID string) (time.Time, error
 	}
 	at, _ := taken.(time.Time)
 	return at, nil
+}
+
+// noteRead writes down how a read of the whole directory ended, in the
+// workspace's health and beside OK, which it leaves alone. The record is
+// read again first: it may have changed while the directory was being read.
+//
+// A cancelled read did not happen. One that ran out of time did, and is
+// written down on a context of its own.
+func (h *Hub) noteRead(ctx context.Context, workspaceID string, failure error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	ws, err := h.store.Get(ctx, workspaceID)
+	if err == nil {
+		said := ""
+		if failure != nil {
+			said = failure.Error()
+		}
+		if ws.Health.ReadError == said {
+			return
+		}
+		ws.Health.ReadError = said
+		err = h.store.Put(ctx, ws)
+	}
+	if err != nil {
+		h.log.WarnContext(ctx, "storing the outcome of a read failed", slog.String("workspace", workspaceID), slog.Any("error", err))
+	}
 }
 
 // Probe exercises one workspace's credential now and re-reads its domain
@@ -1150,7 +1197,13 @@ func (h *Hub) probeOne(ctx context.Context, ws Workspace) WorkspaceHealth {
 			ProbedAt:  ws.Health.ProbedAt,
 		}
 	}
-	ws.Health = Health{ProbedAt: now, OK: health.OK, Error: health.Detail}
+	// A probe says nothing about the last read, so that stays; a read may
+	// have ended while this probe ran.
+	readError := ws.Health.ReadError
+	if current, err := h.store.Get(ctx, ws.ID); err == nil {
+		readError = current.Health.ReadError
+	}
+	ws.Health = Health{ProbedAt: now, OK: health.OK, Error: health.Detail, ReadError: readError}
 	if err := h.store.Put(ctx, ws); err != nil {
 		h.log.WarnContext(ctx, "storing probe outcome failed", slog.String("workspace", ws.ID), slog.Any("error", err))
 	}

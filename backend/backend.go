@@ -41,6 +41,9 @@ var ErrUnavailable = errors.New("backend: the directory could not be asked")
 // absent — the distinction matters, because both are "gone" to a consumer
 // but only the first can come back.
 type Account struct {
+	// ID is the directory's own stable id of the account (Google: the user
+	// id). Empty when the backend cannot say.
+	ID string `json:",omitempty"`
 	// Email is the primary address, lower-cased.
 	Email string
 	// Live is false for a suspended account.
@@ -56,8 +59,10 @@ type Account struct {
 	Aliases []string `json:",omitempty"`
 }
 
-// Group is one group and its flat membership. Nested groups are NOT
-// expanded: a member that is itself a group appears as its address.
+// Group is one group and its flat membership. A backend does not expand
+// nested groups. The Google backend leaves a member that is itself a group
+// out, so that nobody is in a group through another one. A member's address
+// that is a group's would be expanded by the resolver above.
 type Group struct {
 	// Email is the group's address, lower-cased.
 	Email string

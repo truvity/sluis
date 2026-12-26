@@ -19,7 +19,7 @@ Keep an ordinary Slack channel as a console record fed by directory groups and a
 
 On the **Discovered** tab (`#/slack/discovered`) press **Manage** on a channel. Choose the mode, the `ignore` list and the sources:
 
-- **Directory groups** are addresses such as `team@example.com`. Nested groups expand to a bounded depth.
+- **Directory groups** are addresses such as `team@example.com`. Nested groups add nobody.
 
 - **Individual addresses** (`members`) must be active, known users. Set at least one of groups and members.
 

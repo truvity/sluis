@@ -10,7 +10,7 @@ A **policy channel** is bound in git to internal groups. A **console channel** i
 
 One channel is managed one way. The console refuses a record for a channel the policy binds, by name or by adopted id. A channel defined both ways is held on both sides as *defined in both git and the console*. Nothing on it changes until you remove one definition.
 
-To move a channel to the console, remove it from the policy and Manage it from Discovered. Nested groups resolve with cycles ended, depth and size bounded, and a read cut short refuses the channel for the pass.
+To move a channel to the console, remove it from the policy and Manage it from Discovered. Non-Google nested groups resolve with cycles ended, bounded depth and size, and a short read refuses the channel for the pass.
 
 ## Where a workspace's team, owner and domains come from
 

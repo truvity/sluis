@@ -1,3 +1,26 @@
+## Unreleased
+
+### Changed
+
+- **The Google directory is read through the `atoom.id/directory` library** instead of Google's generated client, through its directory port, called in process. Credentials, scopes and configuration are unchanged. Differences:
+  - **A member the directory types as `EXTERNAL` is no longer a member of its group.** `ResolveGroups` and the console no longer name it. A Slack channel or an Outline group that follows such a group stops adding that person, and where the reconciler removes people who have left the source (a `strict` private Slack channel, a managed Outline group), it now sees that person as gone. This includes a person of another connected Workspace if the directory types them so. The log says how many were left out per Workspace (`group memberships left out of the snapshot`), without addresses.
+  - A member of no type, or of one the reader does not know, fails the pass, and the last good snapshot stays. So does a member with neither an id nor an address, and a user or a group missing either of the two. The error names the group by the directory's id where it is one group's members that failed.
+  - A probe asks `users.get` for the admin account and `domains.list`, and no longer lists users. A sign-in's read of a person and their groups costs three calls where it cost two: the groups are asked for after the person is read again.
+  - A refused token request (a revoked consent, a grant that was taken away) is a refusal and not an unavailable directory. Throttling (429, or 403 with a rate-limit reason) is "could not ask" and not a refusal.
+  - A 404 counts as an absence only with the directory's own reason. A request the directory calls wrong in a list or a probe, and a listing with nobody in it, count as "could not ask".
+  - Listings retry throttling and server errors. A read somebody waits for is tried once, within 10 seconds, and at most 40 of them per Workspace are in flight at once (there was no limit). That is not a limit on the rate: at fast answers 40 in flight pass the 2400 queries a minute Google documents per user and project.
+  - No request is sent once the caller's deadline has passed.
+  - An error names the HTTP status, the directory's code and a short cause (DNS, TLS, connection refused, timeout), and no longer the directory's message.
+
+### Added
+
+- **A read of a directory that failed shows in its health.** A probe can pass while every read fails, and then the snapshot only ages until the freshness window takes its authority away. The console now says `the last read of the directory failed: …` beside such a directory and on the overview, until a read succeeds. It is a signal only: whether the directory counts as healthy, who is admitted and the hold are unchanged.
+- **A Google sign-in logs whether its subject is the directory's id of the account** (`match` `equal` or `different`), with neither value. Nothing is decided on it.
+
+### Fixed
+
+- **The documentation no longer says that nested Google groups are expanded.** The Google directory never passed a group inside a group to the hub, so its members were and are not included.
+
 ## v1.93.0
 
 A minor release: a `private_key_jwt` client may name the address its keys are served at (`jwksUri`), in place of an inline key set.
