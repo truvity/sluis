@@ -1,10 +1,10 @@
 # Connect PostgreSQL with short-lived client certificates
 
-Reach PostgreSQL, CloudNativePG included, with a client certificate from OpenBAO's PKI engine instead of a password. See [OpenBAO](openbao.md) and the [wrapper reference](../../../reference/sluis/sluisctl-wrappers.md#pg--psql-a-postgres-client-certificate-then-a-command).
+Reach PostgreSQL with a client certificate from OpenBAO's PKI engine instead of a password. See [OpenBAO](openbao.md) and the [wrapper reference](../../../reference/sluis/sluisctl-wrappers.md#pg--psql-a-postgres-client-certificate-then-a-command).
 
 ## Before you start
 
-- The server's certificate may chain to another root than yours. `PGSSLROOTCERT` defaults to `--server-roots`, `$SLUISCTL_PG_ROOTS`, `$BAO_CACERT`, then the saved [trust roots](../../../reference/sluis/sluisctl.md#trust-roots).
+- `PGSSLROOTCERT` defaults to `--server-roots`, `$SLUISCTL_PG_ROOTS`, `$BAO_CACERT`, then the saved [trust roots](../../../reference/sluis/sluisctl.md#trust-roots).
 - PostgreSQL ignores revocation unless `ssl_crl_file` or `ssl_crl_dir` is set. A certificate works until it expires, so keep `max_ttl` short.
 - PostgreSQL 18 native OAuth does not work: the issuer serves no device authorization grant.
 
@@ -38,7 +38,6 @@ host=db.example
 port=5432
 dbname=orders
 sslmode=verify-full
-# sslrootcert=/path/to/server-ca.crt   # only if the server's CA differs from the PKI's
 ```
 
 ```sh
@@ -47,6 +46,24 @@ sluisctl psql --address https://openbao.example:8200 -ns staging -- service=orde
 ```
 
 `sluisctl` never writes this file; it adds the certificate through the environment.
+
+### When the server has a CA of its own
+
+Name the cluster's CA; `verify-full` checks `host`:
+
+```ini
+[orders]
+# The cluster's CA from a certificate-only copy, never the issuer's secret (it holds the key).
+# While the cluster moves to a new CA: one bundle with the old roots and the new CA.
+sslrootcert=/path/to/orders-server-ca.crt
+# A name the certificate carries: for CloudNativePG, the cluster's -rw, -ro or -r service host.
+host=orders-rw.db.example
+# Where that name does not resolve: kubectl -n orders port-forward svc/orders-rw 5432:5432
+hostaddr=127.0.0.1
+port=5432
+dbname=orders
+sslmode=verify-full
+```
 
 ## 3. Grant access
 
@@ -73,6 +90,6 @@ Trust the role's CA and map the common name to a database role: [Configure Postg
 sluisctl psql --address https://openbao.example:8200 -ns staging -- -h db.example -d orders -c 'select current_user'
 ```
 
-The result is the database role you connected as: the common name, or the `-U` role.
+It prints your database role: the common name, or `-U`.
 
 Decided in: [ADR 0013](../../../decisions/0013-openbao-access-through-the-bao-cli.md).
